@@ -1,0 +1,181 @@
+//! Small, board-scoped snapshots consumed by the existing React read model.
+mod cards;
+mod summary;
+#[cfg(test)]
+mod tests;
+
+use super::{access::Principal, problem, AppState};
+use crate::{
+    db::writer::WriteError,
+    policy::{Operation, PolicyGate},
+};
+use axum::{
+    extract::State,
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Extension, Json, Router,
+};
+pub(super) use cards::ArchiveCounts;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use sqlx::{types::Json as SqlJson, Sqlite, Transaction};
+use std::sync::Arc;
+
+type Read = Result<Response, WriteError>;
+
+pub(super) fn routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/api/v1/auth/config", get(config))
+        .route("/api/v1/auth/me", get(me))
+        .route("/api/v1/boards", get(boards))
+        .route("/api/v1/boards/{id}/summary", get(summary::summary))
+        .route("/api/v1/boards/{id}/cards", get(cards::page))
+}
+
+async fn config() -> Json<Value> {
+    Json(json!({
+        "allowRegistration":false,"allowPublicShares":false,"docsBaseUrl":null,
+        "limits":{"boards":null,"importBytes":25*1024*1024}
+    }))
+}
+
+async fn me(
+    State(state): State<Arc<AppState>>,
+    Extension(principal): Extension<Principal>,
+) -> Read {
+    let actor = principal.actor();
+    let mut tx = state.profile.pool.begin().await?;
+    let SqlJson(mut user) = sqlx::query_scalar::<_, SqlJson<Value>>(
+        "SELECT json_object('id',id,'email',email,'displayName',displayName,'avatarColor',avatarColor,
+          'avatarPath',avatarPath,'locale',locale,'createdAt',createdAt,
+          'impersonatedBy',NULL,'token',NULL,'session',NULL)
+         FROM User WHERE id=? AND disabledAt IS NULL",
+    )
+    .bind(&actor.user_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(WriteError::Forbidden)?;
+    if let Some(token) = actor.token_id {
+        let SqlJson(identity) = sqlx::query_scalar::<_, SqlJson<Value>>(
+            "SELECT json_object('id',id,'name',name,'scopePreset',scopePreset,
+             'trustedCi',json(iif(trustedCi,'true','false')),'journalRead',json('false'),
+             'effectiveTokenScope',iif(readOnly,'observer',scopePreset),'boardId',boardId,
+             'readOnly',json(iif(readOnly,'true','false')),'rateLimitPerMinute',rateLimitPerMinute,
+             'individualPausedAt',individualPausedAt,'stopAllPausedAt',stopAllPausedAt,
+             'paused',json(iif(individualPausedAt IS NOT NULL OR stopAllPausedAt IS NOT NULL,'true','false')))
+             FROM ApiToken WHERE id=? AND userId=? AND revokedAt IS NULL
+             AND (expiresAt IS NULL OR expiresAt>CAST(unixepoch('subsec')*1000 AS INTEGER))",
+        )
+        .bind(token)
+        .bind(&actor.user_id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or(WriteError::Forbidden)?;
+        user["token"] = identity;
+    }
+    tx.commit().await?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(user)).into_response())
+}
+
+async fn boards(
+    State(state): State<Arc<AppState>>,
+    Extension(principal): Extension<Principal>,
+) -> Read {
+    let actor = principal.actor();
+    let rows = sqlx::query_scalar::<_, SqlJson<Value>>(
+        "SELECT json_object('id',b.id,'title',b.title,'role','ADMIN',
+           'archivedAt',b.archivedAt,
+           'counters',json_object(
+             'cards',(SELECT count(*) FROM [Column] c JOIN Card k ON k.columnId=c.id
+                       WHERE c.boardId=b.id AND c.deletedAt IS NULL AND k.deletedAt IS NULL AND k.archivedAt IS NULL),
+             'columns',(SELECT count(*) FROM [Column] c WHERE c.boardId=b.id AND c.deletedAt IS NULL)))
+          FROM Board b WHERE b.deletedAt IS NULL AND (?1 IS NULL OR EXISTS(
+             SELECT 1 FROM ApiToken t WHERE t.id=?1 AND t.userId=?2 AND t.revokedAt IS NULL
+              AND (t.expiresAt IS NULL OR t.expiresAt>CAST(unixepoch('subsec')*1000 AS INTEGER))
+              AND (t.boardId IS NULL OR t.boardId=b.id)))
+          ORDER BY b.createdAt,b.id",
+    )
+    .bind(actor.token_id)
+    .bind(actor.user_id)
+    .fetch_all(&state.profile.pool)
+    .await?;
+    let data: Vec<_> = rows.into_iter().map(|SqlJson(v)| omit_nulls(v)).collect();
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
+}
+
+fn omit_nulls(mut item: Value) -> Value {
+    if let Some(fields) = item.as_object_mut() {
+        fields.retain(|_, v| !v.is_null());
+    }
+    item
+}
+
+struct Snapshot<'a> {
+    tx: Transaction<'a, Sqlite>,
+    seq: i64,
+    revision: i64,
+}
+
+async fn snapshot<'a>(
+    state: &'a AppState,
+    principal: &Principal,
+    id: &str,
+) -> Result<Snapshot<'a>, WriteError> {
+    let mut tx = state.profile.pool.begin().await?;
+    let now = sqlx::query_scalar("SELECT CAST(unixepoch('subsec')*1000 AS INTEGER)")
+        .fetch_one(&mut *tx)
+        .await?;
+    PolicyGate::check(
+        &mut tx,
+        &principal.actor(),
+        Some(id),
+        Operation::ReadBoard,
+        now,
+    )
+    .await?;
+    let (seq, revision) = sqlx::query_as(
+        "SELECT coalesce((SELECT max(seq) FROM Command WHERE boardId=b.id),0), aggregateRevision
+           FROM Board b WHERE b.id=?",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(Snapshot { tx, seq, revision })
+}
+
+async fn finish(snapshot: Snapshot<'_>, headers: &HeaderMap, mut data: Value) -> Read {
+    snapshot.tx.commit().await?;
+    data["seq"] = json!(snapshot.seq);
+    data["atSeq"] = json!(snapshot.seq);
+    data["aggregateRevision"] = json!(snapshot.revision);
+    let bytes = serde_json::to_vec(&data).map_err(|_| WriteError::Corrupt)?;
+    let tag = format!("\"{}\"", hex::encode(Sha256::digest(&bytes)));
+    let matches = headers
+        .get_all(header::IF_NONE_MATCH)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(str::trim)
+        .any(|s| s == "*" || s.strip_prefix("W/").unwrap_or(s) == tag);
+    let mut res = if matches {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        ([(header::CONTENT_TYPE, "application/json")], bytes).into_response()
+    };
+    res.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-cache"),
+    );
+    res.headers_mut().insert(
+        header::ETAG,
+        HeaderValue::try_from(tag).map_err(|_| WriteError::Corrupt)?,
+    );
+    res.headers_mut()
+        .insert("x-board-seq", HeaderValue::from(snapshot.seq));
+    Ok(res)
+}
+
+fn invalid() -> Response {
+    problem(StatusCode::BAD_REQUEST, "invalid_query")
+}

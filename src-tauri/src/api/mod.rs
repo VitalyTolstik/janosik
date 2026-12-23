@@ -3,6 +3,7 @@ mod access;
 #[cfg(test)]
 mod access_tests;
 mod commands;
+mod reads;
 #[cfg(test)]
 mod tests;
 
@@ -101,6 +102,7 @@ pub(crate) async fn startup_error(description: String) {
 struct AppState {
     profile: Arc<Profile>,
     access: access::Access,
+    counts: reads::ArchiveCounts,
 }
 
 fn problem(status: StatusCode, code: &str) -> Response {
@@ -115,7 +117,7 @@ fn router(profile: Arc<Profile>, session: &DesktopSession) -> Router {
     protect(
         profile,
         session,
-        Router::new().route("/api/v1/boards/{board_id}/commands", post(commands::apply)),
+        reads::routes().route("/api/v1/boards/{board_id}/commands", post(commands::apply)),
     )
 }
 
@@ -127,6 +129,7 @@ fn protect(
     let state = Arc::new(AppState {
         profile,
         access: access::Access::new(session),
+        counts: Default::default(),
     });
     routes
         .layer(middleware::from_fn_with_state(state.clone(), access::guard))
