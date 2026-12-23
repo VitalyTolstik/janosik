@@ -4,7 +4,7 @@
 use super::{Command, WriteError, MAX_SAFE_INT};
 use serde_json::{json, Value};
 
-pub(super) fn trim(value: &str) -> &str {
+pub(crate) fn trim(value: &str) -> &str {
     // ECMAScript trims the byte order mark but keeps the next-line character.
     value.trim_matches(|c: char| c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace()))
 }

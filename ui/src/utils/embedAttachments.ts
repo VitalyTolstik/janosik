@@ -2,6 +2,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 
 import { api, ApiError } from "@/api/client";
 import { defaultI18n } from "@/i18n/i18n";
+import { localTransport } from "@/utils/transport-readiness";
 
 /**
  * Body-embedded attachments (Jira-style paste, TASK-48): files pasted into
@@ -186,6 +187,7 @@ function cachePreview(id: string, promise: Promise<string>): void {
 export function attachmentImagePreviewHandler(src: string): Promise<string> {
   const id = attachmentIdFromUrl(src);
   if (!id) return Promise.resolve(src);
+  if (localTransport) return Promise.resolve(imageUnavailableUrl());
   const cached = previewCache.get(id);
   if (cached) {
     cachePreview(id, cached);
@@ -391,6 +393,7 @@ function embeddedImageSrc(img: HTMLImageElement): {
 export function handleAttachmentImageOpen(
   event: ReactMouseEvent | MouseEvent,
 ): void {
+  if (localTransport) return;
   const target = event.target as HTMLElement | null;
   const img = target?.closest?.("img");
   if (!img) return;
@@ -463,5 +466,6 @@ export function handleAttachmentLinkClick(
   if (!id) return;
   event.preventDefault();
   event.stopPropagation();
+  if (localTransport) return;
   void openAttachmentBlob(id, anchor.textContent ?? "").catch(() => undefined);
 }

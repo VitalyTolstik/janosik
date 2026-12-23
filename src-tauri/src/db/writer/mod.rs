@@ -5,11 +5,14 @@ mod cards;
 mod checklists;
 mod columns;
 mod command;
+pub(crate) mod comments;
 pub(crate) use command::done_columns;
 mod create;
 mod duplicate;
 mod epics;
 mod input;
+pub(crate) use input::trim;
+pub(crate) mod inbox;
 pub(crate) mod intents;
 mod labels;
 mod links;
@@ -81,6 +84,12 @@ pub enum WriteError {
     Closed,
     #[error("invalid_command")]
     Invalid,
+    #[error("mention_not_member")]
+    UnknownMention(Vec<String>),
+    #[error("validation_failed")]
+    InvalidField(&'static str),
+    #[error("comment_history_gap")]
+    HistoryGap,
     #[error("unsupported_command")]
     Unsupported,
     #[error("workflow_conflict")]
@@ -141,6 +150,8 @@ impl WriteError {
             Self::TooLarge => 413,
             Self::Busy | Self::Closed => 503,
             Self::DuplicateCommand
+            | Self::UnknownMention(_)
+            | Self::InvalidField(_)
             | Self::InvalidWorkflow(_)
             | Self::Invalid
             | Self::Unsupported
@@ -153,6 +164,7 @@ impl WriteError {
             Self::Workflow(_) | Self::ApprovalRequired | Self::Archived => 409,
             Self::NotFound | Self::RestoreTargetMissing => 404,
             Self::StaleEntities(..)
+            | Self::HistoryGap
             | Self::RunLimit(..)
             | Self::RunConflict
             | Self::DescriptionConflict(_)
@@ -186,6 +198,8 @@ enum Write {
     Single(Command, Option<String>),
     Batch(batch::Batch),
     Intent(intents::Intent),
+    Comment(comments::Update),
+    Inbox(inbox::Update),
 }
 
 impl Write {
@@ -208,7 +222,7 @@ impl Write {
                 }
                 batch.commands.as_mut_slice()
             }
-            Write::Intent(_) => &mut [],
+            Write::Intent(_) | Write::Comment(_) | Write::Inbox(_) => &mut [],
         };
         for command in commands {
             command
@@ -228,6 +242,7 @@ impl Write {
                     }
                 }
                 Self::Intent(intent) => check_action_bytes(&intent.body)?,
+                Self::Comment(_) | Self::Inbox(_) => return Err(WriteError::TooLarge),
             }
         }
         Ok(bytes.into_boxed_slice())
@@ -241,6 +256,8 @@ impl Write {
             Self::Single(cmd, run) => batch::single(db, cmd, run, now).await,
             Self::Batch(batch) => batch::apply(db, batch, now).await,
             Self::Intent(intent) => intents::apply(db, intent, now).await,
+            Self::Comment(update) => comments::apply(db, update, now).await,
+            Self::Inbox(update) => inbox::apply(db, update, now).await,
         }
     }
 }
@@ -358,6 +375,14 @@ impl Writer {
         self.enqueue(Write::Intent(intent)).await
     }
 
+    pub(crate) async fn submit_comment(&self, update: comments::Update) -> Reply {
+        self.enqueue(Write::Comment(update)).await
+    }
+
+    pub(crate) async fn submit_inbox(&self, update: inbox::Update) -> Reply {
+        self.enqueue(Write::Inbox(update)).await
+    }
+
     async fn enqueue(&self, write: Write) -> Reply {
         self.queue
             .enqueue(write.encode()?)?
@@ -383,6 +408,13 @@ impl Writer {
 
 async fn execute(conn: &mut sqlx::SqliteConnection, encoded: &[u8]) -> Reply {
     let request: Write = serde_json::from_slice(encoded).map_err(|_| WriteError::Invalid)?;
+    let checking_history = matches!(
+        &request,
+        Write::Comment(comments::Update {
+            change: comments::Change::Edit { .. },
+            ..
+        })
+    );
     let batch_board = match &request {
         Write::Batch(batch) if batch.commands.len() > 1 => Some(batch.commands[0].board_id.clone()),
         _ => None,
@@ -392,6 +424,12 @@ async fn execute(conn: &mut sqlx::SqliteConnection, encoded: &[u8]) -> Reply {
         Ok(receipt) => {
             tx.commit().await?;
             Ok(receipt)
+        }
+        // The authorized preflight on an edit can persist a broken history
+        // marker before any domain changes. Report that conflict after commit.
+        Err(WriteError::HistoryGap) if checking_history => {
+            tx.commit().await?;
+            Err(WriteError::HistoryGap)
         }
         Err(error) => {
             tx.rollback().await?;

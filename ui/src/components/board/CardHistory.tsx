@@ -15,6 +15,7 @@ import {
   appendOlderActivity,
   CARD_ACTIVITY_PAGE_SIZE,
   mergeNewestActivity,
+  readActivityWindow,
   type ActivityCount,
   type ActivityPage,
 } from "@/components/board/card-activity-count";
@@ -80,6 +81,11 @@ export function CardHistory({
   // Distinguishes a real empty history from the first page still in flight.
   const [loaded, setLoaded] = useState(!serverMode);
   const aliveRef = useRef(true);
+  const refreshSeqRef = useRef(0);
+  const loadedEventsRef = useRef(0);
+  useEffect(() => {
+    loadedEventsRef.current = feed?.items.length ?? 0;
+  }, [feed]);
   // TASK-185.2: an in-flight page can resolve after the deletion frame.
   const deletedCommentIdsRef = useRef(new Map<string, number>());
   const deletionGenerationRef = useRef(0);
@@ -120,14 +126,15 @@ export function CardHistory({
 
   const loadFirst = useCallback(async () => {
     if (!serverMode) return;
+    const refresh = ++refreshSeqRef.current;
     const generation = deletionGenerationRef.current;
     try {
       const page = await api.cardActivity(cardId, undefined, PAGE_SIZE);
-      if (!aliveRef.current) return;
+      if (!aliveRef.current || refresh !== refreshSeqRef.current) return;
       reconcileFreshPage(page.items, generation);
       setFeed({ ...page, items: withoutStaleDeleted(page.items, generation) });
     } catch {
-      if (!aliveRef.current) return;
+      if (!aliveRef.current || refresh !== refreshSeqRef.current) return;
       toast.error(t("history.loadError"));
     } finally {
       if (aliveRef.current) setLoaded(true);
@@ -147,6 +154,25 @@ export function CardHistory({
     if (!serverMode) return;
     const generation = deletionGenerationRef.current;
     try {
+      if (localTransport) {
+        const refresh = ++refreshSeqRef.current;
+        const current = () =>
+          aliveRef.current && refresh === refreshSeqRef.current;
+        const page = await readActivityWindow(
+          loadedEventsRef.current,
+          (cursor) => api.cardActivity(cardId, cursor, PAGE_SIZE),
+          current,
+          activityEntryKey,
+        );
+        if (!page || !current()) return;
+        reconcileFreshPage(page.items, generation);
+        setFeed({
+          ...page,
+          items: withoutStaleDeleted(page.items, generation),
+        });
+        setLoaded(true);
+        return;
+      }
       const page = await api.cardActivity(cardId, undefined, PAGE_SIZE);
       if (!aliveRef.current) return;
       reconcileFreshPage(page.items, generation);
@@ -172,6 +198,21 @@ export function CardHistory({
     serverMode,
     withoutStaleDeleted,
   ]);
+
+  // PAT comment edits do not change the card timestamp or emit a local stream.
+  useEffect(() => {
+    if (!localTransport || !serverMode) return;
+    const refresh = () => void refreshNewest();
+    const onVisibility = () => {
+      if (!document.hidden) refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [refreshNewest, serverMode]);
 
   // A committed edit moves `updatedAt` (once per editing session — quiet
   // keystrokes only touch it at the end), so this is a cheap trigger for a
@@ -230,11 +271,16 @@ export function CardHistory({
 
   const handleShowOlder = async () => {
     if (nextCursor === null || loadingOlder) return;
+    const refresh = refreshSeqRef.current;
     const generation = deletionGenerationRef.current;
     setLoadingOlder(true);
     try {
       const page = await api.cardActivity(cardId, nextCursor, PAGE_SIZE);
-      if (!aliveRef.current) return;
+      if (
+        !aliveRef.current ||
+        (localTransport && refresh !== refreshSeqRef.current)
+      )
+        return;
       reconcileFreshPage(page.items, generation);
       setFeed((current) => {
         if (!current) return current;
@@ -253,7 +299,11 @@ export function CardHistory({
         };
       });
     } catch {
-      if (aliveRef.current) toast.error(t("history.loadError"));
+      if (
+        aliveRef.current &&
+        (!localTransport || refresh === refreshSeqRef.current)
+      )
+        toast.error(t("history.loadError"));
     } finally {
       if (aliveRef.current) setLoadingOlder(false);
     }

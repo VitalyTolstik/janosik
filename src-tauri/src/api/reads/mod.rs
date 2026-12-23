@@ -1,5 +1,6 @@
 //! Small, board-scoped snapshots consumed by the existing React read model.
 mod cards;
+mod comments;
 mod detail;
 mod epics;
 mod history;
@@ -33,6 +34,7 @@ type Read = Result<Response, WriteError>;
 
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
+        .merge(comments::routes())
         .route("/api/v1/auth/config", get(config))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/boards", get(boards))

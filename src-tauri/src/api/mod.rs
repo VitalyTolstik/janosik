@@ -6,7 +6,11 @@ mod access_tests;
 mod batch_tests;
 mod commands;
 #[cfg(test)]
+mod comment_tests;
+mod comments;
+#[cfg(test)]
 mod create_tests;
+mod inbox;
 pub(crate) mod reads;
 #[cfg(test)]
 mod restart_tests;
@@ -129,6 +133,8 @@ fn router(profile: Arc<Profile>, session: &DesktopSession) -> Router {
         profile,
         session,
         reads::routes()
+            .merge(comments::routes())
+            .merge(inbox::routes())
             .route(
                 "/api/v1/boards/{board_id}/commands",
                 post(commands::apply).layer(DefaultBodyLimit::max(commands::BODY_LIMIT)),

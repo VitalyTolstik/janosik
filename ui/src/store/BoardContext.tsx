@@ -38,6 +38,7 @@ import {
 } from "@janosik/shared";
 import { api, ApiError, isApiEnabled } from "@/api/client";
 import { BoardViewProvider } from "@/components/board/BoardViewProvider";
+import { desktopBoardVersion } from "@/desktop/board-version";
 import { desktopHistoryAction, desktopHistoryVersions } from "@/desktop/undo";
 import type { BoardSlotProps } from "@/extensions/contract";
 import { useSlots, useVisibleBoardPanel } from "@/extensions/slots";
@@ -1009,14 +1010,14 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // newer snapshot replaced the board.
   const readModelGenerationRef = useRef(new Map<string, number>());
   const readModelBaselineRef = useRef(
-    new Map<string, { seq: number; revision: number }>(),
+    new Map<string, { seq: number; revision: number; boardVersion: number }>(),
   );
-  // SQLite advances aggregateRevision and board.version in the same UPDATE.
-  // The initial summary anchors the first write, even on an existing board.
+  // Comments advance the read model without changing command preconditions.
+  // The desktop summary anchors the first write, even on an existing board.
   const historyRevision = useCallback(
     (boardId: string) =>
       versionsRef.current.get(boardId)?.[`board:${boardId}`] ??
-      readModelBaselineRef.current.get(boardId)?.revision,
+      readModelBaselineRef.current.get(boardId)?.boardVersion,
     [],
   );
   const readModelCompleteRef = useRef(new Map<string, boolean>());
@@ -1246,7 +1247,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         const previous =
           localTransport &&
           (historyNeedsSnapshot.current.has(boardId) ||
-            historyRevision(boardId) !== summary.aggregateRevision)
+            historyRevision(boardId) !== desktopBoardVersion(summary))
             ? undefined
             : stateRef.current.find((board) => board.id === boardId);
         return {
@@ -1291,6 +1292,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       readModelBaselineRef.current.set(boardId, {
         seq: summary.atSeq,
         revision: summary.aggregateRevision,
+        boardVersion: localTransport
+          ? desktopBoardVersion(summary)
+          : summary.aggregateRevision,
       });
       const allIds = [
         ...summary.columns.flatMap((column) => column.cardIds),
@@ -2472,19 +2476,18 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       const { board: fresh, seq } = snapshot;
       if (seq < (seqsRef.current.get(boardId) ?? 0)) return "stale";
       const own = versionsRef.current.get(boardId)?.[`board:${boardId}`];
+      const boardVersion =
+        localTransport && snapshot.summary !== null
+          ? desktopBoardVersion(snapshot.summary)
+          : undefined;
       if (
-        localTransport &&
-        snapshot.summary !== null &&
+        boardVersion !== undefined &&
         (historyNeedsSnapshot.current.delete(boardId) ||
-          historyRevision(boardId) !== snapshot.summary.aggregateRevision)
+          historyRevision(boardId) !== boardVersion)
       ) {
         versionsRef.current.delete(boardId);
         dropHistory(boardId);
-      } else if (
-        !localTransport ||
-        own === undefined ||
-        own !== snapshot.summary?.aggregateRevision
-      ) {
+      } else if (own === undefined || own !== boardVersion) {
         // A matching local receipt confirms the snapshot even if a restored
         // row has newer stamps than the optimistic inverse.
         const foreignIds = changedEntityIds(local, fresh);
@@ -2594,6 +2597,15 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     },
     [drainRefetch],
   );
+
+  // Desktop has no activity stream yet. Refresh card counts and attribution
+  // after confirmed comment writes, respecting the board's command queue.
+  useEffect(() => {
+    if (!localTransport) return;
+    return live.activity.subscribe((event) => {
+      if (event.kind.startsWith("comment_")) scheduleRefetch(event.boardId);
+    });
+  }, [live, scheduleRefetch]);
 
   /**
    * A foreign destructive command can leave summary link facts stale when the

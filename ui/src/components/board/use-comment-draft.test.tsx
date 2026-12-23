@@ -16,6 +16,21 @@ afterEach(() => {
 });
 
 describe("useCommentDraft", () => {
+  it.each([{ text: "Revised" }, { kind: "question" as const }])(
+    "keeps a failed send key only for the same payload before changing %o",
+    (change) => {
+      const { result } = renderHook(() => useCommentDraft("card-1", "user-1"));
+      act(() => result.current.update({ text: "First" }));
+      act(() => result.current.startSend("first-key")!(false));
+      act(() => result.current.update({ text: "First " }));
+      expect(result.current.retryId).toBe("first-key");
+      act(() => result.current.update(change));
+      expect(result.current.retryId).toBeUndefined();
+      act(() => result.current.startSend("second-key")!(true));
+      expect(result.current.retryId).toBeUndefined();
+    },
+  );
+
   it("drops whitespace-only drafts of the default kind", () => {
     const { result, unmount } = renderHook(() =>
       useCommentDraft("card-1", "user-1"),

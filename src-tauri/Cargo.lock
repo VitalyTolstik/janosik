@@ -1922,6 +1922,7 @@ dependencies = [
  "icu_locale_core",
  "libc",
  "libsqlite3-sys",
+ "regex",
  "rfd",
  "serde",
  "serde_json",

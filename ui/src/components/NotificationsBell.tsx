@@ -15,12 +15,13 @@ import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { routes } from "@/routes";
 import { useBoardActions } from "@/store/BoardContext";
+import { localTransport } from "@/utils/transport-readiness";
 import {
   adjustCounts,
   applyInvitationCreated,
   applyInvitationResolved,
 } from "@/utils/inbox-live";
-import { onInboxSummary } from "@/utils/inbox-summary-events";
+import { onInboxRefresh, onInboxSummary } from "@/utils/inbox-summary-events";
 import { onInvitationsChanged } from "@/utils/invitations-events";
 
 /**
@@ -99,6 +100,7 @@ export function NotificationsBell() {
   }, []);
 
   const loadInvitations = useCallback(async () => {
+    if (localTransport) return;
     const request = ++invitationRequest.current;
     const version = invitationVersion.current;
     try {
@@ -277,8 +279,13 @@ export function NotificationsBell() {
   usePersonalEvents(
     handlePersonalEvent,
     inboxPageOpen ? undefined : refresh,
-    isApiEnabled() && user !== null,
+    !localTransport && isApiEnabled() && user !== null,
   );
+
+  useEffect(() => {
+    if (!localTransport || inboxPageOpen || user === null) return;
+    return onInboxRefresh(loadCounts);
+  }, [inboxPageOpen, loadCounts, user]);
 
   useEffect(() => {
     if (!isApiEnabled() || user === null || inboxPageOpen) return;
@@ -328,10 +335,14 @@ export function NotificationsBell() {
   const unreadUpdates = counts?.all ?? 0;
   const count = invitationCount + unreadUpdates;
   const badge = String(count);
-  const summary = `${t("notifications.inbox.unreadUpdates", { count: unreadUpdates })} · ${t(
-    "notifications.inbox.invitations",
-    { count: invitationCount },
-  )}`;
+  const updates = t("notifications.inbox.unreadUpdates", {
+    count: unreadUpdates,
+  });
+  const summary = localTransport
+    ? updates
+    : `${updates} · ${t("notifications.inbox.invitations", {
+        count: invitationCount,
+      })}`;
   const onInbox = location.pathname === routes.inbox;
 
   const openInbox = () => {

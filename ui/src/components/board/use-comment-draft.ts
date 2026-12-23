@@ -9,6 +9,8 @@ interface CommentDraft {
 interface ComposerState {
   draft: CommentDraft | null;
   sendToken: symbol | null;
+  /** Keep a retry tied to this payload, even after the card is reopened. */
+  retryId?: string;
   editorNonce: number;
 }
 
@@ -76,6 +78,11 @@ export function useCommentDraft(cardId: string, userId?: string) {
     if (draft.text === previous.text && draft.kind === previous.kind) return;
     publish(key, {
       ...current,
+      retryId:
+        draft.text.trim() === previous.text.trim() &&
+        draft.kind === previous.kind
+          ? current.retryId
+          : undefined,
       draft:
         draft.text.trim() === "" && draft.kind === DEFAULT_COMMENT_KIND
           ? null
@@ -90,11 +97,12 @@ export function useCommentDraft(cardId: string, userId?: string) {
     publish(key, {
       ...current,
       draft: null,
+      retryId: undefined,
       editorNonce: current.editorNonce + 1,
     });
   }
 
-  function startSend() {
+  function startSend(commandId?: string) {
     if (key === null) return null;
     const current = getSnapshot();
     if (
@@ -106,7 +114,7 @@ export function useCommentDraft(cardId: string, userId?: string) {
     }
     const sent = current.draft;
     const sendToken = Symbol();
-    publish(key, { ...current, sendToken });
+    publish(key, { ...current, sendToken, retryId: commandId });
 
     return (saved: boolean) => {
       const latest = getSnapshot();
@@ -126,6 +134,7 @@ export function useCommentDraft(cardId: string, userId?: string) {
 
   return {
     draft: state.draft,
+    retryId: state.retryId,
     sending: state.sendToken !== null,
     editorNonce: state.editorNonce,
     update,

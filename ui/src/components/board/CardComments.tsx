@@ -25,6 +25,7 @@ import {
   appendOlderActivity,
   CARD_ACTIVITY_PAGE_SIZE,
   mergeNewestActivity,
+  readActivityWindow,
   type ActivityCount,
   type ActivityPage,
 } from "@/components/board/card-activity-count";
@@ -53,6 +54,8 @@ import { useBoardLive, useBoardMember } from "@/store/board-live";
 import { AgentAttribution } from "@/components/agents/AgentAttribution";
 import { userInitials, userLabel } from "@/utils/avatar";
 import { createId } from "@/utils/id";
+import { requestInboxRefresh } from "@/utils/inbox-summary-events";
+import { localTransport } from "@/utils/transport-readiness";
 
 // MDXEditor rides the description's lazy boundary (TASK-19): both comment
 // components live in one on-demand module, so the dialog chunk stays lean.
@@ -69,8 +72,11 @@ const CommentBody = lazy(() =>
 
 const PAGE_SIZE = CARD_ACTIVITY_PAGE_SIZE;
 
-function isPendingComment(comment: CommentDto) {
-  return comment.id.startsWith("pending-");
+const PENDING = Symbol("pending comment");
+type ThreadComment = CommentDto & { [PENDING]?: true };
+
+function isPendingComment(comment: ThreadComment) {
+  return comment[PENDING] === true;
 }
 
 /** The dialog body that actually scrolls (the header lives outside it). */
@@ -207,6 +213,7 @@ export function CardComments({
   // A chip click starts a new first page while the previous request may still
   // be in flight; only the newest load may land.
   const loadSeqRef = useRef(0);
+  const refreshSeqRef = useRef(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const canCompose =
     loaded && serverMode && !readOnly && status !== "unavailable";
@@ -372,17 +379,28 @@ export function CardComments({
     async (kind: CommentKind | undefined) => {
       if (!serverMode) return;
       const seq = ++loadSeqRef.current;
+      const refresh = ++refreshSeqRef.current;
       const generation = deletionGenerationRef.current;
       try {
         const page = await api.listComments(cardId, undefined, PAGE_SIZE, kind);
-        if (!aliveRef.current || seq !== loadSeqRef.current) return;
+        if (
+          !aliveRef.current ||
+          seq !== loadSeqRef.current ||
+          refresh !== refreshSeqRef.current
+        )
+          return;
         setThread(scrubPage(page, generation));
         setStatus("ready");
         loadedKindRef.current = kind;
         setLoadedKind(kind);
         setFilterError(false);
       } catch (error) {
-        if (!aliveRef.current || seq !== loadSeqRef.current) return;
+        if (
+          !aliveRef.current ||
+          seq !== loadSeqRef.current ||
+          refresh !== refreshSeqRef.current
+        )
+          return;
         if (markUnavailable(error)) return;
         // A failed filter fetch keeps the previous thread and chip; only the
         // first unfiltered load has no previous state to fall back on.
@@ -583,7 +601,38 @@ export function CardComments({
       // the kind the visible thread was actually loaded with.
       const kind = loadedKindRef.current;
       const generation = deletionGenerationRef.current;
+      if (localTransport && filtering) return;
+      const refresh = localTransport
+        ? ++refreshSeqRef.current
+        : refreshSeqRef.current;
+      const current = () =>
+        aliveRef.current &&
+        kind === loadedKindRef.current &&
+        (!localTransport || refresh === refreshSeqRef.current);
       try {
+        if (localTransport) {
+          const page = await readActivityWindow(
+            itemsRef.current.filter((item) => !isPendingComment(item)).length,
+            (cursor) => api.listComments(cardId, cursor, PAGE_SIZE, kind),
+            current,
+          );
+          if (!page || !current()) return;
+          const clean = scrubPage(page, generation);
+          const visible = clean.items.filter(
+            (item) => item.id !== deletingIdRef.current,
+          );
+          setThread((thread) => ({
+            ...clean,
+            items: [...thread.items.filter(isPendingComment), ...visible],
+          }));
+          setPendingDelete(
+            (comment) =>
+              comment &&
+              (visible.find((item) => item.id === comment.id) ?? null),
+          );
+          setStatus("ready");
+          return;
+        }
         const page = await api.listComments(cardId, undefined, PAGE_SIZE, kind);
         if (!aliveRef.current || kind !== loadedKindRef.current) return;
         const cleanPage = scrubPage(page, generation);
@@ -610,12 +659,12 @@ export function CardComments({
         });
         setStatus("ready");
       } catch (error) {
-        if (aliveRef.current && kind === loadedKindRef.current) {
+        if (current()) {
           markUnavailable(error);
         }
       }
     },
-    [cardId, markUnavailable, scrubItems, scrubPage, serverMode],
+    [cardId, filtering, markUnavailable, scrubItems, scrubPage, serverMode],
   );
 
   // An edit is not in the frame body either: re-read the loaded pages until
@@ -715,7 +764,8 @@ export function CardComments({
         return;
       }
       if (event.kind === "comment_updated") {
-        void refreshEdited(event.commentId ?? event.detail ?? "");
+        if (localTransport) void refreshNewest();
+        else void refreshEdited(event.commentId ?? event.detail ?? "");
         return;
       }
       if (event.kind === "comment_deleted") {
@@ -725,7 +775,11 @@ export function CardComments({
         // must key on the comment id, never on attribution. Drop the loaded
         // body and any open confirmation that still quotes it.
         markCommentDeleted(deletedId);
-        if (itemsRef.current.some((item) => item.id === deletedId)) {
+        // The local delete handler already owns the filtered tab's count.
+        if (
+          !(localTransport && deletingIdRef.current === deletedId) &&
+          itemsRef.current.some((item) => item.id === deletedId)
+        ) {
           adjustUnfilteredCount(-1);
         }
         setPendingDelete((current) =>
@@ -790,15 +844,39 @@ export function CardComments({
     void loadFirst(requestedKindRef.current);
   };
 
+  // Until desktop has a live stream, publish only confirmed mutations.
+  // This invalidates a deleted comment's cached history text as well.
+  const notifyLocal = (
+    kind: "comment_added" | "comment_updated" | "comment_deleted",
+    commentId: string,
+  ) => {
+    if (!localTransport) return;
+    activity.publish({
+      type: "activity",
+      id: createId(),
+      boardId,
+      cardId,
+      commentId,
+      kind,
+      actorId: user?.id,
+      at: Date.now(),
+    });
+    requestInboxRefresh();
+  };
+
   const handleSend = async () => {
     if (!canSend || user === null) return;
-    const finishSend = composer.startSend();
+    const commandId = localTransport
+      ? (composer.retryId ?? createId())
+      : undefined;
+    const finishSend = composer.startSend(commandId);
     if (finishSend === null) return;
     sendQuota.reset();
     const text = trimmed;
     const tempId = `pending-${createId()}`;
     const sentKind = kind;
-    const optimistic: CommentDto = {
+    const optimistic: ThreadComment = {
+      [PENDING]: true,
       id: tempId,
       cardId,
       authorId: user.id,
@@ -815,8 +893,9 @@ export function CardComments({
       items: [optimistic, ...current.items],
     }));
     try {
-      const saved = await api.createComment(cardId, text, undefined, sentKind);
+      const saved = await api.createComment(cardId, text, commandId, sentKind);
       finishSend(true);
+      notifyLocal("comment_added", saved.id);
       setThread((current) => ({
         ...current,
         items: [
@@ -844,7 +923,7 @@ export function CardComments({
           setFilterError(false);
           setFiltering(true);
         }
-      } else if (total !== undefined) {
+      } else if (!localTransport && total !== undefined) {
         void refreshNewest();
       }
     } catch (error) {
@@ -877,6 +956,7 @@ export function CardComments({
     // works instead of silently dropping the second confirmation.
     if (comment === null || deletingIdRef.current === comment.id) return;
     deletingIdRef.current = comment.id;
+    if (localTransport) refreshSeqRef.current += 1;
     markCommentDeleted(comment.id);
     const index = itemsRef.current.findIndex((item) => item.id === comment.id);
     const previousTotal = total;
@@ -899,10 +979,13 @@ export function CardComments({
     }
     try {
       await api.deleteComment(comment.id);
+      notifyLocal("comment_deleted", comment.id);
       if (loadedKindRef.current !== undefined) adjustUnfilteredCount(-1);
-      if (nextCursor !== null || total !== undefined) void refreshNewest();
+      if (!localTransport && (nextCursor !== null || total !== undefined))
+        void refreshNewest();
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
+        notifyLocal("comment_deleted", comment.id);
         // The server already deleted it elsewhere: keep the optimistic
         // removal and repair the exact count instead of resurrecting the row.
         if (loadedKindRef.current !== undefined) adjustUnfilteredCount(-1);
@@ -940,10 +1023,15 @@ export function CardComments({
     if (nextCursor === null || loadingOlder) return false;
     const kind = loadedKindRef.current;
     const generation = deletionGenerationRef.current;
+    const refresh = refreshSeqRef.current;
     setLoadingOlder(true);
     try {
       const page = await api.listComments(cardId, nextCursor, PAGE_SIZE, kind);
-      if (kind !== loadedKindRef.current) return false;
+      if (
+        kind !== loadedKindRef.current ||
+        (localTransport && refresh !== refreshSeqRef.current)
+      )
+        return false;
       const cleanPage = scrubPage(page, generation);
       setThread((current) => {
         const merged = appendOlderActivity(current, cleanPage, nextCursor);
@@ -958,6 +1046,7 @@ export function CardComments({
       });
       return true;
     } catch (error) {
+      if (localTransport && refresh !== refreshSeqRef.current) return false;
       if (markUnavailable(error)) return false;
       toast.error(t("comment.loadError"));
       return false;
@@ -1169,6 +1258,7 @@ export function CardComments({
                 setPendingDelete(comment);
               }}
               onUpdated={(saved) => {
+                notifyLocal("comment_updated", saved.id);
                 const activeKind = loadedKindRef.current;
                 if (activeKind !== undefined && saved.kind !== activeKind) {
                   // The row no longer belongs to the visible chip.
@@ -1225,7 +1315,11 @@ export function CardComments({
           if (!open) setPendingDelete(null);
         }}
         title={t("comment.deleteTitle", { name: pendingAuthorName })}
-        description={t("comment.deleteDescription")}
+        description={t(
+          localTransport
+            ? "desktop.commentDeleteDescription"
+            : "comment.deleteDescription",
+        )}
         confirmLabel={t("comment.deleteConfirm")}
         destructive
         onConfirm={() => void handleDelete()}
@@ -1573,7 +1667,7 @@ function CommentRow({
   const openProfile = useOpenProfile();
   const member = useBoardMember(boardId, comment.authorId);
   const own = currentUserId !== undefined && comment.authorId === currentUserId;
-  const pending = comment.id.startsWith("pending-");
+  const pending = isPendingComment(comment);
   // The DTO carries the author's display identity (TASK-177.2): once that
   // person leaves, the member roster no longer has them and the comment
   // would otherwise collapse to `?`.
@@ -1699,36 +1793,47 @@ function CommentRow({
       data-pending={pending ? "true" : undefined}
       tabIndex={highlighted ? -1 : undefined}
     >
-      <button
-        type="button"
-        aria-label={t("profile.openInitials", { name, initials })}
-        onClick={() => openProfile(comment.authorId)}
-        className="ml-0.5 mt-0.5 inline-flex shrink-0 rounded-full"
-      >
-        <UserAvatar
-          userId={comment.authorId}
-          displayName={displayName}
-          email={email}
-          color={member?.avatarColor}
-          avatarPath={member?.avatarPath}
-          size="sm"
-          className="ring-1 ring-border/60"
-        />
-      </button>
+      {localTransport ? null : (
+        <button
+          type="button"
+          aria-label={t("profile.openInitials", { name, initials })}
+          onClick={() => openProfile(comment.authorId)}
+          className="ml-0.5 mt-0.5 inline-flex shrink-0 rounded-full"
+        >
+          <UserAvatar
+            userId={comment.authorId}
+            displayName={displayName}
+            email={email}
+            color={member?.avatarColor}
+            avatarPath={member?.avatarPath}
+            size="sm"
+            className="ring-1 ring-border/60"
+          />
+        </button>
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-baseline gap-2 max-sm:flex-col max-sm:items-stretch max-sm:gap-1">
           <div
             data-testid="comment-header-meta"
             className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-1"
           >
-            <button
-              type="button"
-              data-testid="comment-author"
-              onClick={() => openProfile(comment.authorId)}
-              className="min-w-[6rem] max-w-full truncate text-left font-medium hover:underline"
-            >
-              {name}
-            </button>
+            {localTransport ? (
+              <span
+                data-testid="comment-author"
+                className="max-w-full truncate font-medium"
+              >
+                {name}
+              </span>
+            ) : (
+              <button
+                type="button"
+                data-testid="comment-author"
+                onClick={() => openProfile(comment.authorId)}
+                className="min-w-[6rem] max-w-full truncate text-left font-medium hover:underline"
+              >
+                {name}
+              </button>
+            )}
             {comment.actorType === "agent" ? (
               <span
                 data-testid="comment-agent-badge"
