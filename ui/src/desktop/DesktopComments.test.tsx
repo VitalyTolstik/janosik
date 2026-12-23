@@ -328,13 +328,8 @@ it("refreshes remote edits and deletions in both tabs without overwriting a draf
   expect(screen.getByTestId("comment-send")).toBeEnabled();
 });
 
-it("counts, reads, reopens and follows a local mention to the exact card comment", async () => {
-  const server = fixture();
-  const invitations = vi.spyOn(api, "listInvitations");
-  const user = userEvent.setup();
-  const comment = agentComment("Question");
-  server.seedComments("task", [comment]);
-  const item: AttentionNotificationDto = {
+function mentionFor(comment: CommentDto): AttentionNotificationDto {
+  return {
     id: "notice",
     boardId: "b",
     cardId: "task",
@@ -349,6 +344,80 @@ it("counts, reads, reopens and follows a local mention to the exact card comment
     createdAt: 1,
     readAt: null,
   };
+}
+
+function inboxPage(item: AttentionNotificationDto) {
+  const all = Number(item.readAt === null);
+  const counts = { all, mentions: all, approvals: 0, system: 0 };
+  return Response.json({
+    counts,
+    items: [item],
+    nextCursor: null,
+    unreadCount: all,
+  });
+}
+
+it("keeps following a mention when focus refreshes the thread during the second page request", async () => {
+  const server = fixture();
+  const user = userEvent.setup();
+  const target = agentComment("Mention on page two");
+  const item = mentionFor(target);
+  const cursor = "2:newer";
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let refreshed = false;
+  let olderRequests = 0;
+  await openDesktop(async (input, init) => {
+    const { pathname, searchParams } = new URL(String(input));
+    if (pathname === inbox) return inboxPage(item);
+    if (pathname === inbox + "/notice/read") {
+      item.readAt = 10;
+      return Response.json(item);
+    }
+    if (pathname !== comments) return server.handle(input, init);
+    if (searchParams.get("cursor") === cursor) {
+      if (++olderRequests === 1) {
+        await delayed;
+        return Response.json({
+          items: [agentComment("Outdated text")],
+          nextCursor: null,
+        });
+      }
+      return Response.json({ items: [target], nextCursor: null });
+    }
+    const newer = agentComment(refreshed ? "Refreshed page one" : "Page one");
+    return Response.json({
+      items: [{ ...newer, id: "newer", createdAt: 2 }],
+      nextCursor: cursor,
+    });
+  });
+  await user.click(await screen.findByTestId("notifications-bell"));
+  await user.click(await screen.findByTestId("inbox-row-link"));
+  try {
+    await waitFor(() => expect(olderRequests).toBe(1));
+    refreshed = true;
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await screen.findByText("Refreshed page one");
+  } finally {
+    release();
+  }
+  await waitFor(() => expect(olderRequests).toBe(2));
+  const row = (await screen.findByText(target.text)).closest("li");
+  expect(row).toHaveAttribute("data-search-highlight", "true");
+  expect(screen.queryByText("Outdated text")).toBeNull();
+});
+
+it("counts, reads, reopens and follows a local mention to the exact card comment", async () => {
+  const server = fixture();
+  const invitations = vi.spyOn(api, "listInvitations");
+  const user = userEvent.setup();
+  const comment = agentComment("Question");
+  server.seedComments("task", [comment]);
+  const item = mentionFor(comment);
   const writes: string[] = [];
   let release!: () => void;
   const delayedRead = new Promise<void>((resolve) => {
@@ -363,14 +432,7 @@ it("counts, reads, reopens and follows a local mention to the exact card comment
       item.readAt = pathname.endsWith("/unread") ? null : 10;
       if (!pathname.endsWith("/read-all")) return Response.json(item);
     }
-    const all = Number(item.readAt === null);
-    const counts = { all, mentions: all, approvals: 0, system: 0 };
-    return Response.json({
-      counts,
-      items: [item],
-      nextCursor: null,
-      unreadCount: all,
-    });
+    return inboxPage(item);
   });
   expect(await screen.findByTestId("notifications-badge")).toHaveTextContent(
     "1",

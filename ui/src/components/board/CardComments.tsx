@@ -215,6 +215,7 @@ export function CardComments({
   const loadSeqRef = useRef(0);
   const refreshSeqRef = useRef(0);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [refreshingPage, setRefreshingPage] = useState<number | null>(null);
   const canCompose =
     loaded && serverMode && !readOnly && status !== "unavailable";
   const composer = useCommentDraft(cardId, canCompose ? user?.id : undefined);
@@ -611,6 +612,7 @@ export function CardComments({
         (!localTransport || refresh === refreshSeqRef.current);
       try {
         if (localTransport) {
+          setRefreshingPage(refresh);
           const page = await readActivityWindow(
             itemsRef.current.filter((item) => !isPendingComment(item)).length,
             (cursor) => api.listComments(cardId, cursor, PAGE_SIZE, kind),
@@ -661,6 +663,10 @@ export function CardComments({
       } catch (error) {
         if (current()) {
           markUnavailable(error);
+        }
+      } finally {
+        if (localTransport && aliveRef.current) {
+          setRefreshingPage((active) => (active === refresh ? null : active));
         }
       }
     },
@@ -1019,8 +1025,8 @@ export function CardComments({
     }
   };
 
-  const handleShowOlder = useCallback(async (): Promise<boolean> => {
-    if (nextCursor === null || loadingOlder) return false;
+  const handleShowOlder = useCallback(async () => {
+    if (nextCursor === null || loadingOlder) return "skipped";
     const kind = loadedKindRef.current;
     const generation = deletionGenerationRef.current;
     const refresh = refreshSeqRef.current;
@@ -1031,7 +1037,7 @@ export function CardComments({
         kind !== loadedKindRef.current ||
         (localTransport && refresh !== refreshSeqRef.current)
       )
-        return false;
+        return "superseded";
       const cleanPage = scrubPage(page, generation);
       setThread((current) => {
         const merged = appendOlderActivity(current, cleanPage, nextCursor);
@@ -1044,12 +1050,12 @@ export function CardComments({
             : {}),
         };
       });
-      return true;
+      return "loaded";
     } catch (error) {
-      if (localTransport && refresh !== refreshSeqRef.current) return false;
-      if (markUnavailable(error)) return false;
-      toast.error(t("comment.loadError"));
-      return false;
+      if (localTransport && refresh !== refreshSeqRef.current)
+        return "superseded";
+      if (!markUnavailable(error)) toast.error(t("comment.loadError"));
+      return "failed";
     } finally {
       setLoadingOlder(false);
     }
@@ -1096,17 +1102,19 @@ export function CardComments({
     }
     if (
       loadingOlder ||
+      refreshingPage !== null ||
       focusAutoLoadRef.current === focusId ||
       focusAutoStuckRef.current === focusId
     ) {
       return;
     }
     focusAutoLoadRef.current = focusId;
-    void handleShowOlder().then((ok) => {
+    void handleShowOlder().then((result) => {
       if (focusAutoLoadRef.current !== focusId) return;
       focusAutoLoadRef.current = null;
-      // A failed page must not turn the deep link into a retry loop.
-      if (!ok) focusAutoStuckRef.current = focusId;
+      // A refresh replaces the cursor. Resume the deep link on its new
+      // page, but never turn a genuine request failure into a retry loop.
+      if (result === "failed") focusAutoStuckRef.current = focusId;
     });
   }, [
     filtering,
@@ -1115,6 +1123,7 @@ export function CardComments({
     items,
     loadedKind,
     loadingOlder,
+    refreshingPage,
     nextCursor,
     status,
   ]);
@@ -1297,7 +1306,7 @@ export function CardComments({
             variant="ghost"
             size="sm"
             className="text-muted-foreground"
-            disabled={loadingOlder}
+            disabled={loadingOlder || refreshingPage !== null}
             data-testid="comments-show-older"
             onClick={() => void handleShowOlder()}
           >
