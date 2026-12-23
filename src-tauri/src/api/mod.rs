@@ -122,6 +122,7 @@ struct AppState {
     access: access::Access,
     counts: reads::ArchiveCounts,
     uploads: attachments::Limits,
+    replay: reads::ReplayBudget,
 }
 
 fn problem(status: StatusCode, code: &str) -> Response {
@@ -161,6 +162,7 @@ fn protect(
         access: access::Access::new(session),
         counts: Default::default(),
         uploads: Default::default(),
+        replay: Default::default(),
     });
     routes
         // Explicit inner layers opt large command envelopes into their own limit.

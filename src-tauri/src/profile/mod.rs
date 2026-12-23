@@ -32,6 +32,8 @@ pub enum ProfileError {
     Open(#[from] db::OpenError),
     #[error("desktop_profile_initialization_failed")]
     Seed(#[from] sqlx::Error),
+    #[error("desktop_writer_unavailable")]
+    Writer,
 }
 
 pub struct Profile {
@@ -66,7 +68,13 @@ impl Profile {
                 return Err(error);
             }
         };
-        let writer = Writer::start(pool.acquire().await?, Arc::clone(&lock));
+        let writer = match Writer::start(pool.acquire().await?, Arc::clone(&lock)).await {
+            Ok(writer) => writer,
+            Err(_) => {
+                pool.close().await;
+                return Err(ProfileError::Writer);
+            }
+        };
         Ok(Self {
             writer,
             pool,

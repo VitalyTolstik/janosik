@@ -19,7 +19,7 @@ macro_rules! page_sql {
 #[cfg(test)]
 pub(super) const PLAN: &str = concat!("EXPLAIN QUERY PLAN ", page_sql!());
 
-async fn counts(
+pub(in crate::db::writer) async fn counts(
     db: &mut SqliteConnection,
     user: &str,
     board: Option<&str>,
@@ -41,7 +41,7 @@ async fn counts(
 
 /// Hydrate only the selected keys. A stale card reference may keep its ID,
 /// but it must never reveal the title or issue key of another board's card.
-async fn items(
+pub(in crate::db::writer) async fn items(
     db: &mut SqliteConnection,
     user: &str,
     ids: &[&str],

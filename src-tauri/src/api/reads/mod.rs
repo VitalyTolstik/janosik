@@ -4,6 +4,7 @@ mod cards;
 mod comments;
 mod detail;
 mod epics;
+mod events;
 mod history;
 #[cfg(test)]
 mod history_tests;
@@ -26,6 +27,7 @@ use axum::{
 };
 pub(super) use cards::ArchiveCounts;
 pub(crate) use detail::card_on_connection;
+pub(super) use events::ReplayBudget;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{types::Json as SqlJson, Sqlite, Transaction};
@@ -37,6 +39,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .merge(attachments::routes())
         .merge(comments::routes())
+        .merge(events::routes())
         .route("/api/v1/auth/config", get(config))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/boards", get(boards))
@@ -192,21 +195,26 @@ async fn card_snapshot<'a>(
 }
 
 async fn snapshot_in<'a>(
-    mut tx: Transaction<'a, Sqlite>,
+    tx: Transaction<'a, Sqlite>,
     principal: &Principal,
     id: &str,
 ) -> Result<Snapshot<'a>, WriteError> {
+    snapshot_for(tx, principal, id, Operation::ReadBoard).await
+}
+
+async fn snapshot_for<'a>(
+    mut tx: Transaction<'a, Sqlite>,
+    principal: &Principal,
+    id: &str,
+    operation: Operation,
+) -> Result<Snapshot<'a>, WriteError> {
+    if operation == Operation::FollowBoard {
+        principal.check_credential(&mut tx).await?;
+    }
     let now = sqlx::query_scalar("SELECT CAST(unixepoch('subsec')*1000 AS INTEGER)")
         .fetch_one(&mut *tx)
         .await?;
-    PolicyGate::check(
-        &mut tx,
-        &principal.actor(),
-        Some(id),
-        Operation::ReadBoard,
-        now,
-    )
-    .await?;
+    PolicyGate::check(&mut tx, &principal.actor(), Some(id), operation, now).await?;
     let (seq, revision) = sqlx::query_as(
         "SELECT coalesce((SELECT max(seq) FROM Command WHERE boardId=b.id),0), aggregateRevision
            FROM Board b WHERE b.id=?",
