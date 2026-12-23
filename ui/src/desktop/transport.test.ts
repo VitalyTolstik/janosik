@@ -61,6 +61,47 @@ it("uses the bound port, ignores WAN state, and cancels in-flight reads at teard
   }
 });
 
+it("only posts commands to the bound board route while offline", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
+  vi.stubGlobal("fetch", request);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const close = bindSession(session);
+  try {
+    const url = "/api/v1/boards/board-1/commands";
+    const body = JSON.stringify({
+      commandId: "test",
+      action: { type: "ADD_CARD" },
+    });
+    for (const path of [
+      url + "/batch",
+      url + "/",
+      url + "?other=1",
+      "/api/v1/boards/b%2Fc/commands",
+      "/api/v1/boards/b/cards",
+    ]) {
+      await expect(
+        clientFetch(path, { method: "POST", body }),
+      ).rejects.toThrow();
+    }
+    await expect(clientFetch(url)).rejects.toThrow();
+    await clientFetch(url, { method: "POST", body });
+    expect(request).toHaveBeenCalledOnce();
+    const [target, init] = request.mock.calls[0];
+    expect(target).toBe("http://127.0.0.1:3848" + url);
+    expect(init).toMatchObject({
+      method: "POST",
+      body,
+      credentials: "omit",
+      redirect: "error",
+    });
+    expect(new Headers(init?.headers).get("Authorization")).toBe(
+      "Bearer " + session.accessToken,
+    );
+  } finally {
+    close();
+  }
+});
+
 it("blocks server-only and external paths at the final network boundary", async () => {
   const request = vi.fn();
   vi.stubGlobal("fetch", request);

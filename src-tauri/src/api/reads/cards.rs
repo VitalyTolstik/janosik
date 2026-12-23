@@ -70,11 +70,17 @@ struct Cursor {
 }
 
 fn decode(raw: &str, board: &str, column: Option<&str>) -> Option<(i64, String)> {
-    if raw.len() > 512 {
+    // Three 128-unit ids can expand in JSON escapes and again in base64.
+    if raw.len() > 4096 {
         return None;
     }
     let c: Cursor = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(raw).ok()?).ok()?;
-    if c.v != 1 || c.b != board || c.id.is_empty() || c.id.len() > 200 || c.c.as_deref() != column {
+    if c.v != 1
+        || c.b != board
+        || c.id.is_empty()
+        || c.id.encode_utf16().count() > 128
+        || c.c.as_deref() != column
+    {
         return None;
     }
     let sort = match (column, c.k.as_str()) {
@@ -83,6 +89,13 @@ fn decode(raw: &str, board: &str, column: Option<&str>) -> Option<(i64, String)>
         _ => return None,
     };
     Some((sort, c.id))
+}
+
+#[test]
+fn cursor_accepts_the_full_unicode_id_limit() {
+    let id = "界".repeat(128);
+    let token = cursor("board", Some("column"), &id, 1);
+    assert_eq!(decode(&token, "board", Some("column")), Some((1, id)));
 }
 
 #[derive(Deserialize)]

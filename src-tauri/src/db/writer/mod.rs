@@ -1,6 +1,7 @@
 //! Sole write queue for one open profile. No HTTP or IPC types reach the worker.
 
 mod command;
+mod create;
 #[cfg(test)]
 mod tests;
 
@@ -55,7 +56,7 @@ pub struct Receipt {
 
 #[derive(Debug, thiserror::Error)]
 pub enum WriteError {
-    #[error("request_too_large")]
+    #[error("payload_too_large")]
     TooLarge,
     #[error("writer_busy")]
     Busy,
@@ -63,6 +64,14 @@ pub enum WriteError {
     Closed,
     #[error("invalid_command")]
     Invalid,
+    #[error("unsupported_command")]
+    Unsupported,
+    #[error("wip_limit")]
+    Wip(String, i64),
+    #[error("card_keys_backfilling")]
+    CardKeysBackfilling,
+    #[error("invalid_label")]
+    InvalidLabel(usize),
     #[error("forbidden")]
     Forbidden,
     #[error("scope_denied")]
@@ -78,11 +87,11 @@ pub enum WriteError {
     #[error("board_not_found")]
     NotFound,
     #[error("id_conflict")]
-    IdConflict,
+    IdConflict(i64),
     #[error("idempotency_conflict")]
     IdentityConflict,
     #[error("version_conflict")]
-    VersionConflict,
+    VersionConflict(i64),
     #[error("sequence_exhausted")]
     Exhausted,
     #[error("storage_error")]
@@ -96,7 +105,7 @@ impl WriteError {
         match self {
             Self::TooLarge => 413,
             Self::Busy | Self::Closed => 503,
-            Self::Invalid => 400,
+            Self::Invalid | Self::Unsupported | Self::InvalidLabel(_) => 400,
             Self::Forbidden
             | Self::ScopeDenied
             | Self::DestructiveDenied
@@ -104,7 +113,11 @@ impl WriteError {
             | Self::InvalidSession => 403,
             Self::ApprovalRequired => 409,
             Self::NotFound => 404,
-            Self::IdConflict | Self::IdentityConflict | Self::VersionConflict => 409,
+            Self::IdConflict(_)
+            | Self::IdentityConflict
+            | Self::VersionConflict(_)
+            | Self::Wip(..)
+            | Self::CardKeysBackfilling => 409,
             Self::Exhausted | Self::Storage(_) | Self::Corrupt => 500,
         }
     }

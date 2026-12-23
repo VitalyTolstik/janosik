@@ -21,6 +21,7 @@ import { BoardGlassProvider } from "@/hooks/use-board-glass";
 import { useI18n } from "@/i18n";
 import { routes } from "@/routes";
 import { BoardProvider, useBoard } from "@/store/BoardContext";
+import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { DesktopStart } from "./DesktopStart";
 
 const Agents = lazy(() =>
@@ -35,7 +36,8 @@ async function unavailable(): Promise<never> {
 
 function Workspace() {
   const { t } = useI18n();
-  const { board, boards, syncStatus } = useBoard();
+  const { board, boards, syncStatus, recoveryNotice, dismissRecoveryNotice } =
+    useBoard();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   if (syncStatus === "loading") return <BoardShellSkeleton />;
@@ -45,32 +47,51 @@ function Workspace() {
   const agents =
     pathname === routes.agents || pathname.startsWith(routes.agents + "/");
   const chrome = (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4">
-      <Link to={routes.home} aria-label="Janosik">
-        <BrandMark />
-      </Link>
-      {boards.length > 1 && (
-        <select
-          className="max-w-56 truncate rounded-md border bg-background p-1.5 text-sm"
-          aria-label={t("board.switcher.aria")}
-          value={board?.id ?? ""}
-          onChange={(event) => navigate(routes.board(event.target.value))}
+    <>
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b bg-background px-4">
+        <Link to={routes.home} aria-label="Janosik">
+          <BrandMark />
+        </Link>
+        {boards.length > 1 && (
+          <select
+            className="max-w-56 truncate rounded-md border bg-background p-1.5 text-sm"
+            aria-label={t("board.switcher.aria")}
+            value={board?.id ?? ""}
+            onChange={(event) => navigate(routes.board(event.target.value))}
+          >
+            {boards.map((item) => (
+              <option value={item.id} key={item.id}>
+                {item.title}
+              </option>
+            ))}
+          </select>
+        )}
+        {board && <BoardTitle />}
+        <Link
+          className="ml-auto text-sm font-medium hover:underline"
+          to={agents ? routes.home : routes.agents}
         >
-          {boards.map((item) => (
-            <option value={item.id} key={item.id}>
-              {item.title}
-            </option>
-          ))}
-        </select>
+          {t(agents ? "common.close" : "agents.title")}
+        </Link>
+      </header>
+      {recoveryNotice === "uncertain" && (
+        <RecoveryNotice
+          kind="warning"
+          testId="board-recovery-notice"
+          title={t("recovery.uncertainTitle")}
+          detail={t("recovery.uncertainHint")}
+          actions={
+            <button
+              type="button"
+              className="text-sm underline"
+              onClick={dismissRecoveryNotice}
+            >
+              {t("common.close")}
+            </button>
+          }
+        />
       )}
-      {board && <BoardTitle />}
-      <Link
-        className="ml-auto text-sm font-medium hover:underline"
-        to={agents ? routes.home : routes.agents}
-      >
-        {t(agents ? "common.close" : "agents.title")}
-      </Link>
-    </header>
+    </>
   );
   return (
     <BoardWorkspace chrome={chrome}>

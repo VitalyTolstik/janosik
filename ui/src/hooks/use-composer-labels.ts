@@ -6,6 +6,7 @@ import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
 import { useSlots } from "@/extensions/slots";
 import { useI18n } from "@/i18n";
 import type { CardCreationResult, CardSubmission } from "@/store/BoardContext";
+import { localTransport } from "@/utils/transport-readiness";
 
 /** The board, table and day composers submit the same ordered label selection. */
 export function useComposerLabels<
@@ -18,6 +19,7 @@ export function useComposerLabels<
   const inputRef = useRef<Input>(null);
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
   const [pending, setPending] = useState(false);
+  const [keepDraft, setKeepDraft] = useState(false);
   const inFlight = useRef<Promise<CardCreationResult> | null>(null);
   useEffect(
     () => () => {
@@ -28,6 +30,7 @@ export function useComposerLabels<
 
   const clearLabels = () => {
     inFlight.current = null;
+    setKeepDraft(false);
     feedback.clear();
     setPending(false);
     setSelectedLabels([]);
@@ -56,6 +59,7 @@ export function useComposerLabels<
       labels?.some((label) => label.id === id),
     );
     if (available.length !== selectedLabels.length) {
+      if (localTransport) setKeepDraft(true);
       setSelectedLabels(available);
       toast.error(t("composer.labelUnavailable"));
       return;
@@ -63,6 +67,8 @@ export function useComposerLabels<
 
     const finish = (result: CardCreationResult | void) => {
       if (result && !result.ok) {
+        // A click on a recovery notice must not discard an uncommitted title.
+        if (localTransport) setKeepDraft(true);
         if (result.quota) feedback.report(result.quota, inputRef.current);
         // Keep the title and all
         // selections except the one the server identified as unavailable.
@@ -82,9 +88,14 @@ export function useComposerLabels<
       finish(result);
       return;
     }
-    // Hosts that enforce quotas must keep even an unlabelled draft until
-    // the server confirms the write. Standalone rapid entry stays immediate.
-    if (!formatQuotaError && !selectedLabels.length && !onCreated) {
+    // Desktop only clears a draft after the local transaction commits.
+    // Preserve rapid entry for web hosts without quotas.
+    if (
+      !localTransport &&
+      !formatQuotaError &&
+      !selectedLabels.length &&
+      !onCreated
+    ) {
       finish();
       return;
     }
@@ -101,6 +112,7 @@ export function useComposerLabels<
 
   return {
     inputRef,
+    keepDraft,
     feedback,
     selectedLabels,
     toggleLabel,

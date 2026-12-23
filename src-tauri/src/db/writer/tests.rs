@@ -67,6 +67,7 @@ async fn exact_limit_and_one_byte_over_are_distinct() -> Result {
     cmd.action["extra"] = json!("x".repeat(padding + 1));
     let err = profile.writer().submit(cmd.clone()).await.unwrap_err();
     assert_eq!(err.status(), 413);
+    assert_eq!(err.to_string(), "payload_too_large");
     cmd.action["extra"] = json!("x".repeat(padding));
     let saved = profile.writer().submit(cmd).await?;
     assert_eq!(saved.response["seq"], 1);
@@ -98,7 +99,7 @@ async fn replay_precedes_freshness_but_never_skips_auth_or_identity() -> Result 
     other.command_id = "fresh".into();
     assert!(matches!(
         profile.writer().submit(other).await,
-        Err(WriteError::VersionConflict)
+        Err(WriteError::VersionConflict(1))
     ));
     let mut other = cmd.clone();
     other.action["title"] = json!("Another title");
@@ -118,7 +119,7 @@ async fn replay_precedes_freshness_but_never_skips_auth_or_identity() -> Result 
     let other = rename(&profile, "other", "id1");
     assert!(matches!(
         profile.writer().submit(other).await,
-        Err(WriteError::IdConflict)
+        Err(WriteError::IdConflict(0))
     ));
     let row: (i64, i64, i64, i64, String) = sqlx::query_as(
         "SELECT commandSeq,version,aggregateRevision,(SELECT count(*) FROM CommandKey),

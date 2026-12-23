@@ -3,6 +3,8 @@ mod access;
 #[cfg(test)]
 mod access_tests;
 mod commands;
+#[cfg(test)]
+mod create_tests;
 mod reads;
 #[cfg(test)]
 mod tests;
@@ -12,6 +14,7 @@ use crate::{
     window::{DesktopSession, API_PORTS},
 };
 use axum::{
+    extract::DefaultBodyLimit,
     http::StatusCode,
     middleware,
     response::{IntoResponse, Response},
@@ -117,7 +120,12 @@ fn router(profile: Arc<Profile>, session: &DesktopSession) -> Router {
     protect(
         profile,
         session,
-        reads::routes().route("/api/v1/boards/{board_id}/commands", post(commands::apply)),
+        reads::routes().route(
+            "/api/v1/boards/{board_id}/commands",
+            // MAX_COMMAND_BODY_BYTES in shared. The writer also enforces
+            // MAX_COMMAND_BYTES on the action after binding the board.
+            post(commands::apply).layer(DefaultBodyLimit::max(10 * 1024 * 1024)),
+        ),
     )
 }
 
