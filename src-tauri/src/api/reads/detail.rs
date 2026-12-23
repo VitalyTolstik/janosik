@@ -9,17 +9,21 @@ pub(super) async fn detail(
     headers: HeaderMap,
 ) -> Read {
     let mut snap = snapshot(&state, &principal, &id).await?;
-    let data = load(&mut snap.tx, &id, &card_id).await?;
+    let data = load(&mut snap.tx, &id, &[&card_id])
+        .await?
+        .pop()
+        .ok_or(WriteError::NotFound)?;
     finish(snap, &headers, data).await
 }
 
-/// Read a full card in the caller's authorized board snapshot.
+/// Hydrate a single card or an ordered preimage batch in three bounded queries.
+/// A missing, deleted or foreign card invalidates the entire preimage.
 pub(super) async fn load(
     conn: &mut SqliteConnection,
     board: &str,
-    card: &str,
-) -> Result<Value, WriteError> {
-    let SqlJson(mut full) = sqlx::query_scalar::<_, SqlJson<Value>>(
+    ids: &[&str],
+) -> Result<Vec<Value>, WriteError> {
+    let full = sqlx::query_scalar::<_, SqlJson<Value>>(
         "SELECT json_object(
            'description',k.description,'epicId',e.id,'archivedFromColumnId',origin.id,
            'claimedByTokenId',t.id,'claimedBySessionId',s.id,
@@ -31,28 +35,49 @@ pub(super) async fn load(
                FROM ChecklistItem i WHERE i.checklistId=ch.id AND i.deletedAt IS NULL))
              ) ORDER BY ch.position,ch.id)
              FROM Checklist ch WHERE ch.cardId=k.id AND ch.deletedAt IS NULL)))
-         FROM Card k JOIN [Column] c ON c.id=k.columnId
+         FROM json_each(?2) selected
+         CROSS JOIN Card k ON k.id=selected.value
+         CROSS JOIN [Column] c ON c.id=k.columnId
          LEFT JOIN Epic e ON e.id=k.epicId AND e.boardId=c.boardId
          LEFT JOIN [Column] origin ON origin.id=k.archivedFromColumnId
            AND origin.boardId=c.boardId AND k.archivedAt IS NOT NULL
          LEFT JOIN ApiToken t ON t.id=k.claimedByTokenId AND (t.boardId IS NULL OR t.boardId=c.boardId)
          LEFT JOIN AgentSession s ON s.id=k.claimedBySessionId AND s.boardId=c.boardId
-         WHERE c.boardId=? AND k.id=? AND k.deletedAt IS NULL
-           AND (c.deletedAt IS NULL OR k.archivedAt IS NOT NULL)",
+         WHERE c.boardId=?1 AND k.deletedAt IS NULL
+           AND (c.deletedAt IS NULL OR k.archivedAt IS NOT NULL)
+         ORDER BY selected.key",
     )
     .bind(board)
-    .bind(card)
-    .fetch_optional(&mut *conn)
-    .await?
-    .ok_or(WriteError::NotFound)?;
+    .bind(SqlJson(ids))
+    .fetch_all(&mut *conn).await?;
+    if full.len() != ids.len() {
+        return Err(WriteError::NotFound);
+    }
+    let summaries = cards::hydrate(conn, board, ids).await?;
+    let mut groups: Vec<Vec<Link>> = (0..ids.len()).map(|_| Vec::new()).collect();
+    for row in links(conn, board, ids).await? {
+        groups
+            .get_mut(row.idx as usize)
+            .ok_or(WriteError::Corrupt)?
+            .push(row);
+    }
+    full.into_iter()
+        .zip(summaries)
+        .zip(groups)
+        .map(|((SqlJson(full), summary), group)| assemble(board, full, summary, group))
+        .collect()
+}
+
+fn assemble(
+    board: &str,
+    mut full: Value,
+    mut summary: Value,
+    links: Vec<Link>,
+) -> Result<Value, WriteError> {
     let fields = full.as_object_mut().ok_or(WriteError::Corrupt)?;
     fields.retain(|_, v| !v.is_null() && !v.as_array().is_some_and(Vec::is_empty));
 
     // Keep summary counters and layout metadata out of the full Card model.
-    let mut summary = cards::hydrate(conn, board, &[card])
-        .await?
-        .pop()
-        .ok_or(WriteError::Corrupt)?;
     for key in [
         "id",
         "issueKey",
@@ -81,7 +106,7 @@ pub(super) async fn load(
     let mut outgoing = Vec::new();
     let mut count = 0;
     let mut blocked = false;
-    for link in links(conn, board, card).await? {
+    for link in links {
         // Keep outgoing rows to soft-deleted targets for undo, without counting them.
         if !link.deleted {
             count += 1;
@@ -110,6 +135,7 @@ pub(super) async fn load(
 
 #[derive(sqlx::FromRow)]
 struct Link {
+    idx: i64,
     id: String,
     kind: String,
     peer: String,
@@ -122,7 +148,7 @@ struct Link {
 async fn links(
     conn: &mut SqliteConnection,
     board: &str,
-    card: &str,
+    ids: &[&str],
 ) -> Result<Vec<Link>, WriteError> {
     // Check both endpoints even when the link row itself claims this board.
     // As in workflowDoneColumnIds, fall back to the last live column.
@@ -137,19 +163,20 @@ async fn links(
            SELECT (SELECT id FROM [Column] WHERE boardId=?1 AND deletedAt IS NULL
                    ORDER BY position DESC,id DESC LIMIT 1) WHERE NOT EXISTS(SELECT 1 FROM configured)
          )
-         SELECT l.id,l.type AS kind,k.id AS peer,l.fromCardId=?2 AS outgoing,
+         SELECT selected.key AS idx,l.id,l.type AS kind,k.id AS peer,l.fromCardId=selected.value AS outgoing,
            k.archivedAt IS NOT NULL AS archived,k.deletedAt IS NOT NULL AS deleted,
            EXISTS(SELECT 1 FROM done_columns WHERE id=c.id) AS done
-         FROM CardLink l
-         JOIN Card k ON k.id=iif(l.fromCardId=?2,l.toCardId,l.fromCardId)
-         JOIN [Column] c ON c.id=k.columnId AND c.boardId=?1
-         WHERE (l.fromCardId=?2 OR l.toCardId=?2) AND l.boardId=?1 AND l.deletedAt IS NULL
+         FROM json_each(?2) selected
+         CROSS JOIN CardLink l ON (l.fromCardId=selected.value OR l.toCardId=selected.value)
+         CROSS JOIN Card k ON k.id=iif(l.fromCardId=selected.value,l.toCardId,l.fromCardId)
+         CROSS JOIN [Column] c ON c.id=k.columnId AND c.boardId=?1
+         WHERE l.boardId=?1 AND l.deletedAt IS NULL
            AND l.type IN ('blocks','relates_to','duplicates')
-           AND (l.fromCardId=?2 OR k.deletedAt IS NULL)
+           AND (l.fromCardId=selected.value OR k.deletedAt IS NULL)
          ORDER BY l.position,l.id",
     )
     .bind(board)
-    .bind(card)
+    .bind(SqlJson(ids))
     .fetch_all(conn)
     .await?;
     Ok(rows)

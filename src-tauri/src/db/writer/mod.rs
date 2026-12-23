@@ -1,7 +1,13 @@
 //! Sole write queue for one open profile. No HTTP or IPC types reach the worker.
 
+mod cards;
+mod columns;
 mod command;
 mod create;
+mod duplicate;
+mod input;
+#[cfg(test)]
+mod replay_tests;
 #[cfg(test)]
 mod tests;
 
@@ -86,6 +92,10 @@ pub enum WriteError {
     InvalidSession,
     #[error("board_not_found")]
     NotFound,
+    #[error("restore_target_missing")]
+    RestoreTargetMissing,
+    #[error("board_archived")]
+    Archived,
     #[error("id_conflict")]
     IdConflict(i64),
     #[error("idempotency_conflict")]
@@ -111,8 +121,8 @@ impl WriteError {
             | Self::DestructiveDenied
             | Self::Paused
             | Self::InvalidSession => 403,
-            Self::ApprovalRequired => 409,
-            Self::NotFound => 404,
+            Self::ApprovalRequired | Self::Archived => 409,
+            Self::NotFound | Self::RestoreTargetMissing => 404,
             Self::IdConflict(_)
             | Self::IdentityConflict
             | Self::VersionConflict(_)

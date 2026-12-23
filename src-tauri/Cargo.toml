@@ -18,6 +18,8 @@ cuid2 = "0.1.6"
 fs2 = "0.4"
 getrandom = "0.4"
 hex = "0.4"
+icu_collator = { version = "2", features = ["compiled_data"] }
+icu_locale_core = "2"
 libsqlite3-sys = { version = "=0.40.0", features = ["bundled"] }
 rfd = { version = "0.18", default-features = false, features = ["gtk3", "common-controls-v6"] }
 serde = { version = "1", features = ["derive"] }
