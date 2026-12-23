@@ -1,5 +1,6 @@
 use super::{authorize, delta, snapshot_for, AppState, Operation, Principal, WriteError};
 use crate::events::{Delivery, Subscription};
+use axum::http::{header, HeaderMap};
 use axum::response::{
     sse::{Event, Sse},
     IntoResponse, Response,
@@ -9,6 +10,7 @@ use tokio::time::Instant;
 
 const HEARTBEAT: Duration = Duration::from_secs(25);
 const AUTH_WINDOW: Duration = Duration::from_millis(500);
+const FLUSH_DELAY: Duration = Duration::from_millis(80);
 
 enum End {
     Close,
@@ -36,6 +38,7 @@ pub(super) struct Feed {
     resync: bool,
     heartbeat: Instant,
     check: Instant,
+    flush_at: Option<Instant>,
 }
 
 impl Feed {
@@ -55,6 +58,7 @@ impl Feed {
             resync: false,
             heartbeat: now + HEARTBEAT,
             check: now + AUTH_WINDOW,
+            flush_at: None,
         }
     }
 
@@ -77,10 +81,14 @@ impl Feed {
 
     /// The HTTP body owns this state. No detached producer, per-socket
     /// queue or database cursor can outlive a disconnected reader.
-    pub(super) fn response(self) -> Response {
-        let stream = futures_util::stream::unfold(Some(self), |state| async move {
+    pub(super) fn response(self, headers: &HeaderMap) -> Response {
+        let browser = matches!(self.principal, Principal::Owner { .. })
+            && headers
+                .get(header::ACCEPT)
+                .is_some_and(|accept| accept == "text/event-stream");
+        let stream = futures_util::stream::unfold(Some(self), move |state| async move {
             let mut feed = state?;
-            match feed.next().await {
+            match feed.next(browser).await {
                 Ok(event) => Some((Ok::<_, Infallible>(event), Some(feed))),
                 Err(End::Resync) if feed.board.is_some() => {
                     // A terminal hint never carries a partial replay. The
@@ -138,7 +146,17 @@ impl Feed {
         Ok(())
     }
 
-    async fn next(&mut self) -> Result<Event, End> {
+    // WebKitGTK can withhold the end of the last SSE frame until the next
+    // write. One ignored comment after a burst releases that tail without
+    // polling SQLite, duplicating an event or waking an idle connection.
+    fn payload(&mut self, data: &str, browser: bool) -> Event {
+        if browser {
+            self.flush_at = Some(Instant::now() + FLUSH_DELAY);
+        }
+        Event::default().data(data)
+    }
+
+    async fn next(&mut self, browser: bool) -> Result<Event, End> {
         loop {
             if self.resync {
                 return Err(End::Resync);
@@ -158,18 +176,23 @@ impl Feed {
             }
             if let Some(page) = &mut self.page {
                 if let Some(frame) = page.pop() {
-                    return Ok(Event::default().data(frame));
+                    return Ok(self.payload(&frame, browser));
                 }
                 self.page = None;
             }
             let message = tokio::select! {
                 biased;
                 _=tokio::time::sleep_until(self.heartbeat)=>{
+                    self.flush_at = None;
                     self.pull(None).await?;
                     self.heartbeat=Instant::now()+HEARTBEAT;
                     return Ok(Event::default().data(r#"{"type":"keepalive"}"#))
                 }
                 message=self.subscription.recv()=>message,
+                _=tokio::time::sleep_until(self.flush_at.unwrap_or(self.heartbeat)), if self.flush_at.is_some()=>{
+                    self.flush_at = None;
+                    return Ok(Event::default().comment("flush"));
+                }
             };
             match message {
                 Delivery::Command(seq) if seq > self.through => self.pull(Some(seq)).await?,
@@ -182,7 +205,7 @@ impl Feed {
                     {
                         self.recheck().await?;
                     }
-                    return Ok(Event::default().data(&*frame));
+                    return Ok(self.payload(&frame, browser));
                 }
                 Delivery::Resync => return Err(End::Resync),
             }
@@ -244,7 +267,7 @@ mod tests {
             Target::Board(site.board.clone()),
             crate::events::Message::Resync,
         );
-        let bytes = to_bytes(feed.response().into_body(), 8192).await?;
+        let bytes = to_bytes(feed.response(&HeaderMap::new()).into_body(), 8192).await?;
         let data = std::str::from_utf8(&bytes)?;
         let kinds = data
             .split("\n\n")

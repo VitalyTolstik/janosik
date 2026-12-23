@@ -16,16 +16,6 @@
       const { stream, error } = window.__jdSmoke;
       step = 10 + stream + error * 10;
       if (!AbortSignal.any) step = 40;
-      const { reads, complete, parsed, routed, applied } = window.__jdSmoke;
-      if (stream === 2) {
-        step =
-          50 +
-          Math.min(reads, 3) +
-          4 * Number(complete) +
-          8 * Number(parsed) +
-          16 * Number(routed) +
-          32 * Number(applied);
-      }
     }
     check(false);
   };
@@ -104,7 +94,7 @@
       check(!part.done);
       frame += decoder.decode(part.value, { stream: true });
     }
-    const replay = window.__jdSmoke.parse(frame.split("\n\n")[0].slice(5));
+    const replay = JSON.parse(frame.split("\n\n")[0].slice(5));
     check(
       replay.commandId === "probe-add" &&
         replay.type === "command" &&
@@ -115,25 +105,12 @@
     );
     await reader.cancel();
     step = 10;
-    const hasCard = () =>
+    await rendered(() =>
       Array.from(document.querySelectorAll('[data-testid="card-title"]')).some(
         (el) => el.textContent === title && el.getClientRects().length > 0,
-      );
-    try {
-      await rendered(hasCard);
-    } catch (reason) {
-      await api(prefix + "/commands", {
-        commandId: "probe-check",
-        action: { type: "RENAME_BOARD", title: "Second writer", at: 2 },
-      });
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      if (hasCard()) step += 120;
-      throw reason;
-    }
-    step = 41;
+      ),
+    );
     check(window.__jdSmoke.stream === 2);
-    step = 42;
-    check(window.__jdSmoke.parsed);
     step = 0;
   } finally {
     document.title = "JD-probe-" + step + "-" + status;

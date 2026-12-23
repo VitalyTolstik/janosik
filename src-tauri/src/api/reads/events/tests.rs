@@ -21,6 +21,57 @@ mod delivery;
 mod limits;
 type Test = Result<(), Box<dyn std::error::Error>>;
 
+#[tokio::test]
+async fn webview_flushes_once_after_a_burst_and_never_while_idle() -> Test {
+    let dir = tempdir()?;
+    let site = Site::new(dir.path()).await;
+    let browser = || {
+        let mut req = site.owner();
+        req.headers_mut()
+            .insert(ACCEPT, HeaderValue::from_static("text/event-stream"));
+        req
+    };
+    let mut board = stream(
+        site.send(events(&site, browser(), "?since=0&client=tab&presence=0"))
+            .await,
+    );
+    let mut user = stream(site.send(get(browser(), "users/me/events")).await);
+    let mut agent = site.agent();
+    agent
+        .headers_mut()
+        .insert(ACCEPT, HeaderValue::from_static("text/event-stream"));
+    let mut pat = stream(site.send(events(&site, agent, "?since=0")).await);
+    for i in 0..2 {
+        send(&site, with(site.owner(), &rename(i)), 200).await;
+        site.profile.writer().events().publish(
+            Target::User(site.profile.owner_id().to_owned()),
+            Message::Json(json!({"type":"notification","i":i})),
+        );
+    }
+    for i in 0..2 {
+        assert_eq!(frame(&mut board).await["seq"], i + 1);
+        assert_eq!(frame(&mut pat).await["seq"], i + 1);
+        assert_eq!(frame(&mut user).await["i"], i);
+    }
+    for reader in [&mut board, &mut user] {
+        let comment = timeout(Duration::from_secs(2), reader.try_next())
+            .await??
+            .unwrap();
+        assert!(comment.starts_with(b":") && comment.ends_with(b"\n\n"));
+    }
+    let idle = async {
+        tokio::select! {
+            _ = board.try_next() => panic!("repeat flush"),
+            _ = user.try_next() => panic!("repeat personal flush"),
+            _ = pat.try_next() => panic!("unexpected agent flush"),
+        }
+    };
+    assert!(timeout(Duration::from_millis(220), idle).await.is_err());
+    drop((board, user, pat));
+    site.close().await;
+    Ok(())
+}
+
 fn events(site: &Site, req: Request<Body>, suffix: &str) -> Request<Body> {
     get(req, &format!("boards/{}/events{suffix}", site.board))
 }
