@@ -182,7 +182,11 @@ outcome. This ends the agent run. Card acceptance follows the review workflow.
 `janosik_list_ready_cards` finds unassigned, unblocked cards with no live claim
 in each active board's **initial column**, ordered by priority. If no valid
 initial column is configured, it looks in the first column.
-`janosik_wait_for_work` polls until a candidate appears or its timeout expires.
+On the server, `janosik_wait_for_work` polls until a candidate appears or its
+timeout expires. Janosik Lite does not expose this tool. Use
+`janosik_list_ready_cards` once in Lite. If the queue is empty, report that
+unless the user requested monitoring. For monitoring, space out checks and
+stop at the agreed deadline.
 Neither tool reserves work. Assigned cards stay outside this queue even after
 their lease expires.
 
@@ -196,8 +200,10 @@ Before executing a card's task:
 3. If refused, choose other work or report the conflict. Comment when useful for
    coordination, rather than repeatedly posting failed-claim notes.
 4. Self-assign with `janosik_set_card_assignee` only when appropriate and your
-   real user id is available from `janosik_whoami` or `janosik_list_members`.
-   Otherwise keep the claim; do not guess an id or replace another owner.
+   real user id is available from `janosik_whoami`. Only the server also
+   offers `janosik_list_members`. In Janosik Lite, use `janosik_whoami` on
+   the same connection as the card. If the id is unavailable, keep the claim.
+   Never guess an id or replace another owner.
 5. Move to the actual work column and leave a concise `kind: "status"` comment
    explaining pickup and your understanding of the task.
 
