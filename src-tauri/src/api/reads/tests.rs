@@ -8,6 +8,42 @@ use tempfile::tempdir;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
+#[tokio::test]
+async fn card_summary_plan_starts_from_the_page_and_probes_related_rows_by_card() -> Test {
+    use sqlx::Row;
+    let dir = tempdir()?;
+    let site = Site::new(dir.path()).await;
+    let rows = sqlx::query(concat!(
+        "EXPLAIN QUERY PLAN ",
+        include_str!("../../../queries/card_summaries.sql")
+    ))
+    .bind(&site.board)
+    .bind("[\"first\",\"second\"]")
+    .fetch_all(&site.profile.pool)
+    .await?;
+    let plan = rows
+        .iter()
+        .map(|row| row.get::<String, _>(3))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(plan.starts_with("SCAN selected"), "{plan}");
+    assert!(
+        plan.lines()
+            .any(|line| line.starts_with("SEARCH k ") && line.contains("(id=?")),
+        "{plan}"
+    );
+    for key in [
+        "Checklist_cardId_position_idx",
+        "ChecklistItem_checklistId_position_idx",
+        "CardLink_fromCardId_position_idx",
+        "CardLink_toCardId_idx",
+    ] {
+        assert!(plan.contains(key), "{plan}");
+    }
+    site.close().await;
+    Ok(())
+}
+
 fn get(mut request: Request<Body>, route: &str) -> Request<Body> {
     *request.uri_mut() = format!("/api/v1/{route}").parse().unwrap();
     *request.method_mut() = Method::GET;
