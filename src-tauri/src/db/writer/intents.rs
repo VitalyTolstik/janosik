@@ -18,6 +18,7 @@ use sqlx::{SqliteConnection, SqlitePool};
 pub(crate) enum Kind {
     Patch,
     Move,
+    Claim,
 }
 
 impl Kind {
@@ -25,6 +26,7 @@ impl Kind {
         match self {
             Self::Patch => "UPDATE_CARD",
             Self::Move => "MOVE_CARD",
+            Self::Claim => "CLAIM_CARD",
         }
     }
 }
@@ -37,6 +39,8 @@ pub(crate) struct Intent {
     pub(crate) board_id: String,
     pub(crate) card_id: String,
     pub(crate) operation: Kind,
+    #[serde(default)]
+    pub(crate) approval_id: Option<String>,
     pub(crate) body: Value,
 }
 
@@ -93,7 +97,17 @@ pub(super) async fn apply(db: &mut SqliteConnection, intent: Intent, now: i64) -
     let access =
         PolicyGate::authorize(db, &cmd.actor, Some(&cmd.board_id), Operation::Edit, now).await?;
     let fingerprint = identity::fingerprint(&intent)?;
-    if let Some(receipt) = identity::replay(db, &mut cmd, &fingerprint, now).await? {
+    if let Some(receipt) = identity::replay(db, &mut cmd, &fingerprint).await? {
+        // Check the saved destination and the approval that authorized this
+        // exact receipt. A retry must not consume the approval a second time.
+        super::approvals::check_intent_replay(
+            db,
+            &cmd,
+            &receipt,
+            intent.approval_id.as_deref(),
+            now,
+        )
+        .await?;
         return response(db, &intent, &cmd.action, receipt).await;
     }
 
@@ -101,7 +115,8 @@ pub(super) async fn apply(db: &mut SqliteConnection, intent: Intent, now: i64) -
     intent.resolve(db, &mut cmd).await?;
     let key = cmd.command_id.clone();
     let action = cmd.action.clone();
-    let receipt = command::apply_at(db, cmd, now, None).await?;
+    let receipt =
+        super::approvals::single(db, cmd, None, intent.approval_id.as_deref(), now).await?;
     // A prior key would have been handled by the stricter intent replay above.
     if receipt.replayed {
         return Err(WriteError::IdentityConflict);
@@ -122,7 +137,7 @@ async fn response(
     let result = &mut receipt.response;
     result["results"] = Value::Array(vec![result.clone()]);
     match intent.operation {
-        Kind::Patch => {
+        Kind::Patch | Kind::Claim => {
             let column: Option<String> = sqlx::query_scalar(
                 "SELECT c.id FROM Card k JOIN [Column] c ON c.id=k.columnId
                  WHERE c.boardId=? AND k.id=? AND k.deletedAt IS NULL
@@ -133,6 +148,12 @@ async fn response(
             .fetch_optional(db)
             .await?;
             result["columnId"] = json!(column);
+            if matches!(intent.operation, Kind::Claim) {
+                // The original lease is part of the receipt, even when the
+                // current card already belongs to a different session.
+                result["claimedBy"] = action["claimedBy"].clone();
+                result["leaseUntil"] = action["leaseUntil"].clone();
+            }
         }
         Kind::Move => {
             let title: Option<String> = if card.is_some() {

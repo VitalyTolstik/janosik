@@ -49,7 +49,12 @@ fn invoke_json(
 #[tokio::test]
 async fn ipc_is_local_to_main_and_waits_for_a_session() {
     let app = mock_builder()
-        .invoke_handler(tauri::generate_handler![desktop_bootstrap, open_video])
+        .invoke_handler(tauri::generate_handler![
+            desktop_bootstrap,
+            open_video,
+            crate::shutdown::desktop_action,
+            crate::shutdown::drafts::desktop_drafts
+        ])
         .build(tauri::generate_context!())
         .unwrap();
     // The mock has no browser data. Avoid creating a real Windows profile.
@@ -67,18 +72,21 @@ async fn ipc_is_local_to_main_and_waits_for_a_session() {
         invoke(&main, local_url(), command).err(),
         Some(json!("api_not_ready"))
     );
-    app.manage(crate::api::Server {
-        task: tokio::spawn(std::future::pending()),
-        session: DesktopSession {
+    app.manage(crate::api::Server::test_fixture(
+        DesktopSession {
             port: 3848,
             access_token: "test-only".into(),
         },
-    });
+        tokio::spawn(std::future::pending()),
+    ));
     let result = invoke(&main, local_url(), command)
         .unwrap()
         .deserialize::<Value>()
         .unwrap();
-    assert_eq!(result, json!({"port":3848, "accessToken":"test-only"}));
+    assert_eq!(
+        result,
+        json!({"port":3848, "accessToken":"test-only","mcpEndpointChanged":false})
+    );
     let denied = invoke(&other, local_url(), command).err().unwrap();
     assert_ne!(
         denied,
@@ -86,6 +94,26 @@ async fn ipc_is_local_to_main_and_waits_for_a_session() {
         "ACL must reject before the handler"
     );
     assert!(invoke(&main, "https://example.invalid/".parse().unwrap(), command).is_err());
+    for (name, body) in [
+        (
+            "desktop_action",
+            json!({"action":{"type":"request","goal":"quit"}}),
+        ),
+        ("desktop_drafts", json!({"update":null})),
+    ] {
+        assert_eq!(
+            invoke_json(&main, local_url(), name, body.clone()).err(),
+            Some(json!("api_not_ready"))
+        );
+        for (window, url) in [
+            (&other, local_url()),
+            (&main, "https://example.invalid/".parse().unwrap()),
+        ] {
+            let denial = invoke_json(window, url, name, body.clone()).err().unwrap();
+            assert_ne!(denial, json!("api_not_ready"));
+            assert_ne!(denial, json!("untrusted_window"));
+        }
+    }
     // The mock has a session but no profile, so even an accepted invocation
     // cannot launch a player. Untrusted callers must fail before the handler.
     let args = json!({"attachmentId":"clip"});

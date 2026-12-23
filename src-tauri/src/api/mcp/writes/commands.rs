@@ -29,14 +29,14 @@ pub(super) fn entity_id(provided: Option<&str>, seed: Option<&str>, operation: &
     }
 }
 
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_millis() as u64
 }
 
-pub(super) fn fields(response: &Value, operation: &str) -> Reply {
+pub(in crate::api::mcp) fn fields(response: &Value, operation: &str) -> Reply {
     let rows = response["results"]
         .as_array()
         .map(Vec::as_slice)
@@ -85,7 +85,11 @@ impl Board<'_> {
         key: Option<&str>,
         snapshot: Option<i64>,
     ) -> Reply {
-        let mut body = self.row(action, self.args["commandId"].as_str().or(key));
+        let command = self.args["commandId"]
+            .as_str()
+            .or(key)
+            .or_else(|| self.approved_rows[0]["commandId"].as_str());
+        let mut body = self.row(action, command);
         self.pin(&mut body, snapshot);
         self.ctx
             .send(

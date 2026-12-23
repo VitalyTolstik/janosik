@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn path(board: &str, card: &Value) -> String {
+pub(in crate::api::mcp) fn path(board: &str, card: &Value) -> String {
     let (param, value) = if let Some(key) = card["issueKey"].as_str() {
         ("cardKey", key)
     } else {

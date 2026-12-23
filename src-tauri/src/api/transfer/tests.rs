@@ -1,0 +1,316 @@
+use super::*;
+use crate::api::{
+    access_tests::Site,
+    create_tests::{add, with},
+};
+use axum::{
+    body::to_bytes,
+    http::{Method, Request as HttpRequest},
+};
+use tempfile::tempdir;
+type Test = Result<(), Box<dyn std::error::Error>>;
+
+fn files(s: &Site) -> usize {
+    std::fs::read_dir(s.profile.root().join("uploads"))
+        .unwrap()
+        .count()
+}
+
+// Valid framing and checksum must never stand in for validation of the
+// manifest, declared length or media content.
+fn repack(bytes: &[u8], change: impl FnOnce(&mut Value)) -> Vec<u8> {
+    let len = u64::from_be_bytes(bytes[8..16].try_into().unwrap()) as usize;
+    let mut manifest: Value = serde_json::from_slice(&bytes[16..16 + len]).unwrap();
+    assert!(manifest["attachments"][0].get("storedName").is_none());
+    assert!(manifest["attachments"][0].get("thumbnailName").is_none());
+    change(&mut manifest);
+    let header = serde_json::to_vec(&manifest).unwrap();
+    let mut copy = bytes[..8].to_vec();
+    copy.extend_from_slice(&(header.len() as u64).to_be_bytes());
+    copy.extend_from_slice(&header);
+    copy.extend_from_slice(&bytes[16 + len..bytes.len() - 32]);
+    copy.extend_from_slice(&Sha256::digest(&copy));
+    copy
+}
+
+#[tokio::test]
+async fn local_copy_checks_integrity_rolls_back_media_and_reopens_new_ids() -> Test {
+    let root = tempdir()?;
+    let s = Site::new(root.path()).await;
+    data(s.send(with(s.owner(), &add(&s, 0, "a").await)).await, 200).await;
+    let mut upload = s.owner();
+    *upload.uri_mut() = "/api/v1/cards/a/attachments?description=1".parse()?;
+    upload.headers_mut().insert(
+        header::CONTENT_TYPE,
+        "multipart/form-data; boundary=TEST".parse()?,
+    );
+    *upload.body_mut() = Body::from(concat!(
+        "--TEST\r\nContent-Disposition: form-data; name=\"file\"; filename=\"note.txt\"\r\n",
+        "Content-Type: text/plain\r\n\r\nlocal notes\r\n--TEST--\r\n"
+    ));
+    let old = data(s.send(upload).await, 201).await;
+    let url = format!(
+        "/api/v1/attachments/{}/content",
+        old["id"].as_str().unwrap()
+    );
+    let edit = json!({"commandId":"write","action":{"type":"UPDATE_CARD","cardId":"a","at":1,
+        "description":format!("[notes]({url})")}});
+    data(s.send(with(s.owner(), &edit)).await, 200).await;
+    let db = &s.profile.pool;
+    sqlx::query("INSERT INTO Comment(id,cardId,authorId,text,updatedAt) VALUES('reply','a',?,?,1)")
+        .bind(s.profile.owner_id())
+        .bind(&url)
+        .execute(db)
+        .await?;
+    let response = s.send(export_request(&s, s.owner(), true)).await;
+    assert_eq!(response.status(), 200);
+    // The slot lasts until response consumption, not just snapshot creation.
+    assert_eq!(
+        s.send(export_request(&s, s.owner(), true)).await.status(),
+        503
+    );
+    let bytes = to_bytes(response.into_body(), 1024 * 1024).await?.to_vec();
+    let count = files(&s);
+    let mut broken = bytes.clone();
+    broken[20] ^= 1;
+    data(
+        s.send(submit(s.owner(), broken, true, "import-01")).await,
+        400,
+    )
+    .await;
+    assert_eq!(files(&s), count);
+    for (field, value) in [
+        ("storedName", json!("../../janosik.db")),
+        ("fileName", json!("D:\\secrets\\private.txt")),
+        ("id", json!("../relative")),
+        ("sizeBytes", json!(1)),
+        ("mimeType", json!("image/png")),
+    ] {
+        let changed = repack(&bytes, |manifest| manifest["attachments"][0][field] = value);
+        let res = s.send(submit(s.owner(), changed, true, "import-01")).await;
+        assert_eq!(res.status(), 400, "{field}");
+        assert_eq!(files(&s), count);
+    }
+    sqlx::query("CREATE TRIGGER reject_attachment BEFORE INSERT ON Attachment BEGIN SELECT raise(ABORT,'test'); END")
+        .execute(db).await?;
+    data(
+        s.send(submit(s.owner(), bytes.clone(), true, "import-01"))
+            .await,
+        500,
+    )
+    .await;
+    sqlx::query("DROP TRIGGER reject_attachment")
+        .execute(db)
+        .await?;
+    assert_eq!(files(&s), count);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM Board")
+            .fetch_one(db)
+            .await?,
+        1
+    );
+    let result = data(
+        s.send(submit(s.owner(), bytes.clone(), true, "import-01"))
+            .await,
+        201,
+    )
+    .await;
+    let replay = data(
+        s.send(submit(s.owner(), bytes, true, "import-01")).await,
+        201,
+    )
+    .await;
+    assert_eq!(replay, result);
+    assert_eq!(files(&s), count + 1);
+    let board = result[0]["id"].as_str().unwrap();
+    let card = result[0]["columns"][0]["cardIds"][0].as_str().unwrap();
+    let new = sqlx::query_scalar::<_, String>(
+        "SELECT id FROM Attachment WHERE boardId=? AND cardId=? AND descriptionDetached=0",
+    )
+    .bind(board)
+    .bind(card)
+    .fetch_one(db)
+    .await?;
+    let endpoint = format!("/api/v1/attachments/{new}/content");
+    assert_ne!(url, endpoint);
+    assert_eq!(
+        result[0]["cards"][card]["description"],
+        format!("[notes]({endpoint})")
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, String>("SELECT text FROM Comment WHERE cardId=?")
+            .bind(card)
+            .fetch_one(db)
+            .await?,
+        endpoint
+    );
+    s.close().await;
+    let s = Site::reopen(root.path()).await;
+    let mut get = s.owner();
+    *get.method_mut() = Method::GET;
+    *get.uri_mut() = endpoint.parse()?;
+    *get.body_mut() = Body::empty();
+    let response = s.send(get).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        to_bytes(response.into_body(), 1024).await?.as_ref(),
+        b"local notes"
+    );
+    s.close().await;
+    Ok(())
+}
+
+fn export_request(s: &Site, mut req: HttpRequest<Body>, local: bool) -> HttpRequest<Body> {
+    *req.uri_mut() = format!(
+        "/api/v1/boards/{}/export{}",
+        s.board,
+        if local { "?attachments=1" } else { "" }
+    )
+    .parse()
+    .unwrap();
+    *req.method_mut() = Method::GET;
+    *req.body_mut() = Body::empty();
+    req
+}
+
+fn submit(mut req: HttpRequest<Body>, body: Vec<u8>, local: bool, key: &str) -> HttpRequest<Body> {
+    *req.uri_mut() = "/api/v1/boards/import".parse().unwrap();
+    if local {
+        req.headers_mut().insert(
+            header::CONTENT_TYPE,
+            "application/octet-stream".parse().unwrap(),
+        );
+    }
+    req.headers_mut()
+        .insert("idempotency-key", key.parse().unwrap());
+    *req.body_mut() = Body::from(body);
+    req
+}
+
+async fn data(res: Response, status: u16) -> Value {
+    let code = res.status();
+    let bytes = to_bytes(res.into_body(), 1024 * 1024).await.unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(code, status, "{value}");
+    value
+}
+
+#[tokio::test]
+async fn insufficient_disk_returns_the_required_space_without_writing() {
+    assert!(shortfall(RESERVE + 1, 1).is_none());
+    let result = data(shortfall(RESERVE, 1).unwrap(), 507).await;
+    assert_eq!(result["availableBytes"], RESERVE);
+    assert_eq!(result["requiredBytes"], RESERVE + 1);
+}
+
+#[tokio::test]
+async fn import_remaps_ids_and_never_takes_over_authentication_or_claims() -> Test {
+    let root = tempdir()?;
+    let s = Site::new(root.path()).await;
+    let db = &s.profile.pool;
+    data(s.send(with(s.owner(), &add(&s, 0, "a").await)).await, 200).await;
+    let mut envelope = data(s.send(export_request(&s, s.owner(), false)).await, 200).await;
+    let b = &mut envelope["boards"][0];
+    b["labels"] = json!([{"id":"label","name":"Waiting","color":"blue"}]);
+    b["epics"] = json!([{"id":"epic","title":"Launch","color":"rose","status":"active","position":0,
+        "ownerId":"foreign-user","createdAt":1,"updatedAt":1}]);
+    b["cards"]["history"] = json!({"id":"history","title":"Archived","createdAt":1,"updatedAt":1,
+        "archivedAt":2,"archivedFromColumnId":b["columns"][0]["id"]});
+    let card = &mut envelope["boards"][0]["cards"]["a"];
+    card["epicId"] = json!("epic");
+    card["labelIds"] = json!(["label"]);
+    card["checklists"] = json!([{"id":"list","title":"Release","items":[{"id":"ready","text":"Build","done":true}]}]);
+    card["links"] = json!([{"id":"link","type":"relates_to","targetCardId":"history"}]);
+    card["claimedBy"] = json!("foreign-user");
+    card["claimedByTokenId"] = json!("foreign-token");
+    card["claimedBySessionId"] = json!("foreign-session");
+    card["leaseUntil"] = json!(9_000_000_000_000_i64);
+    card["assigneeId"] = json!("foreign-user");
+    card["issueKey"] = json!("JAN-001");
+    envelope["boards"][0]["apiTokens"] = json!([{"id":"foreign-token"}]);
+    envelope["boards"][0]["approvalRequests"] = json!([{"status":"approved"}]);
+    let raw = serde_json::to_vec(&envelope)?;
+    let result = data(
+        s.send(submit(s.owner(), raw.clone(), false, "transfer-0001"))
+            .await,
+        201,
+    )
+    .await;
+    let board = &result[0];
+    assert_ne!(board["id"], s.board);
+    let id = board["columns"][0]["cardIds"][0].as_str().unwrap();
+    assert_ne!(id, "a");
+    let card = &board["cards"][id];
+    assert_eq!(card["epicId"], board["epics"][0]["id"]);
+    assert_ne!(card["epicId"], "epic");
+    assert_eq!(board["epics"][0]["ownerId"], s.profile.owner_id());
+    assert_eq!(card["labelIds"][0], board["labels"][0]["id"]);
+    assert_ne!(card["labelIds"][0], "label");
+    assert_eq!(card["checklists"][0]["items"][0]["done"], true);
+    assert_ne!(card["checklists"][0]["items"][0]["id"], "ready");
+    let archived = card["links"][0]["targetCardId"].as_str().unwrap();
+    assert_ne!(archived, "history");
+    assert_eq!(board["cards"][archived]["archivedAt"], 2);
+    assert_eq!(
+        board["cards"][archived]["archivedFromColumnId"],
+        board["columns"][0]["id"]
+    );
+    assert_eq!(card["assigneeId"], s.profile.owner_id());
+    assert!(card["claimedBy"].is_null());
+    assert_ne!(card["issueKey"], "JAN-001");
+    assert_eq!(
+        board["workflow"]["doneColumnIds"][0],
+        board["columns"][2]["id"]
+    );
+    let replay = data(
+        s.send(submit(s.owner(), raw.clone(), false, "transfer-0001"))
+            .await,
+        201,
+    )
+    .await;
+    assert_eq!(replay, result);
+    envelope["boards"][0]["columns"][0]["cardIds"] = json!(["a", "a"]);
+    let malformed = serde_json::to_vec(&envelope)?;
+    data(
+        s.send(submit(s.owner(), malformed.clone(), false, "transfer-0001"))
+            .await,
+        409,
+    )
+    .await;
+    data(
+        s.send(submit(s.owner(), malformed, false, "transfer-0002"))
+            .await,
+        400,
+    )
+    .await;
+    assert_eq!(
+        s.send(export_request(&s, s.agent(), false)).await.status(),
+        403
+    );
+    assert_eq!(
+        s.send(submit(s.agent(), raw, false, "transfer-0002"))
+            .await
+            .status(),
+        403
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM Board")
+            .fetch_one(db)
+            .await?,
+        2
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ApiToken")
+            .fetch_one(db)
+            .await?,
+        1
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ApprovalRequest")
+            .fetch_one(db)
+            .await?,
+        0
+    );
+    s.close().await;
+    Ok(())
+}

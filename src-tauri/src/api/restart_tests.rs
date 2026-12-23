@@ -148,8 +148,8 @@ async fn restored_approval_cannot_authorize_a_new_reviewer(
         .to_string(),
     );
     let denied = site.send(req).await;
-    assert_eq!(denied.status(), 409);
-    assert_eq!(value(denied).await["code"], "approval_required");
+    assert_eq!(denied.status(), 403);
+    assert_eq!(value(denied).await["code"], "approval_owner_mismatch");
     assert_eq!(ok(&site, summary(reviewer(), &site.board)).await, snapshot);
     site.close().await;
     Ok(())

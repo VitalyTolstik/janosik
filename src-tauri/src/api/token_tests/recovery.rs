@@ -11,8 +11,7 @@ fn session(mut req: Request<Body>) -> Request<Body> {
 }
 
 async fn active_authority(s: &Site, key: &Key) -> Test {
-    // The session, claim and approval routes are not part of key management.
-    // Seed live grants for this exact client, with expiry in the future.
+    // Seed exact grants, including a decision issued before retirement.
     sqlx::query(
         "INSERT INTO AgentSession(id,userId,apiTokenId,boardId,currentCardId)
                  SELECT 'active',userId,id,boardId,'task' FROM ApiToken WHERE id=?",
@@ -63,7 +62,7 @@ async fn check_retired(s: &Site, old: &Key, fresh: &Key) -> Test {
     let mut req = with(fresh.bearer(s), &action);
     req.headers_mut()
         .insert("x-approval-id", HeaderValue::from_static("approved"));
-    assert_eq!(send(s, req, 409).await["code"], "approval_required");
+    assert_eq!(send(s, req, 403).await["code"], "approval_owner_mismatch");
     let sid = fresh.connect(s).await;
     let result = fresh
         .tool(
@@ -72,13 +71,13 @@ async fn check_retired(s: &Site, old: &Key, fresh: &Key) -> Test {
             1,
             "delete_card",
             json!({
-                "boardId":s.board,"cardId":"task","approvalId":"approved"
+                "boardId":s.board,"cardId":"task","approvalId":"approved","commandId":"delete"
             }),
         )
         .await;
     assert_eq!(
         result["result"]["structuredContent"]["code"],
-        "approval_required"
+        "approval_owner_mismatch"
     );
     assert_eq!(s.send(fresh.get(s, &path)).await.status(), 200);
     Ok(())
@@ -123,5 +122,45 @@ async fn restoring_a_live_backup_does_not_restore_api_or_mcp_access() -> Test {
     let fresh = Key::worker(&restored, "After recovery").await;
     check_retired(&restored, &old, &fresh).await?;
     restored.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn port_changes_revoke_old_keys_before_the_next_session() -> Test {
+    use crate::db::writer::{tokens, Actor};
+    let dir = tempdir()?;
+    let mut site = Site::reopen(dir.path()).await;
+    for (port, changed) in [(3847, false), (3848, true), (3849, true), (3847, true)] {
+        let current = Key::worker(&site, "Per endpoint").await;
+        let actor = Actor {
+            user_id: site.profile.owner_id().to_owned(),
+            token_id: None,
+            token_hash: None,
+            session_id: None,
+        };
+        let updated = site
+            .profile
+            .writer()
+            .submit_token(tokens::Update {
+                actor,
+                change: tokens::Change::BindPort(port),
+            })
+            .await?;
+        assert_eq!(updated.response["changed"], changed);
+        assert_eq!(
+            site.send(current.get(&site, "/api/v1/boards"))
+                .await
+                .status(),
+            if changed { 401 } else { 200 }
+        );
+        let fresh = Key::worker(&site, "New address").await;
+        assert_eq!(
+            site.send(fresh.get(&site, "/api/v1/boards")).await.status(),
+            200
+        );
+        site.close().await;
+        site = Site::reopen(dir.path()).await;
+    }
+    site.close().await;
     Ok(())
 }

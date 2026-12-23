@@ -33,11 +33,13 @@ import {
 } from "@/store/BoardContext";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { DesktopStart } from "./DesktopStart";
+import { DesktopControls } from "./DesktopControls";
+import { BoardTransfer } from "./transfer/BoardTransfer";
 import { DesktopWorkflow } from "./DesktopWorkflow";
 
 const Agents = lazy(() =>
-  import("./keys/DesktopKeys").then(({ DesktopKeys }) => ({
-    default: DesktopKeys,
+  import("./agents/DesktopAgents").then(({ DesktopAgents }) => ({
+    default: DesktopAgents,
   })),
 );
 
@@ -125,7 +127,7 @@ function Workspace() {
     recoveryNotice,
     dismissRecoveryNotice,
   } = useBoard();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
   if (syncStatus === "loading") return <BoardShellSkeleton />;
   if (syncStatus === "error" || syncStatus === "maintenance") {
@@ -134,6 +136,9 @@ function Workspace() {
   const agents =
     pathname === routes.agents || pathname.startsWith(routes.agents + "/");
   const inbox = pathname === routes.inbox;
+  const agentBoard = new URLSearchParams(search).get("board");
+  const agentBoardId =
+    boards.find((item) => item.id === agentBoard)?.id ?? board?.id;
   const chrome = (
     <>
       <header className="flex h-14 shrink-0 items-center gap-1.5 border-b bg-background px-2 sm:gap-3 sm:px-4">
@@ -168,6 +173,13 @@ function Workspace() {
           {!agents && board && (
             <ArchiveButton key={board.id} boardId={board.id} />
           )}
+          {!agents && (
+            <BoardTransfer
+              boardId={board?.id}
+              onImported={(id) => navigate(routes.board(id))}
+            />
+          )}
+          <DesktopControls />
           <NotificationsBell />
           <Link
             data-testid="desktop-agents-toggle"
@@ -227,7 +239,7 @@ function Workspace() {
       </WorkspaceDialog>
       {agents ? (
         <Suspense fallback={<BoardShellSkeleton />}>
-          <Agents />
+          <Agents key={search} boardId={agentBoardId} />
         </Suspense>
       ) : board ? (
         <div key={board.id} className="flex min-h-0 min-w-0 flex-1">

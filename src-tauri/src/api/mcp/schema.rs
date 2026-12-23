@@ -27,8 +27,10 @@ fn visit<'a>(rule: &'a Value, f: &mut impl FnMut(&'a Value)) {
             visit(sub, f)
         }
     }
-    if let Some(items) = rule.get("items") {
-        visit(items, f);
+    for key in ["items", "propertyNames", "additionalProperties"] {
+        if let Some(child) = rule.get(key) {
+            visit(child, f);
+        }
     }
     for mode in ["oneOf", "anyOf"] {
         if let Some(options) = rule[mode].as_array() {
@@ -75,9 +77,43 @@ pub(super) fn validate(rule: &Value, value: &mut Value) -> bool {
     }
 }
 
+// The SDK exposes an open record only for plans. The REST validator remains
+// authoritative for every operation. Never forward files or actor overrides.
+fn plan_value(value: &Value) -> bool {
+    match value {
+        Value::Array(values) => values.iter().all(plan_value),
+        Value::Object(map) => map.iter().all(|(key, child)| {
+            !matches!(
+                key.as_str(),
+                "filePath"
+                    | "outputPath"
+                    | "actor"
+                    | "actorId"
+                    | "apiTokenId"
+                    | "agentSessionId"
+                    | "preimage"
+                    | "inverse"
+                    | "intentFingerprint"
+            ) && plan_value(child)
+        }),
+        _ => true,
+    }
+}
+
 fn matches_type(rule: &Value, value: &mut Value, kind: Option<&str>) -> bool {
     match kind {
         Some("object") => {
+            if let Some(additional) = rule.get("additionalProperties") {
+                if rule["propertyNames"]["type"] != "string" {
+                    return false;
+                }
+                if additional.as_object().is_some_and(|o| o.is_empty()) {
+                    return value.is_object() && plan_value(value);
+                }
+                return value
+                    .as_object_mut()
+                    .is_some_and(|obj| obj.values_mut().all(|v| validate(additional, v)));
+            }
             let (Some(obj), Some(fields)) = (value.as_object_mut(), rule["properties"].as_object())
             else {
                 return false;
@@ -109,6 +145,7 @@ fn matches_type(rule: &Value, value: &mut Value, kind: Option<&str>) -> bool {
                     .is_none_or(|p| PATTERNS.get(p).is_some_and(|pattern| pattern.is_match(s)))
         }),
         Some("boolean") => value.is_boolean(),
+        Some("number") => value.is_number() && rule.get("const") == Some(value),
         Some("integer") => {
             let Some(number) = value.as_f64() else {
                 return false;
@@ -116,6 +153,9 @@ fn matches_type(rule: &Value, value: &mut Value, kind: Option<&str>) -> bool {
             if number.fract() != 0.0
                 || number.abs() > 9_007_199_254_740_991.0
                 || rule["minimum"].as_f64().is_some_and(|min| number < min)
+                || rule["exclusiveMinimum"]
+                    .as_f64()
+                    .is_some_and(|min| number <= min)
                 || rule["maximum"].as_f64().is_some_and(|max| number > max)
             {
                 return false;
@@ -125,9 +165,12 @@ fn matches_type(rule: &Value, value: &mut Value, kind: Option<&str>) -> bool {
         }
         Some("null") => value.is_null(),
         Some("array") => value.as_array_mut().is_some_and(|a| {
-            rule["maxItems"]
+            rule["minItems"]
                 .as_u64()
-                .is_none_or(|n| a.len() <= n as usize)
+                .is_none_or(|n| a.len() >= n as usize)
+                && rule["maxItems"]
+                    .as_u64()
+                    .is_none_or(|n| a.len() <= n as usize)
                 && a.iter_mut().all(|v| validate(&rule["items"], v))
         }),
         _ => false,
@@ -137,7 +180,7 @@ fn matches_type(rule: &Value, value: &mut Value, kind: Option<&str>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::api::mcp::{reads, writes};
+    use crate::api::mcp::{agents, reads, writes};
     use serde_json::json;
     use std::collections::BTreeSet;
 
@@ -153,7 +196,7 @@ mod tests {
             assert!(names.insert(name));
             assert_eq!(
                 tool["annotations"]["readOnlyHint"],
-                reads::NAMES.contains(&name),
+                reads::NAMES.contains(&name) || agents::READS.contains(&name),
                 "{name}"
             );
             let schema = &tool["inputSchema"];
@@ -172,6 +215,10 @@ mod tests {
                                 | "required"
                                 | "pattern"
                                 | "minimum"
+                                | "exclusiveMinimum"
+                                | "propertyNames"
+                                | "additionalProperties"
+                                | "minItems"
                                 | "maximum"
                                 | "minLength"
                                 | "maxLength"
@@ -199,10 +246,15 @@ mod tests {
         let dispatch = reads::NAMES
             .iter()
             .chain(writes::NAMES)
+            .chain(agents::READS)
+            .chain(agents::WRITES)
             .copied()
             .collect::<BTreeSet<_>>();
         assert_eq!(names, dispatch);
-        assert_eq!(names.len(), reads::NAMES.len() + writes::NAMES.len());
+        assert_eq!(
+            names.len(),
+            reads::NAMES.len() + writes::NAMES.len() + agents::READS.len() + agents::WRITES.len()
+        );
         assert!(!PATTERNS.is_empty());
     }
 

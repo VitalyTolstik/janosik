@@ -43,6 +43,9 @@ pub(crate) struct Page {
 
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Update {
+    Due {
+        actor: Actor,
+    },
     Single {
         actor: Actor,
         id: String,
@@ -90,6 +93,10 @@ pub(crate) async fn list(
 
 pub(super) async fn apply(db: &mut SqliteConnection, update: Update, now: i64) -> Reply {
     let response = match update {
+        Update::Due { actor } => {
+            authorize(db, &actor, None, now).await?;
+            crate::notifications::due(db, &actor.user_id, now).await?
+        }
         Update::Single { actor, id, read } => {
             authorize(db, &actor, None, now).await?;
             rows::mark(db, &actor.user_id, &id, read.then_some(now)).await?

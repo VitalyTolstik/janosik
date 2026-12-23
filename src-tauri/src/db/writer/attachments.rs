@@ -25,7 +25,11 @@ pub(crate) struct Update {
 #[derive(Serialize, Deserialize)]
 pub(crate) enum Change {
     Upload(Box<Upload>),
-    Delete { id: String, unused: bool },
+    Delete {
+        id: String,
+        unused: bool,
+        approval: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -168,8 +172,21 @@ pub(super) async fn apply(db: &mut SqliteConnection, update: Update, now: i64) -
             let board = board_for(db, scope.as_deref(), &data.card).await?;
             create(db, &actor, &board, &data, now).await
         }
-        Change::Delete { id, unused } => {
-            remove(db, &actor, scope.as_deref(), &id, unused, now).await
+        Change::Delete {
+            id,
+            unused,
+            approval,
+        } => {
+            remove(
+                db,
+                &actor,
+                scope.as_deref(),
+                &id,
+                unused,
+                approval.as_deref(),
+                now,
+            )
+            .await
         }
     }
 }
@@ -284,6 +301,7 @@ async fn remove(
     scope: Option<&str>,
     id: &str,
     unused: bool,
+    approval: Option<&str>,
     now: i64,
 ) -> Reply {
     let row = sqlx::query_as::<_, Stored>(
@@ -301,12 +319,27 @@ async fn remove(
     }
     let own =
         actor.user_id == row.owner && (actor.token_id.is_none() || actor.token_id == row.token);
-    let operation = if own {
-        Operation::Edit
+    let (grant, permit) = if own {
+        (
+            PolicyGate::authorize(db, actor, Some(&row.board), Operation::Edit, now).await?,
+            None,
+        )
     } else {
-        Operation::DeleteAttachment
+        super::approvals::attachment_access(
+            db,
+            actor,
+            super::approvals::AttachmentTarget {
+                board: &row.board,
+                card: &row.card,
+                id,
+                unused,
+                deleted: row.deleted,
+            },
+            approval,
+            now,
+        )
+        .await?
     };
-    let grant = PolicyGate::authorize(db, actor, Some(&row.board), operation, now).await?;
     if !row.deleted {
         grant.require_fresh()?;
         let ctx = Context {
@@ -332,6 +365,9 @@ async fn remove(
             .await?;
         ctx.publish(db, id, &row.name, Some("attachment_deleted"))
             .await?;
+        if let Some(permit) = permit {
+            permit.consume(db, now).await?;
+        }
     }
     Ok(Receipt {
         response: json!({"status":"ok"}),

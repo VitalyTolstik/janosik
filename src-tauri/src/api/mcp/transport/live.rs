@@ -121,7 +121,17 @@ pub(super) async fn stream(
         .into_response())
 }
 
-pub(super) async fn invoke(ctx: Context, mut call: Call, params: Value) -> Http<Option<RpcResult>> {
+pub(super) async fn invoke(
+    mut ctx: Context,
+    mut call: Call,
+    params: Value,
+) -> Http<Option<RpcResult>> {
+    ctx.connection = call.session.connection.clone();
+    let deadline = if params["name"] == "janosik_wait_for_decision" {
+        Duration::from_secs(65)
+    } else {
+        TOOL_TIMEOUT
+    };
     let access = ctx.state.profile.writer().events().watch_access();
     // The operation decides whether a paused key can read a snapshot.
     // A long-running call is rechecked like a live stream.
@@ -133,7 +143,7 @@ pub(super) async fn invoke(ctx: Context, mut call: Call, params: Value) -> Http<
         biased;
         _ = &mut call.cancelled => return Ok(None),
         _ = ended(&ctx, &call.session, access, delay) => return Err(Fault::NotFound),
-        result = timeout(TOOL_TIMEOUT, tool) =>
+        result = timeout(deadline, tool) =>
             result.unwrap_or(Err((-32001, "Tool timeout"))),
     };
     // Revocation can race the last action. Check before returning any result.

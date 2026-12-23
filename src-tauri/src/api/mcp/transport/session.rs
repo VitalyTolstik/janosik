@@ -135,6 +135,7 @@ impl Registry {
         sessions.insert(
             id,
             Arc::new(Session {
+                connection: Arc::default(),
                 token_id: token_id.clone(),
                 token_hash: token_hash.clone(),
                 user_id: user_id.clone(),
@@ -229,6 +230,7 @@ impl Registry {
 }
 
 pub(super) struct Session {
+    pub(super) connection: Arc<super::super::agents::Connection>,
     token_id: String,
     token_hash: String,
     user_id: String,

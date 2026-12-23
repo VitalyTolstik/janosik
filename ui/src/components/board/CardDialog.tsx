@@ -418,21 +418,20 @@ function CardEditor({
       if (target) touchCardRef.current(target);
     }, QUIET_TOUCH_DELAY_MS);
   };
-  // Closing the dialog or switching to another card flushes the pending
-  // stamp to the card that was actually edited: no edit is dropped and no
-  // other card is falsely marked as updated.
-  useEffect(
-    () => () => {
-      if (touchTimerRef.current !== null) {
-        window.clearTimeout(touchTimerRef.current);
-        touchTimerRef.current = null;
-      }
-      const target = touchTargetRef.current;
-      touchTargetRef.current = null;
-      if (target) touchCardRef.current(target);
-    },
-    [cardId, open],
-  );
+  const flushTouch = useCallback(() => {
+    if (touchTimerRef.current !== null) {
+      window.clearTimeout(touchTimerRef.current);
+      touchTimerRef.current = null;
+    }
+    const target = touchTargetRef.current;
+    touchTargetRef.current = null;
+    if (target) touchCardRef.current(target);
+  }, []);
+  // Stamp the card that was actually edited, even on a native hide.
+  useEffect(() => () => flushTouch(), [cardId, open, flushTouch]);
+  useEffect(() => {
+    if (localTransport) return registerDraftFlush(flushTouch);
+  }, [registerDraftFlush, flushTouch]);
 
   // The description stages keystrokes in the editor and commits once —
   // on blur, card switch or dialog close (owner request: the history must
@@ -541,17 +540,30 @@ function CardEditor({
       const field = ("title" in patch ? "title:" : "description:") + key;
       const request = Symbol();
       pendingWrites.current.set(field, request);
-      void updateCardAndWait(target, patch, {
+      const updating = updateCardAndWait(target, patch, {
         quiet: true,
         silentFailure: false,
         onQuota: (details) => {
           if (pendingWrites.current.get(field) !== request) return;
           retain(key, activeKey.current === key, quotaMessage(details));
         },
-      }).then((accepted) => {
+      });
+      localTransport?.trackEditor(updating);
+      void updating.then((accepted) => {
         if (pendingWrites.current.get(field) !== request) return;
         pendingWrites.current.delete(field);
         const active = activeKey.current === key;
+        if (accepted && localTransport) {
+          if ("title" in patch)
+            localTransport.recordDraft(target, "title", null, patch.title);
+          else
+            localTransport.recordDraft(
+              target,
+              "description",
+              null,
+              patch.description,
+            );
+        }
         if (localTransport && !accepted) {
           retain(key, active, t("recovery.uncertainTitle"));
         } else if (accepted && active) {
@@ -660,6 +672,7 @@ function CardEditor({
   /** Conflict notice: drop my draft and show the stored description. */
   const reloadDescription = () => {
     descriptionDraftRef.current = null;
+    if (cardId) localTransport?.recordDraft(cardId, "description", null);
     setDescriptionQuota(undefined);
     if (cardId) conflictedDrafts.delete(draftKey(cardId));
     setHeldDraft(null);
@@ -801,6 +814,8 @@ function CardEditor({
       // draft instead of writing an empty title: the shared validator and
       // reducer refuse blank titles too, so this is the friendly UI half.
       if (trimmed === "") {
+        if (!titleConflictRef.current)
+          localTransport?.recordDraft(target, "title", null);
         // Use the title currently stored on the card, not a stale draft
         // baseline. A foreign rename is never dismissed by a blank submit:
         // the conflict banner stays until the user chooses reload/keep.
@@ -844,6 +859,11 @@ function CardEditor({
   useEffect(() => {
     flushTitleRef.current = flushTitle;
   }, [flushTitle]);
+  // A native close request need not blur the field or unmount the dialog.
+  useEffect(() => {
+    if (localTransport)
+      return registerDraftFlush(() => flushTitleRef.current());
+  }, [registerDraftFlush]);
   // Closing/switching unmounts the field without a blur — commit here (but
   // never over an unresolved foreign rename).
   useEffect(
@@ -896,6 +916,7 @@ function CardEditor({
   }, [board?.cards, cardId, open]);
   const reloadTitle = () => {
     if (!cardId) return;
+    localTransport?.recordDraft(cardId, "title", null);
     const stored = board?.cards[cardId]?.title ?? "";
     heldTitles.delete(draftKey(cardId));
     setTitleQuota(undefined);
@@ -930,6 +951,8 @@ function CardEditor({
   };
   const onTitleChange = (value: string) => {
     if (readOnly || !cardId) return;
+    if (value.trim() || !titleConflictRef.current)
+      localTransport?.recordDraft(cardId, "title", value);
     // A blank submit during an unresolved foreign rename still leaves the
     // pre-blank local text available for Keep mine.
     if (
@@ -994,6 +1017,7 @@ function CardEditor({
   const commitDescriptionChange = (description: string): void => {
     if (!card) return;
     const clamped = description.slice(0, LIMITS.description);
+    localTransport?.recordDraft(card.id, "description", clamped);
     if (description.length > LIMITS.description) {
       if (!overLimitRef.current) {
         overLimitRef.current = true;
@@ -1105,6 +1129,8 @@ function CardEditor({
     }
     // The dialog now shows another card: its editor state belongs to that
     // card, so the old restore must not touch it.
+    if (saved && draft)
+      localTransport?.recordDraft(card.id, "description", null, draft.value);
     if (liveCardIdRef.current !== card.id) {
       return { ok: false, reason: "stale" };
     }

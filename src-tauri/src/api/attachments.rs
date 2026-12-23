@@ -290,6 +290,7 @@ async fn remove(
     Extension(principal): Extension<Principal>,
     Path(id): Path<String>,
     axum::extract::RawQuery(flags): axum::extract::RawQuery,
+    headers: axum::http::HeaderMap,
 ) -> Reply {
     let unused = match flags.as_deref() {
         None => false,
@@ -299,7 +300,11 @@ async fn remove(
     let update = Update {
         actor: principal.actor(),
         scope: principal.board_filter().map(str::to_owned),
-        change: Change::Delete { id, unused },
+        change: Change::Delete {
+            id,
+            unused,
+            approval: super::approvals::header(&headers)?,
+        },
     };
     let result = state
         .profile

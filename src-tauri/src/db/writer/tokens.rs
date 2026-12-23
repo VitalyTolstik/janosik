@@ -30,6 +30,7 @@ pub(crate) enum Change {
     PauseAll(Option<String>),
     ResumeAll,
     Used(String),
+    BindPort(u16),
 }
 
 // The row used for owner reads and replacements never contains a credential.
@@ -210,6 +211,7 @@ pub(super) async fn apply(db: &mut SqliteConnection, update: Update, now: i64) -
             lifecycle::pause_all(db, user, Some(now)).await?
         }
         Change::ResumeAll => lifecycle::pause_all(db, user, None).await?,
+        Change::BindPort(port) => lifecycle::bind_port(db, &actor.user_id, port, now).await?,
         Change::Used(id) => {
             lifecycle::used(db, &actor, &id, now).await?;
             Value::Null

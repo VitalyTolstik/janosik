@@ -67,9 +67,17 @@ function token(changes: Partial<UserTokenDto> = {}): UserTokenDto {
 }
 
 function start(...tokens: UserTokenDto[]) {
+  return startAt(3849, false, ...tokens);
+}
+
+function startAt(
+  port: 3847 | 3848 | 3849,
+  mcpEndpointChanged: boolean,
+  ...tokens: UserTokenDto[]
+) {
   const server = new FakeServer();
   server.apiTokens.push(...tokens);
-  const session = { port: 3849, accessToken: "s".repeat(43) } as const;
+  const session = { port, mcpEndpointChanged, accessToken: "s".repeat(43) };
   onTestFinished(bindSession(session));
   api.setAccessToken(session.accessToken);
   // FakeServer implements every token action except PATCH. Exercise that
@@ -82,7 +90,7 @@ function start(...tokens: UserTokenDto[]) {
       const row = tokens.find(
         (token) =>
           String(input) ===
-          "http://127.0.0.1:3849/api/v1/users/me/tokens/" + token.id,
+          `http://127.0.0.1:${port}/api/v1/users/me/tokens/` + token.id,
       );
       if (!row) return new Response(null, { status: 404 });
       const patch: UpdateUserTokenRequest = JSON.parse(String(init.body));
@@ -114,6 +122,111 @@ function start(...tokens: UserTokenDto[]) {
 const byId = (id: string) => screen.getByTestId(id);
 const noDialog = () =>
   waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+it("keeps web credentials separate and uses the selected client's variable at the bound port", async () => {
+  const { user, server } = start();
+  const write = vi
+    .spyOn(navigator.clipboard, "writeText")
+    .mockResolvedValue(undefined);
+  await screen.findByText("No API keys yet");
+  expect(screen.queryByTestId("desktop-mcp-reconnect")).toBeNull();
+  const toggle = byId("desktop-mcp-toggle");
+  toggle.focus();
+  await user.keyboard("{Enter}");
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  await user.click(byId("desktop-mcp-copy-template"));
+  const url = "http://127.0.0.1:3849/mcp";
+  expect(write).toHaveBeenLastCalledWith(
+    '[mcp_servers.janosik_desktop]\nurl = "' +
+      url +
+      '"\nbearer_token_env_var = "JANOSIK_DESKTOP_CODEX_TOKEN"',
+  );
+  const pick = async (field: string, value: string) => {
+    await user.click(byId("desktop-mcp-" + field));
+    await user.click(
+      await screen.findByTestId("desktop-mcp-" + field + "-option-" + value),
+    );
+  };
+  await pick("client", "claude");
+  await user.click(byId("desktop-mcp-copy-template"));
+  expect(JSON.parse(write.mock.calls.at(-1)![0])).toEqual({
+    mcpServers: {
+      janosik_desktop: {
+        type: "http",
+        url,
+        headers: { Authorization: "Bearer ${JANOSIK_DESKTOP_CLAUDE_TOKEN}" },
+      },
+    },
+  });
+  await pick("client", "cursor");
+  await pick("instance", "second");
+  await user.click(byId("desktop-mcp-copy-template"));
+  expect(JSON.parse(write.mock.calls.at(-1)![0])).toEqual({
+    mcpServers: {
+      janosik_desktop_2: {
+        url,
+        headers: {
+          Authorization: "Bearer ${env:JANOSIK_DESKTOP_CURSOR_2_TOKEN}",
+        },
+      },
+    },
+  });
+  expect(server.requests.every(({ method }) => method === "GET")).toBe(true);
+  expect(JSON.stringify(write.mock.calls)).not.toContain("s".repeat(43));
+  write.mockClear();
+  await user.click(byId("desktop-key-create"));
+  await user.type(byId("desktop-key-name"), "Cursor 2");
+  await user.click(byId("desktop-key-submit"));
+  const reveal = await screen.findByTestId("token-reveal");
+  expect(write).not.toHaveBeenCalled();
+  expect(byId("desktop-mcp-template")).not.toHaveTextContent("jnk_");
+  const copy = byId("desktop-mcp-copy-secret");
+  expect(copy).toHaveAccessibleDescription(/secret key/);
+  await user.click(copy);
+  expect(write).toHaveBeenCalledWith(
+    "JANOSIK_DESKTOP_CURSOR_2_TOKEN=" + reveal.textContent,
+  );
+  await user.click(byId("token-done"));
+  await noDialog();
+  expect(document.body).not.toHaveTextContent("jnk_");
+  expect(
+    JSON.stringify([
+      server.requests,
+      localStorage,
+      sessionStorage,
+      location.href,
+    ]),
+  ).not.toContain("jnk_");
+  await user.click(byId("desktop-mcp-copy-template"));
+  expect(write.mock.calls.at(-1)![0]).not.toContain("jnk_");
+});
+
+it.each([3848, 3847] as const)(
+  "shows reconnection at %i without issuing a key on page load",
+  async (port) => {
+    const { server, user } = startAt(
+      port,
+      true,
+      token({ revokedAt: Date.now() }),
+    );
+    await screen.findByTestId("desktop-key-row");
+    const url = `http://127.0.0.1:${port}/mcp`;
+    expect(byId("desktop-mcp-reconnect")).toHaveTextContent(/revoked/);
+    expect(byId("desktop-mcp-template")).toHaveTextContent(url);
+    await user.click(byId("desktop-key-create"));
+    expect(byId("desktop-mcp-confirm-address")).toHaveTextContent(url);
+    expect(server.requests.every(({ method }) => method === "GET")).toBe(true);
+    await user.type(byId("desktop-key-name"), "New client");
+    await user.click(byId("desktop-key-submit"));
+    await screen.findByTestId("token-reveal");
+    await user.click(byId("token-done"));
+    await noDialog();
+    expect(
+      server.requests.filter(({ method }) => method === "POST"),
+    ).toHaveLength(1);
+    expect(screen.queryByTestId("desktop-mcp-reconnect")).toBeNull();
+  },
+);
 
 it("uses the current port and board, limits new observers and reveals the secret once", async () => {
   const { server, user } = start();

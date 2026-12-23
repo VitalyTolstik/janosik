@@ -64,9 +64,19 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         )
         .route(
             "/api/v1/boards/{id}/cards/by-key/move",
-            post(|state, principal, Path(id): Path<String>, body| {
-                intents::move_card(state, principal, Path((id, "by-key".into())), body)
+            post(|state, principal, Path(id): Path<String>, headers, body| {
+                intents::move_card(state, principal, Path((id, "by-key".into())), headers, body)
             }),
+        )
+        .route(
+            "/api/v1/boards/{id}/cards/by-key/claim",
+            post(|state, principal, Path(id): Path<String>, headers, body| {
+                intents::claim(state, principal, Path((id, "by-key".into())), headers, body)
+            }),
+        )
+        .route(
+            "/api/v1/boards/{id}/cards/{card_id}/claim",
+            post(intents::claim),
         )
         .route(
             "/api/v1/boards/{id}/cards/{card_id}",
@@ -134,7 +144,7 @@ async fn boards(
 ) -> Read {
     let actor = principal.actor();
     let mut tx = state.profile.pool.begin().await?;
-    principal.check_credential(&mut tx).await?;
+    let scope = super::overview::workspace_scope(&mut tx, &principal).await?;
     let rows = sqlx::query_scalar::<_, SqlJson<Value>>(
         "SELECT json_object('id',b.id,'title',b.title,'role','ADMIN',
            'archivedAt',b.archivedAt,
@@ -142,7 +152,7 @@ async fn boards(
              'cards',(SELECT count(*) FROM [Column] c JOIN Card k ON k.columnId=c.id
                        WHERE c.boardId=b.id AND c.deletedAt IS NULL AND k.deletedAt IS NULL AND k.archivedAt IS NULL),
              'columns',(SELECT count(*) FROM [Column] c WHERE c.boardId=b.id AND c.deletedAt IS NULL)))
-          FROM Board b WHERE b.deletedAt IS NULL AND (?1 IS NULL OR EXISTS(
+          FROM Board b WHERE b.deletedAt IS NULL AND (?3 IS NULL OR b.id=?3) AND (?1 IS NULL OR EXISTS(
              SELECT 1 FROM ApiToken t WHERE t.id=?1 AND t.userId=?2 AND t.revokedAt IS NULL
               AND (t.expiresAt IS NULL OR t.expiresAt>CAST(unixepoch('subsec')*1000 AS INTEGER))
               AND (t.boardId IS NULL OR t.boardId=b.id)))
@@ -150,6 +160,7 @@ async fn boards(
     )
     .bind(actor.token_id)
     .bind(actor.user_id)
+    .bind(scope)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -240,7 +251,7 @@ async fn finish(snapshot: Snapshot<'_>, headers: &HeaderMap, mut data: Value) ->
     conditional(snapshot, headers, data).await
 }
 
-async fn conditional(snapshot: Snapshot<'_>, headers: &HeaderMap, data: Value) -> Read {
+pub(super) async fn conditional(snapshot: Snapshot<'_>, headers: &HeaderMap, data: Value) -> Read {
     snapshot.tx.commit().await?;
     let bytes = serde_json::to_vec(&data).map_err(|_| WriteError::Corrupt)?;
     let tag = format!("\"{}\"", hex::encode(Sha256::digest(&bytes)));

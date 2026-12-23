@@ -1,9 +1,12 @@
 //! Sole write queue for one open profile. No HTTP or IPC types reach the worker.
 
+pub(crate) mod approvals;
 pub(crate) mod attachments;
 pub(crate) mod batch;
+pub(crate) mod board_lifecycle;
 mod cards;
 mod checklists;
+mod claims;
 mod columns;
 mod command;
 pub(crate) mod comments;
@@ -21,9 +24,12 @@ mod links;
 #[cfg(test)]
 mod replay_tests;
 mod restore;
+pub(crate) mod runs;
+pub(crate) mod sessions;
 #[cfg(test)]
 mod tests;
 pub(crate) mod tokens;
+pub(crate) mod transfer;
 pub(crate) mod workflow;
 
 use serde::{Deserialize, Serialize};
@@ -116,10 +122,34 @@ pub enum WriteError {
     DestructiveDenied,
     #[error("approval_required")]
     ApprovalRequired,
+    #[error("approval_required")]
+    PendingApproval(Value),
+    #[error("approval_not_found")]
+    ApprovalNotFound,
+    #[error("approval_owner_mismatch")]
+    ApprovalOwner,
+    #[error("approval_mismatch")]
+    ApprovalMismatch,
+    #[error("approval_conflict")]
+    ApprovalConflict,
+    #[error("approval_consumed")]
+    ApprovalConsumed,
+    #[error("approval_mismatch")]
+    PlanHashMismatch,
     #[error("agent_paused")]
     Paused,
     #[error("agent_session_invalid")]
     InvalidSession,
+    #[error("agent_session_closed")]
+    SessionClosed,
+    #[error("agent_session_required")]
+    SessionRequired,
+    #[error("agent_session_stale")]
+    SessionStale,
+    #[error("pat_required")]
+    PatRequired,
+    #[error("pat_forbidden")]
+    PatForbidden,
     #[error("board_not_found")]
     NotFound,
     #[error("token_not_found")]
@@ -130,6 +160,10 @@ pub enum WriteError {
     TokenRevoked,
     #[error("restore_target_missing")]
     RestoreTargetMissing,
+    #[error("retention_expired")]
+    RetentionExpired,
+    #[error("column_deleted")]
+    ColumnDeleted,
     #[error("board_archived")]
     Archived,
     #[error("id_conflict")]
@@ -144,6 +178,12 @@ pub enum WriteError {
     RunLimit(usize, usize),
     #[error("run_conflict")]
     RunConflict,
+    #[error("run_not_found")]
+    RunNotFound,
+    #[error("run_expired")]
+    RunExpired,
+    #[error("run_conflict")]
+    RevertConflict(Value),
     #[error("description_conflict")]
     DescriptionConflict(Value),
     #[error("version_conflict")]
@@ -166,6 +206,7 @@ impl WriteError {
     pub fn status(&self) -> u16 {
         match self {
             Self::TooLarge => 413,
+            Self::RetentionExpired => 410,
             Self::Busy | Self::Closed => 503,
             Self::DuplicateCommand
             | Self::AttachmentLimit
@@ -179,9 +220,17 @@ impl WriteError {
             | Self::ScopeDenied
             | Self::DestructiveDenied
             | Self::Paused
+            | Self::SessionRequired
+            | Self::PatRequired
+            | Self::PatForbidden
+            | Self::ApprovalOwner
             | Self::InvalidSession => 403,
             Self::Workflow(_) | Self::ApprovalRequired | Self::Archived => 409,
-            Self::NotFound | Self::TokenNotFound | Self::RestoreTargetMissing => 404,
+            Self::NotFound
+            | Self::TokenNotFound
+            | Self::RestoreTargetMissing
+            | Self::ApprovalNotFound
+            | Self::RunNotFound => 404,
             Self::StaleEntities(..)
             | Self::TokenInactive
             | Self::TokenRevoked
@@ -189,6 +238,16 @@ impl WriteError {
             | Self::HistoryGap
             | Self::RunLimit(..)
             | Self::RunConflict
+            | Self::RunExpired
+            | Self::ColumnDeleted
+            | Self::RevertConflict(_)
+            | Self::PendingApproval(_)
+            | Self::ApprovalMismatch
+            | Self::ApprovalConflict
+            | Self::ApprovalConsumed
+            | Self::PlanHashMismatch
+            | Self::SessionClosed
+            | Self::SessionStale
             | Self::DescriptionConflict(_)
             | Self::IdConflict(_)
             | Self::IdentityConflict
@@ -234,6 +293,12 @@ enum Write {
     Inbox(inbox::Update),
     Attachment(attachments::Update),
     Token(tokens::Update),
+    Approval(approvals::Update),
+    Authorized(approvals::Submission),
+    Session(sessions::Update),
+    Revert(runs::Revert),
+    Transfer(transfer::Import),
+    BoardLifecycle(board_lifecycle::Update),
 }
 
 impl Write {
@@ -256,11 +321,17 @@ impl Write {
                 }
                 batch.commands.as_mut_slice()
             }
+            Write::Authorized(submission) => &mut submission.batch.commands,
             Write::Intent(_)
             | Write::Comment(_)
             | Write::Inbox(_)
             | Write::Attachment(_)
-            | Write::Token(_) => &mut [],
+            | Write::Token(_)
+            | Write::Approval(_)
+            | Write::Session(_)
+            | Write::Revert(_)
+            | Write::Transfer(_)
+            | Write::BoardLifecycle(_) => &mut [],
         };
         for command in commands {
             command
@@ -279,10 +350,22 @@ impl Write {
                         check_action_bytes(&cmd.action)?;
                     }
                 }
-                Self::Intent(intent) => check_action_bytes(&intent.body)?,
-                Self::Comment(_) | Self::Inbox(_) | Self::Attachment(_) | Self::Token(_) => {
-                    return Err(WriteError::TooLarge)
+                Self::Authorized(submission) => {
+                    for cmd in &submission.batch.commands {
+                        check_action_bytes(&cmd.action)?;
+                    }
                 }
+                Self::Intent(intent) => check_action_bytes(&intent.body)?,
+                Self::Approval(update) => update.check_size()?,
+                Self::Transfer(_) if bytes.len() <= BYTE_BUDGET => {}
+                Self::Transfer(_) => return Err(WriteError::TooLarge),
+                Self::Comment(_)
+                | Self::Inbox(_)
+                | Self::Attachment(_)
+                | Self::Token(_)
+                | Self::Session(_)
+                | Self::Revert(_)
+                | Self::BoardLifecycle(_) => return Err(WriteError::TooLarge),
             }
         }
         Ok(bytes.into_boxed_slice())
@@ -300,6 +383,12 @@ impl Write {
             Self::Attachment(update) => attachments::apply(db, update, now).await,
             Self::Inbox(update) => inbox::apply(db, update, now).await,
             Self::Token(update) => tokens::apply(db, update, now).await,
+            Self::Approval(update) => approvals::manage(db, update, now).await,
+            Self::Authorized(submission) => approvals::submit(db, submission, now).await,
+            Self::Session(update) => sessions::apply(db, update, now).await,
+            Self::Revert(revert) => runs::apply(db, revert, now).await,
+            Self::Transfer(import) => transfer::apply(db, import, now).await,
+            Self::BoardLifecycle(update) => board_lifecycle::apply(db, update, now).await,
         }
     }
 }
@@ -320,7 +409,7 @@ struct Pending {
     reply: oneshot::Sender<Reply>,
     cancel_on_drop: bool,
     _bytes: OwnedSemaphorePermit,
-    files: Option<crate::media::Published>,
+    files: Vec<crate::media::Published>,
 }
 
 enum Job {
@@ -349,13 +438,13 @@ impl Queue {
     }
 
     fn enqueue(&self, encoded: Box<[u8]>) -> Result<oneshot::Receiver<Reply>, WriteError> {
-        self.enqueue_files(encoded, None)
+        self.enqueue_files(encoded, Vec::new())
     }
 
     fn enqueue_files(
         &self,
         encoded: Box<[u8]>,
-        files: Option<crate::media::Published>,
+        files: Vec<crate::media::Published>,
     ) -> Result<oneshot::Receiver<Reply>, WriteError> {
         if encoded.len() > BYTE_BUDGET {
             return Err(WriteError::TooLarge);
@@ -410,7 +499,7 @@ impl Writer {
                             pending.cancel_on_drop.then_some(&pending.reply),
                         )
                         .await;
-                        if let Some(files) = pending.files {
+                        for files in pending.files {
                             attachments::settle(&mut conn, files, &reply).await;
                         }
                         let _ = pending.reply.send(reply);
@@ -445,12 +534,28 @@ impl Writer {
         self.enqueue(Write::Single(command, run)).await
     }
 
-    pub(crate) async fn submit_batch(&self, batch: batch::Batch) -> Reply {
-        self.enqueue(Write::Batch(batch)).await
-    }
-
     pub(crate) async fn submit_intent(&self, intent: intents::Intent) -> Reply {
         self.enqueue(Write::Intent(intent)).await
+    }
+
+    pub(crate) async fn submit_authorized(&self, submission: approvals::Submission) -> Reply {
+        self.enqueue(Write::Authorized(submission)).await
+    }
+
+    pub(crate) async fn submit_approval(&self, update: approvals::Update) -> Reply {
+        self.enqueue(Write::Approval(update)).await
+    }
+
+    pub(crate) async fn submit_session(&self, update: sessions::Update) -> Reply {
+        self.enqueue(Write::Session(update)).await
+    }
+
+    pub(crate) async fn submit_revert(&self, revert: runs::Revert) -> Reply {
+        self.enqueue(Write::Revert(revert)).await
+    }
+
+    pub(crate) async fn submit_board_lifecycle(&self, update: board_lifecycle::Update) -> Reply {
+        self.enqueue(Write::BoardLifecycle(update)).await
     }
 
     pub(crate) async fn submit_comment(&self, update: comments::Update) -> Reply {
@@ -485,7 +590,21 @@ impl Writer {
         files: Option<crate::media::Published>,
     ) -> Reply {
         self.queue
-            .enqueue_files(Write::Attachment(update).encode()?, files)?
+            .enqueue_files(
+                Write::Attachment(update).encode()?,
+                files.into_iter().collect(),
+            )?
+            .await
+            .map_err(|_| WriteError::Closed)?
+    }
+
+    pub(crate) async fn submit_transfer(
+        &self,
+        import: transfer::Import,
+        files: Vec<crate::media::Published>,
+    ) -> Reply {
+        self.queue
+            .enqueue_files(Write::Transfer(import).encode()?, files)?
             .await
             .map_err(|_| WriteError::Closed)?
     }
@@ -544,6 +663,9 @@ async fn execute_and_publish(
     );
     let batch_board = match &request {
         Write::Batch(batch) if batch.commands.len() > 1 => Some(batch.commands[0].board_id.clone()),
+        Write::Authorized(submission) if submission.batch.commands.len() > 1 => {
+            Some(submission.batch.commands[0].board_id.clone())
+        }
         _ => None,
     };
     let capture = events::Capture::new(&request);
@@ -552,6 +674,16 @@ async fn execute_and_publish(
         Ok(receipt) => {
             let events = capture.collect(&mut tx, &receipt).await?;
             (Ok(receipt), Some(events))
+        }
+        Err(error @ WriteError::PendingApproval(_)) => {
+            // The plan executor rolled back the attempted command before
+            // recording the request. Publish its hint only after commit.
+            let receipt = Receipt {
+                response: Value::Null,
+                replayed: false,
+            };
+            let events = capture.collect(&mut tx, &receipt).await?;
+            (Err(error), Some(events))
         }
         // The authorized preflight on an edit can persist a broken history
         // marker before any domain changes. Report that conflict after commit.

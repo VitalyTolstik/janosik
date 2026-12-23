@@ -18,7 +18,7 @@ pub(super) async fn revoke(
     sqlx::query(
         "UPDATE AgentSession SET status='cancelled',endedAt=?,endReason='cancelled',
             currentCardId=NULL,currentRunId=NULL
-         WHERE apiTokenId=? AND userId=? AND endedAt IS NULL AND status='active'",
+         WHERE apiTokenId=? AND userId=? AND endedAt IS NULL",
     )
     .bind(now)
     .bind(id)
@@ -60,6 +60,36 @@ pub(super) async fn revoke(
     .execute(db)
     .await?;
     Ok(())
+}
+
+pub(super) async fn bind_port(
+    db: &mut SqliteConnection,
+    user: &str,
+    port: u16,
+    now: i64,
+) -> Result<Value, WriteError> {
+    if !crate::window::API_PORTS.contains(&port) {
+        return Err(WriteError::Invalid);
+    }
+    let previous: Option<i64> = sqlx::query_scalar("SELECT mcpPort FROM DesktopProfile WHERE id=1")
+        .fetch_one(&mut *db)
+        .await?;
+    let changed = previous.is_some_and(|old| old != i64::from(port));
+    if changed {
+        let keys: Vec<String> =
+            sqlx::query_scalar("SELECT id FROM ApiToken WHERE userId=? AND revokedAt IS NULL")
+                .bind(user)
+                .fetch_all(&mut *db)
+                .await?;
+        for id in keys {
+            revoke(db, user, &id, now).await?;
+        }
+    }
+    sqlx::query("UPDATE DesktopProfile SET mcpPort=? WHERE id=1")
+        .bind(port)
+        .execute(db)
+        .await?;
+    Ok(json!({"changed":changed}))
 }
 
 pub(super) async fn pause(

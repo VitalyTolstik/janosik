@@ -65,6 +65,24 @@ const allowed = [
   "add_comment",
   "delete_comment",
   "delete_attachment",
+  "start_session",
+  "list_agent_sessions",
+  "get_agent_session",
+  "heartbeat",
+  "reattach_session",
+  "end_session",
+  "claim_card",
+  "release_card",
+  "request_approval",
+  "list_approvals",
+  "get_approval",
+  "wait_for_decision",
+  "cancel_approval",
+  "plan_changes",
+  "apply_plan",
+  "list_runs",
+  "get_run",
+  "preview_run_revert",
 ].map((name) => "janosik_" + name);
 
 function desktopDescription(text: string): string {
@@ -75,13 +93,12 @@ function desktopDescription(text: string): string {
     )
     .replace(" Pass outputPath to save large documents.", "")
     .replace(
-      " This tool reads the board aggregate to assemble the card; targeted claim/move/update use the one-card context instead.",
+      " Pass outputPath to save the full JSON when local writes are enabled.",
       "",
     )
-    .replace("claim/move/update", "move/update")
     .replace(
-      "Approved request id from janosik_request_approval / janosik_wait_for_decision.",
-      "Approved request id.",
+      " This tool reads the board aggregate to assemble the card; targeted claim/move/update use the one-card context instead.",
+      "",
     )
     .replace(
       "Assignee user id (see janosik_list_members).",

@@ -1,11 +1,11 @@
 use super::{access::Principal, problem, AppState};
 use crate::db::writer::{
-    batch::Batch, known_action, valid_client_run_id, Command, Receipt, WriteError, MAX_BATCH,
-    MAX_VERSIONS,
+    approvals::Submission, batch::Batch, known_action, valid_client_run_id, Command, Receipt,
+    WriteError, MAX_BATCH, MAX_VERSIONS,
 };
 use axum::{
     extract::{rejection::JsonRejection, Path, State},
-    http::{header::RETRY_AFTER, HeaderValue, StatusCode},
+    http::{header::RETRY_AFTER, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Extension, Json,
 };
@@ -25,8 +25,8 @@ pub(super) const BODY_LIMIT: usize = 10 * 1024 * 1024;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Input {
-    command_id: String,
-    action: Value,
+    pub(super) command_id: String,
+    pub(super) action: Value,
     if_match: Option<i64>,
     #[serde(default)]
     if_match_versions: BTreeMap<String, i64>,
@@ -43,7 +43,9 @@ pub(super) struct BatchInput {
 
 // Stop as soon as the batch is full. A 10 MiB JSON array of miniature
 // objects must not become an unbounded Vec of decoded commands.
-fn read_commands<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Input>, D::Error> {
+pub(super) fn read_commands<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<Input>, D::Error> {
     struct Commands;
     impl<'de> Visitor<'de> for Commands {
         type Value = Vec<Input>;
@@ -68,7 +70,7 @@ fn read_commands<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Input
 }
 
 impl Input {
-    fn bind(self, principal: &Principal, board_id: &str) -> Result<Command, WriteError> {
+    pub(super) fn bind(self, principal: &Principal, board_id: &str) -> Result<Command, WriteError> {
         if self
             .client_run_id
             .as_deref()
@@ -124,6 +126,8 @@ impl IntoResponse for WriteError {
                 })),
             ).into_response(),
             Self::DescriptionConflict(ref body)
+            | Self::PendingApproval(ref body)
+            | Self::RevertConflict(ref body)
             | Self::Workflow(ref body)
             | Self::InvalidWorkflow(ref body) => (status,Json(body)).into_response(),
             Self::Wip(ref column, current) => {
@@ -195,6 +199,7 @@ pub(super) async fn apply(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
     Path(board): Path<String>,
+    headers: HeaderMap,
     body: Result<Json<Input>, JsonRejection>,
 ) -> Result<Response, WriteError> {
     let input = read(&principal, &board, body)?;
@@ -203,7 +208,15 @@ pub(super) async fn apply(
     state
         .profile
         .writer()
-        .submit_single(command, run)
+        .submit_authorized(Submission {
+            batch: Batch {
+                commands: vec![command],
+                client_run_id: run,
+            },
+            single: true,
+            approval_id: super::approvals::header(&headers)?,
+            plan_hash: None,
+        })
         .await
         .map(response)
 }
@@ -212,6 +225,7 @@ pub(super) async fn batch(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
     Path(board): Path<String>,
+    headers: HeaderMap,
     body: Result<Json<BatchInput>, JsonRejection>,
 ) -> Result<Response, WriteError> {
     let input = read(&principal, &board, body)?;
@@ -235,9 +249,14 @@ pub(super) async fn batch(
     state
         .profile
         .writer()
-        .submit_batch(Batch {
-            commands,
-            client_run_id: input.client_run_id,
+        .submit_authorized(Submission {
+            batch: Batch {
+                commands,
+                client_run_id: input.client_run_id,
+            },
+            single: false,
+            approval_id: super::approvals::header(&headers)?,
+            plan_hash: None,
         })
         .await
         .map(response)

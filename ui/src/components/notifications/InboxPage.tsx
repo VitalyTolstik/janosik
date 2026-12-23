@@ -629,6 +629,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial fetch and tab change; the page owns loading state
     void loadPage(activeTab);
     void loadInvitations();
+    if (localTransport) return;
     const refresh = () => {
       reloadCurrentPage();
       void loadInvitations();

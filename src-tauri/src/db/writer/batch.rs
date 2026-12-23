@@ -11,10 +11,18 @@ use serde_json::{json, Value};
 use sqlx::{types::Json, SqliteConnection};
 use std::collections::{HashMap, HashSet};
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Batch {
     pub(crate) commands: Vec<Command>,
     pub(crate) client_run_id: Option<String>,
+}
+
+pub(super) async fn plan_limits(
+    db: &mut SqliteConnection,
+    board: &str,
+) -> Result<Value, WriteError> {
+    let (commands, cards) = runs::read_limits(db, board).await?;
+    Ok(json!({"commands":commands,"cards":cards}))
 }
 
 pub(super) async fn single(
@@ -116,7 +124,12 @@ async fn existing(db: &mut SqliteConnection, commands: &[Command]) -> Result<Sto
     .collect())
 }
 
-async fn execute(db: &mut SqliteConnection, batch: Batch, single: bool, now: i64) -> Reply {
+pub(super) async fn execute(
+    db: &mut SqliteConnection,
+    batch: Batch,
+    single: bool,
+    now: i64,
+) -> Reply {
     let Batch {
         commands,
         client_run_id,
@@ -165,7 +178,11 @@ async fn execute(db: &mut SqliteConnection, batch: Batch, single: bool, now: i64
     // Only fresh commands mutate state. Each CAS observes the preceding
     // changes, and mixed human retries still receive results in request order.
     for (index, cmd) in fresh {
-        let receipt = command::apply_at(db, cmd, now, None).await?;
+        let receipt = if run.is_some() {
+            command::apply_in_run(db, cmd, now).await?
+        } else {
+            command::apply_at(db, cmd, now, None).await?
+        };
         if receipt.replayed {
             return Err(WriteError::Corrupt);
         }

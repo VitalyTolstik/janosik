@@ -14,7 +14,9 @@ import {
 } from "@/components/ui/dialog";
 import { useI18n } from "@/i18n";
 import { KeyForm } from "./KeyForm";
+import { McpSecret } from "./McpSetup";
 import type { KeyAction } from "./key-model";
+import type { McpProfile } from "./mcp-template";
 
 type Phase =
   | { kind: "ready" | "saving" | "error" }
@@ -23,11 +25,17 @@ type Phase =
 
 export function KeyDialog({
   action,
+  profile,
+  onProfile,
+  confirmUrl,
   groupPaused,
   refresh,
   onDismiss,
 }: {
   action: KeyAction;
+  profile: McpProfile;
+  onProfile: (profile: McpProfile) => void;
+  confirmUrl: string | null;
   groupPaused: boolean;
   refresh: () => void;
   onDismiss: (restoreFocus: boolean) => boolean;
@@ -113,6 +121,13 @@ export function KeyDialog({
                 {t("desktop.keys.clipboard")}
               </DialogDescription>
             </DialogHeader>
+            {phase.kind === "reveal" && (
+              <McpSecret
+                profile={profile}
+                onChange={onProfile}
+                secret={phase.secret}
+              />
+            )}
             <TokenReveal
               token={phase.kind === "reveal" ? phase.secret : ""}
               onDone={close}
@@ -127,6 +142,15 @@ export function KeyDialog({
                 {description}
               </DialogDescription>
             </DialogHeader>
+            {action.kind === "create" && confirmUrl && (
+              <p
+                className="rounded-md bg-warning/10 p-3 text-ui-label wrap-anywhere"
+                role="note"
+                data-testid="desktop-mcp-confirm-address"
+              >
+                {t("desktop.mcp.confirm", { url: confirmUrl })}
+              </p>
+            )}
             {action.kind === "create" && groupPaused && (
               <p
                 className="rounded-md bg-warning/10 p-3 text-ui-label text-warning"

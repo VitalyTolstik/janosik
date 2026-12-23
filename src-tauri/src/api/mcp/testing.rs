@@ -10,6 +10,9 @@ use std::time::Duration;
 use tempfile::tempdir;
 use tokio::time::{sleep, timeout};
 
+mod local_model;
+mod perf;
+
 type Test = Result<(), Box<dyn std::error::Error>>;
 
 pub(super) async fn worker(site: &Site) -> Context {
@@ -28,6 +31,8 @@ pub(super) async fn worker(site: &Site) -> Context {
     };
     Context {
         readers: read_slots(),
+        connection: Arc::default(),
+        approval: None,
         rest: rest_routes().with_state(state.clone()),
         state,
         principal,
@@ -76,6 +81,9 @@ async fn forbidden_names_paths_and_raw_identity_never_reach_the_writer() -> Test
         "download_attachment",
         "get_profile",
         "apply_run_revert",
+        "decide_approval",
+        "pause_session",
+        "resume_agents",
         "raw_command",
         "get_board/../users",
     ] {
@@ -103,6 +111,27 @@ async fn forbidden_names_paths_and_raw_identity_never_reach_the_writer() -> Test
             json!({"boardId":site.board,"columnId":"a","title":"body","actorId":"someone"}),
         ),
         ("list_boards", json!({"apiTokenId":"other"})),
+        (
+            "start_session",
+            json!({"boardId":site.board,"sessionId":"forged"}),
+        ),
+        (
+            "claim_card",
+            json!({"boardId":site.board,"cardId":"a","leaseMs":0}),
+        ),
+        ("plan_changes", json!({"boardId":site.board,"commands":[]})),
+        (
+            "plan_changes",
+            json!({"boardId":site.board,"commands":[{"commandId":"x","action":{"type":"ADD_CARD","actorId":"forged"}}]}),
+        ),
+        (
+            "plan_changes",
+            json!({"boardId":site.board,"commands":[{"commandId":"x","action":{"type":"ADD_CARD"},"ifMatchVersions":{"card:a":-1}}]}),
+        ),
+        (
+            "request_approval",
+            json!({"boardId":site.board,"kind":"custom","plan":{"boardId":site.board,"schemaVersion":1,"commands":[{"action":{"nested":{"filePath":"local"}}}]}}),
+        ),
         ("list_comments", json!({"cardId":"a/../b"})),
         ("list_comments", json!({"cardId":"a%2fb"})),
     ] {

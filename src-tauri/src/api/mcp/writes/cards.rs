@@ -33,12 +33,61 @@ fn has_contract(card: &Value) -> Result<bool, Value> {
 }
 
 impl Board<'_> {
+    pub(super) async fn claim(&self, release: bool, key: &str) -> Reply {
+        let card = path_id(self.args, "cardId")?;
+        let duration = self.args["leaseMs"]
+            .as_u64()
+            .unwrap_or(900_000)
+            .clamp(60_000, 86_400_000);
+        let mut until = commands::now() + duration;
+        // A board pin must remain a board pin. Otherwise pin just the card,
+        // letting the writer arbitrate token and session ownership atomically.
+        let receipt = if self.args.get("expectedVersion").is_some() {
+            let mut action =
+                json!({"type":"CLAIM_CARD", "cardId":card, "claimedBy":null, "leaseUntil":null});
+            if !release {
+                action["claimedBy"] = json!(self.ctx.principal.actor().user_id);
+                action["leaseUntil"] = json!(until);
+            }
+            self.command(action, Some(key), None).await?
+        } else {
+            let guard = card_guard(card, &self.context(card).await?)?;
+            let mut body = json!({"commandId":key,"ifMatchVersions":guard});
+            if release {
+                body["release"] = json!(true);
+            } else {
+                body["leaseMs"] = json!(duration);
+            }
+            let receipt = self
+                .ctx
+                .send(
+                    Method::POST,
+                    &format!("/boards/{}/cards/{card}/claim", self.board),
+                    body,
+                    None,
+                )
+                .await?;
+            until = receipt["leaseUntil"].as_u64().unwrap_or(until);
+            receipt
+        };
+        let text = if release {
+            format!("Released card {card}.")
+        } else {
+            format!("Claimed card {card} until {}.", dates::iso(until as i64)?)
+        };
+        Ok(success(text, fields(&receipt, "CLAIM_CARD")?))
+    }
+
     pub(super) async fn create_card(&self) -> Reply {
         let a = self.args;
         let command = a["commandId"].as_str();
         let card = a["cardId"].as_str();
         let title = string(a, "title")?;
-        let new_id = entity_id(card, command, "create");
+        let new_id = entity_id(
+            card.or_else(|| self.approved_rows[0]["action"]["newCardId"].as_str()),
+            command,
+            "create",
+        );
         let anchor = command.or(card);
         let create_key = command
             .map(str::to_owned)
@@ -52,7 +101,10 @@ impl Board<'_> {
 
         // Every child has its own repeatable key. Validate the date before
         // submitting anything, then commit all fields or none of them.
-        let mut rows = vec![self.row(add, create_key.as_deref())];
+        let first = create_key
+            .as_deref()
+            .or_else(|| self.approved_rows[0]["commandId"].as_str());
+        let mut rows = vec![self.row(add, first)];
         for (field, operation, suffix) in [
             ("description", "UPDATE_CARD", "description"),
             ("priority", "SET_CARD_PRIORITY", "priority"),
@@ -67,7 +119,10 @@ impl Board<'_> {
                     value.clone()
                 };
                 let key = anchor.map(|v| stable_key(v, suffix));
-                rows.push(self.row(action, key.as_deref()));
+                let command = key
+                    .as_deref()
+                    .or_else(|| self.approved_rows[rows.len()]["commandId"].as_str());
+                rows.push(self.row(action, command));
             }
         }
         let receipt = self.batch(rows, None).await?;
@@ -90,7 +145,9 @@ impl Board<'_> {
         let card = string(a, "cardId")?;
         let key = a["idempotencyKey"].as_str();
         let new_id = entity_id(
-            a["newCardId"].as_str(),
+            a["newCardId"]
+                .as_str()
+                .or_else(|| self.approved_rows[0]["action"]["newCardId"].as_str()),
             key.or(a["commandId"].as_str()),
             "duplicate",
         );

@@ -32,6 +32,21 @@ pub(super) async fn releasing_claims(
     Ok(())
 }
 
+pub(super) async fn releasing_session_claims(
+    db: &mut SqliteConnection,
+    session: &str,
+) -> Result<(), WriteError> {
+    sqlx::query(
+        "INSERT INTO temp.writerHints(target)
+         SELECT DISTINCT c.boardId FROM Card k JOIN [Column] c ON c.id=k.columnId
+         WHERE k.claimedBySessionId=? LIMIT 513",
+    )
+    .bind(session)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Only the request knows whether the operation was a single read or read-all.
 /// Never keep a second copy of a command batch or a comment in the queue.
 pub(super) enum Capture {

@@ -61,7 +61,7 @@ export function stopPersonalEvents(): void {
 
 function restart(): void {
   disconnect();
-  if (localTransport && !localTransport.isReady()) return;
+  if (localTransport && !localTransport.streamsReady()) return;
   operation = {};
   void connect(generation);
 }

@@ -321,7 +321,10 @@ pub(super) async fn guard(
             Err(error) => return error.into_response(),
         }
     } else if req.method() == Method::GET
-        && req.uri().path() == "/api/v1/auth/config"
+        && matches!(
+            req.uri().path(),
+            "/api/v1/auth/config" | "/api/v1/health" | "/api/v1/health/ready"
+        )
         && !req.headers().contains_key(AUTHORIZATION)
     {
         // Public feature flags only. Host and Origin checks still apply.
@@ -333,6 +336,15 @@ pub(super) async fn guard(
             .await
         {
             Ok(principal) => {
+                if principal.actor().token_id.is_some()
+                    && state
+                        .lifecycle
+                        .quitting
+                        .load(std::sync::atomic::Ordering::Acquire)
+                    && !matches!(*req.method(), Method::GET | Method::HEAD)
+                {
+                    return crate::db::writer::WriteError::Closed.into_response();
+                }
                 req.headers_mut().remove(AUTHORIZATION);
                 let budget = principal.budget().cloned();
                 req.extensions_mut().insert(principal);

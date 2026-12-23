@@ -20,12 +20,14 @@ enum Family {
     Workflow,
     Duplicate,
     Restore,
+    Claim,
 }
 
 fn family(name: &str) -> Result<Family, WriteError> {
     Ok(match name {
         "RESTORE_CARD" | "RESTORE_COLUMN" | "RESTORE_COLUMN_CARDS" => Family::Restore,
         "ADD_CARD" => Family::Create,
+        "CLAIM_CARD" => Family::Claim,
         "RENAME_BOARD" => Family::Rename,
         "ADD_COLUMN"
         | "RENAME_COLUMN"
@@ -100,6 +102,7 @@ fn prepare(cmd: &mut Command, now: i64) -> Result<Family, WriteError> {
     let family = family(cmd.action["type"].as_str().ok_or(WriteError::Invalid)?)?;
     match family {
         Family::Restore => super::restore::prepare(cmd, at)?,
+        Family::Claim => super::claims::prepare(cmd, at)?,
         Family::Create => super::create::prepare(cmd, at)?,
         Family::Column => super::columns::prepare(cmd, at)?,
         Family::Card => super::cards::prepare(cmd, at)?,
@@ -496,9 +499,23 @@ pub(super) async fn operation(
 /// Public input is canonicalized first, stripping any client-supplied override.
 pub(super) async fn apply_at(
     db: &mut SqliteConnection,
+    cmd: Command,
+    now: i64,
+    stored_order: Option<Value>,
+) -> Reply {
+    apply_command(db, cmd, now, stored_order, false).await
+}
+
+pub(super) async fn apply_in_run(db: &mut SqliteConnection, cmd: Command, now: i64) -> Reply {
+    apply_command(db, cmd, now, None, true).await
+}
+
+async fn apply_command(
+    db: &mut SqliteConnection,
     mut cmd: Command,
     now: i64,
     stored_order: Option<Value>,
+    capture_run: bool,
 ) -> Reply {
     let family = prepare(&mut cmd, now)?;
     if let Some(ids) = stored_order {
@@ -543,9 +560,15 @@ pub(super) async fn apply_at(
         None
     };
     let preimage = super::restore::capture(db, &cmd).await?;
+    let run_seed = if capture_run {
+        super::runs::capture(db, &cmd).await?
+    } else {
+        None
+    };
     let old_description = super::attachments::before_command(db, &cmd).await?;
     let change = match family {
         Family::Restore => super::restore::apply(db, &cmd, now).await?,
+        Family::Claim => super::claims::apply(db, &cmd, now).await?,
         Family::Rename => rename(db, &cmd).await?,
         Family::Create => super::create::apply(db, &cmd, now).await?,
         Family::Column => super::columns::apply(db, &cmd, now).await?,
@@ -578,5 +601,8 @@ pub(super) async fn apply_at(
     if let Some(saved) = preimage.filter(|_| !change.noop) {
         super::restore::persist(db, &cmd, now, saved).await?;
     }
-    record(db, cmd, seq, now, change).await
+    super::sessions::touch(db, &cmd.actor, &cmd.board_id, now).await?;
+    let receipt = record(db, cmd, seq, now, change).await?;
+    super::runs::finalize(db, run_seed, &receipt, now).await?;
+    Ok(receipt)
 }

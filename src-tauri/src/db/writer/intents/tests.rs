@@ -37,6 +37,7 @@ fn request(operation: Kind, key: &str, mut body: Value) -> Intent {
             session_id: None,
         },
         operation,
+        approval_id: None,
         board_id: "b".into(),
         card_id: "a".into(),
         body,

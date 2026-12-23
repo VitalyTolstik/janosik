@@ -5,6 +5,8 @@ mod feeds;
 mod search;
 mod workflow;
 
+pub(super) use card::path as card_path;
+
 use super::{error, format::stamp, id, respond, Context};
 use crate::api::reads::{card_details, card_summaries, snapshot};
 use crate::db::writer::{done_columns, WriteError};

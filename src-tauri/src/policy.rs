@@ -23,6 +23,9 @@ pub enum Operation {
     DeleteAttachment,
     PreviewRevert,
     ApplyRevert,
+    StartSession,
+    HeartbeatSession,
+    EndSession,
     OwnerOnly,
     CreateBoard,
     ImportBoard,
@@ -79,7 +82,8 @@ impl Operation {
     }
     // Paused agents may still inspect a snapshot, but not keep a live stream.
     fn blocked_by_pause(self) -> bool {
-        !self.read() || self == Self::FollowBoard
+        (!self.read() && !matches!(self, Self::HeartbeatSession | Self::EndSession))
+            || self == Self::FollowBoard
     }
     fn account(self) -> bool {
         matches!(
@@ -92,7 +96,12 @@ impl Operation {
             Self::OwnerOnly | Self::Restore | Self::ApplyRevert => {
                 return Err(WriteError::ScopeDenied)
             }
-            Self::ReadBoard | Self::FollowBoard | Self::PreviewRevert => Scope::Observer,
+            Self::ReadBoard
+            | Self::FollowBoard
+            | Self::PreviewRevert
+            | Self::StartSession
+            | Self::HeartbeatSession
+            | Self::EndSession => Scope::Observer,
             Self::Edit
             | Self::DeleteCard
             | Self::DeleteCardMetadata
@@ -144,7 +153,9 @@ impl Operation {
             }),
             _ => false,
         };
-        if approval && !trusted {
+        let approval = approval && !trusted;
+        let authorized = crate::db::writer::approvals::permits(self, self.scope()? as u8, approval);
+        if approval && !authorized {
             return Err(WriteError::ApprovalRequired);
         }
         Ok(())
@@ -207,6 +218,11 @@ impl PolicyGate {
         if !owner {
             return Err(WriteError::Forbidden);
         }
+        if actor.token_id.is_none()
+            && matches!(op, Operation::StartSession | Operation::HeartbeatSession)
+        {
+            return Err(WriteError::PatRequired);
+        }
 
         let grant = if let Some(token) = &actor.token_id {
             let grant = sqlx::query_as::<_, Grant>(
@@ -231,14 +247,19 @@ impl PolicyGate {
             if grant.paused && op.blocked_by_pause() {
                 return Err(WriteError::Paused);
             }
-            if let Some(session) = &actor.session_id {
+            if let Some(session) = actor.session_id.as_ref().filter(|_| {
+                !matches!(
+                    op,
+                    Operation::StartSession | Operation::HeartbeatSession | Operation::EndSession
+                )
+            }) {
                 let Some(board) = board else {
                     return Err(WriteError::InvalidSession);
                 };
                 let active: Option<bool> = sqlx::query_scalar(
                     "SELECT pausedAt IS NULL FROM AgentSession
                       WHERE id=? AND userId=? AND apiTokenId=? AND boardId=?
-                        AND endedAt IS NULL AND status='active' AND lastHeartbeatAt>=?",
+                        AND endedAt IS NULL AND status IN ('active','idle','waiting_approval') AND lastHeartbeatAt>?",
                 )
                 .bind(session)
                 .bind(&actor.user_id)
@@ -279,7 +300,13 @@ impl PolicyGate {
                     .map_err(|_| WriteError::Forbidden)?;
                 op.evaluate(policy.as_ref(), grant.trusted)?;
             }
-            if archived && !op.read() && op != Operation::UnarchiveBoard {
+            if archived
+                && !op.read()
+                && !matches!(
+                    op,
+                    Operation::UnarchiveBoard | Operation::EndSession | Operation::ApplyRevert
+                )
+            {
                 return Ok(CommandAccess::ReplayOnly);
             }
         }

@@ -1,6 +1,7 @@
 //! The MCP server is a local HTTP entry point into the same authenticated
 //! operations as the window. No loopback self-requests, file paths or child
 //! processes are part of a tool call.
+mod agents;
 mod bridge;
 mod format;
 mod reads;
@@ -16,11 +17,14 @@ use format::{error, respond, success};
 use serde_json::{json, Value};
 use std::sync::{Arc, LazyLock};
 
+#[derive(Clone)]
 struct Context {
     state: Arc<AppState>,
     principal: Principal,
     rest: Router,
     readers: Arc<tokio::sync::Semaphore>,
+    connection: Arc<agents::Connection>,
+    approval: Option<String>,
 }
 
 // Four database connections, of which one belongs to the writer. Leave a
@@ -78,7 +82,14 @@ async fn call(ctx: &Context, params: &Value) -> Result<Value, RpcError> {
     if !matches!(ctx.principal, Principal::Pat { .. }) {
         return Err((-32600, "Agent credentials required"));
     }
-    let result = if reads::NAMES.contains(&name) {
+    let scoped = match ctx.for_tool(name, &args).await {
+        Ok(scoped) => scoped,
+        Err(reply) => return Ok(reply),
+    };
+    let ctx = &scoped;
+    let result = if agents::READS.contains(&name) || agents::WRITES.contains(&name) {
+        agents::call(ctx, name, &args).await
+    } else if reads::NAMES.contains(&name) {
         let _slot = ctx
             .readers
             .acquire()

@@ -6,6 +6,7 @@ const ports = [3847, 3848, 3849] as const;
 export interface Bootstrap {
   port: (typeof ports)[number];
   accessToken: string;
+  mcpEndpointChanged?: boolean;
 }
 
 export function parseBootstrap(value: unknown): Bootstrap {
@@ -22,6 +23,9 @@ export function parseBootstrap(value: unknown): Bootstrap {
   return {
     port: value.port as Bootstrap["port"],
     accessToken: value.accessToken,
+    ...("mcpEndpointChanged" in value && value.mcpEndpointChanged === true
+      ? { mcpEndpointChanged: true }
+      : {}),
   };
 }
 
@@ -30,6 +34,10 @@ let session: (Bootstrap & { lifetime: AbortController }) | undefined;
 /** Only the address may be shared with a chat client. */
 export function desktopMcpUrl(): string | null {
   return session ? "http://127.0.0.1:" + session.port + "/mcp" : null;
+}
+
+export function desktopMcpEndpointChanged(): boolean {
+  return session?.mcpEndpointChanged === true;
 }
 
 /** Never persist a bearer or try a different port after a failure. */
@@ -100,6 +108,28 @@ function validPage(params: URLSearchParams, feed: Feed) {
 // alongside each implemented endpoint. All web-only features fail locally.
 function permitted(method: string, url: URL, hasQuery: boolean) {
   const path = url.pathname;
+  if (path === "/api/v1/boards/ready") return false;
+  if (
+    path === "/api/v1/boards/search" ||
+    /^\/api\/v1\/boards\/[A-Za-z0-9_-]{1,128}\/search$/u.test(path)
+  ) {
+    const query = url.searchParams;
+    return (
+      method === "GET" &&
+      query.getAll("q").length === 1 &&
+      [...query].every(
+        ([key, value]) =>
+          query.getAll(key).length === 1 &&
+          ((key === "q" && value.trim().length > 0 && value.length <= 512) ||
+            (path.endsWith("/boards/search")
+              ? key === "references" && value === "1"
+              : key === "includeMatches" && value === "0")),
+      )
+    );
+  }
+  if (path === "/api/v1/boards/import") return method === "POST" && !hasQuery;
+  if (/^\/api\/v1\/boards\/[A-Za-z0-9_-]{1,128}\/export$/u.test(path))
+    return method === "GET" && (!hasQuery || url.search === "?attachments=1");
   if (path === "/api/v1/users/me/tokens")
     return !hasQuery && (method === "GET" || method === "POST");
   if (/^\/api\/v1\/agents\/(?:pause|resume)-all$/u.test(path))
@@ -120,9 +150,49 @@ function permitted(method: string, url: URL, hasQuery: boolean) {
   )
     return true;
   const intent =
-    /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/cards\/([^/]+)\/(context|move)$/u.exec(
+    /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/cards\/([^/]+)\/(context|move|claim)$/u.exec(
       path,
     );
+  const control =
+    /^\/api\/v1\/boards\/[A-Za-z0-9_-]{1,128}\/(agent-policy|approvals|runs|agent-sessions|agents)(?:\/([A-Za-z0-9_-]{1,128})(?:\/(decision|cancel|pause|resume|end|revert)(\/preview)?)?)?$/u.exec(
+      path,
+    );
+  if (control) {
+    const [, resource, target, verb, preview] = control;
+    if (resource === "agent-policy")
+      return !target && !hasQuery && (method === "GET" || method === "PATCH");
+    if (resource === "agents")
+      return (
+        !hasQuery &&
+        !verb &&
+        method === "POST" &&
+        (target === "pause" || target === "resume")
+      );
+    if (target) {
+      if (hasQuery) return false;
+      if (!verb) return method === "GET";
+      if (method !== "POST" || (preview && verb !== "revert")) return false;
+      if (resource === "approvals")
+        return verb === "decision" || verb === "cancel";
+      if (resource === "runs") return verb === "revert";
+      return verb === "pause" || verb === "resume" || verb === "end";
+    }
+    if (method !== "GET") return false;
+    if (resource === "agent-sessions")
+      return !hasQuery || url.search === "?active=1";
+    return (
+      !hasQuery ||
+      [...url.searchParams].every(([key, value]) => {
+        if (url.searchParams.getAll(key).length !== 1) return false;
+        if (key === "limit") return /^(?:[1-9]\d?|100)$/u.test(value);
+        return (
+          resource === "runs" &&
+          key === "cursor" &&
+          /^[A-Za-z0-9_-]{1,128}$/u.test(value)
+        );
+      })
+    );
+  }
   if (intent)
     return (
       !hasQuery &&
@@ -231,7 +301,7 @@ export async function clientFetch(input: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   headers.set("Authorization", "Bearer " + current.accessToken);
   const lifetime = current.lifetime.signal;
-  return fetch(url.href, {
+  const result = fetch(url.href, {
     ...init,
     headers,
     mode: "cors",
@@ -241,6 +311,11 @@ export async function clientFetch(input: string, init: RequestInit = {}) {
     cache: "no-store",
     signal: init.signal ? AbortSignal.any([lifetime, init.signal]) : lifetime,
   });
+  const write = init.method && init.method !== "GET" && init.method !== "HEAD";
+  // ServerSync tracks the final outcome of command retries itself.
+  return write && !url.pathname.endsWith("/commands") && localTransport
+    ? localTransport.trackWrite(result)
+    : result;
 }
 
 export function readBody(response: Response, type: "json" | "text" | "blob") {

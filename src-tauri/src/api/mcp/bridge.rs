@@ -34,10 +34,21 @@ impl Context {
         {
             return Err(invalid());
         }
+        let is_write = method != Method::GET;
         let mut builder = Request::builder()
             .method(method)
             .uri(format!("/api/v1{path}"))
             .extension(self.principal.clone());
+        if let super::Principal::Pat {
+            session_id: Some(session),
+            ..
+        } = &self.principal
+        {
+            builder = builder.header("x-agent-session", session);
+        }
+        if let Some(approval) = self.approval.as_ref().filter(|_| is_write) {
+            builder = builder.header("x-approval-id", approval);
+        }
         if let Some(key) = key {
             builder = builder.header("idempotency-key", key);
         }
@@ -98,6 +109,9 @@ pub(super) fn failure(status: StatusCode, value: Value) -> Value {
     let hint = match code {
         "version_conflict" => "Read the current version and reapply your changes.",
         "approval_required" => "Request approval before retrying.",
+        "approval_mismatch" => "Approval does not match the exact submitted plan.",
+        "agent_paused" => "An authorized human must resume this agent.",
+        "agent_session_closed" => "Start a new session before continuing.",
         "not_found" => "Check the board and resource identifiers.",
         "wip_limit" => "The destination column is full.",
         "scope_denied" | "forbidden" => "The API key is not allowed to perform this operation.",
@@ -125,6 +139,9 @@ pub(super) fn failure(status: StatusCode, value: Value) -> Value {
         "expected",
         "actual",
         "approvalId",
+        "pauseScope",
+        "sessionId",
+        "planHash",
     ] {
         if let Some(v) = value.get(field) {
             data[field] = v.clone();

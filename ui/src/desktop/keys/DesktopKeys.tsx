@@ -1,5 +1,5 @@
 import type { UserTokenDto } from "@janosik/shared";
-import { CirclePause, CirclePlay, Copy, KeyRound, Plus } from "lucide-react";
+import { CirclePause, CirclePlay, KeyRound, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "@/api/client";
@@ -7,43 +7,19 @@ import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { useBoard } from "@/store/BoardContext";
-import { copyText } from "@/utils/clipboard";
-import { desktopMcpUrl } from "../transport";
+import { desktopMcpEndpointChanged, desktopMcpUrl } from "../transport";
 import { KeyDialog } from "./KeyDialog";
 import { KeyRow } from "./KeyRow";
+import { McpSetup } from "./McpSetup";
 import { live, type KeyAction } from "./key-model";
-
-function Endpoint({ url }: { url: string }) {
-  const { t } = useI18n();
-  const toast = useToast();
-  async function copy() {
-    if (await copyText(url)) toast.success(t("desktop.keys.urlCopied"));
-    else toast.error(t("desktop.keys.urlCopyError"));
-  }
-  return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted/40 py-1 pl-4 pr-1 text-ui-label">
-      <span className="font-medium">{t("desktop.keys.endpoint")}</span>
-      <code className="select-all break-all font-mono">{url}</code>
-      <Button
-        type="button"
-        size="icon"
-        variant="ghost"
-        className="ml-auto max-lg:size-11"
-        aria-label={t("desktop.keys.copyUrl")}
-        title={t("desktop.keys.copyUrl")}
-        onClick={() => void copy()}
-      >
-        <Copy aria-hidden />
-      </Button>
-    </div>
-  );
-}
+import { initialProfile } from "./mcp-template";
 
 export function DesktopKeys() {
   const { t } = useI18n();
   const { boards } = useBoard();
   const toast = useToast();
   const url = desktopMcpUrl();
+  const [profile, setProfile] = useState(initialProfile);
   const [tokens, setTokens] = useState<UserTokenDto[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -117,6 +93,7 @@ export function DesktopKeys() {
   }
 
   const current = tokens?.filter((token) => live(token, now)) ?? [];
+  const reconnect = desktopMcpEndpointChanged() && !current.length;
   const groupPaused = current.some((token) => token.stopAllPausedAt !== null);
   const canPause = current.some((token) => token.stopAllPausedAt === null);
   const titles = new Map(boards.map((board) => [board.id, board.title]));
@@ -150,7 +127,14 @@ export function DesktopKeys() {
             {t("account.tokens.create")}
           </Button>
         </header>
-        {url && <Endpoint url={url} />}
+        {url && (
+          <McpSetup
+            url={url}
+            profile={profile}
+            onChange={setProfile}
+            reconnect={reconnect}
+          />
+        )}
         <section aria-labelledby="desktop-key-list" aria-busy={busy}>
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
             <h2
@@ -248,6 +232,9 @@ export function DesktopKeys() {
         <KeyDialog
           key={dialog.id}
           action={dialog.action}
+          profile={profile}
+          onProfile={setProfile}
+          confirmUrl={reconnect ? url : null}
           groupPaused={groupPaused}
           refresh={refresh}
           onDismiss={(restoreFocus) => {

@@ -111,6 +111,14 @@
       ),
     );
     check(window.__jdSmoke.stream === 2);
+    await rendered(() =>
+      document.querySelector('[data-testid="desktop-controls"]'),
+    );
+    if (window.__jdLifecycle) {
+      step = null;
+      window.__jdLifecycle();
+      return;
+    }
     // Exercise the real key form in a disposable profile. A secret may only
     // exist in the one-time view and in this test's local request header.
     step = 41;
@@ -187,6 +195,6 @@
     }
     step = 0;
   } finally {
-    document.title = "JD-probe-" + step + "-" + status;
+    if (step !== null) document.title = "JD-probe-" + step + "-" + status;
   }
 })();

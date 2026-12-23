@@ -2,8 +2,11 @@ pub(crate) mod api;
 pub mod db;
 mod events;
 mod media;
+mod notifications;
 pub mod policy;
 pub mod profile;
+mod shutdown;
+mod tray;
 #[cfg(feature = "webview-smoke")]
 #[doc(hidden)]
 pub mod webview_smoke;
@@ -25,10 +28,11 @@ async fn start<R: tauri::Runtime>(
         .await
         .map_err(|e| format!("Не удалось открыть профиль. {e}"))?;
     let profile = std::sync::Arc::new(profile);
-    let server = api::serve(listener, profile.clone())
+    let server = api::serve_profile(listener, profile.clone())
+        .await
         .map_err(|e| format!("Не удалось запустить локальный сервер. {e}"))?;
-    app.manage(profile.clone());
-    app.manage(server);
+    let tray = tray::install(app, server.session.port).await;
+    app.manage(shutdown::Host::new(app, server, profile.clone(), tray));
     window::open_main(app).map_err(|_| "Не удалось открыть окно Janosik.".to_owned())?;
     // Housekeeping may be retried on the next launch. Never gate the window
     // on directory size, or release the profile lock while cleaning it.
@@ -56,15 +60,16 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(window) = app.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.unminimize();
-                let _ = window.set_focus();
-            }
+            tray::show(app);
         }))
+        .plugin(tauri_plugin_notification::init())
+        .on_window_event(tray::window_event)
         .invoke_handler(tauri::generate_handler![
             window::desktop_bootstrap,
-            window::open_video
+            window::open_video,
+            shutdown::desktop_listen,
+            shutdown::desktop_action,
+            shutdown::drafts::desktop_drafts
         ])
         .setup(|app| {
             let root = app.path().app_local_data_dir()?;
@@ -81,8 +86,22 @@ pub fn run() {
             });
             Ok(())
         })
-        .run(context)
-        .expect("Failed to start Janosik Desktop");
+        .build(context)
+        .expect("Failed to start Janosik Desktop")
+        .run(|app, event| match event {
+            tauri::RunEvent::ExitRequested {
+                code: None, api, ..
+            } if app
+                .try_state::<shutdown::Host>()
+                .is_some_and(|host| host.ready()) =>
+            {
+                api.prevent_exit();
+                shutdown::request(app, shutdown::Goal::Quit);
+            }
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => tray::show(app),
+            _ => {}
+        });
 }
 
 #[cfg(test)]

@@ -209,8 +209,19 @@ export function InboxPanel({
   // The list stays open across reads and live frames: relative times must not
   // freeze at first paint.
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
+    let timer: number | undefined;
+    const sync = () => {
+      window.clearInterval(timer);
+      if (!localTransport || localTransport.streamsReady()) {
+        timer = window.setInterval(() => setNow(Date.now()), 30_000);
+      }
+    };
+    const unsubscribe = localTransport?.subscribe(sync);
+    sync();
+    return () => {
+      window.clearInterval(timer);
+      unsubscribe?.();
+    };
   }, []);
 
   useEffect(() => {

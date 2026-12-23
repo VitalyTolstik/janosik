@@ -1,0 +1,51 @@
+export const controlCopy = {
+  en: {
+    settings: "Desktop settings",
+    connected: "Local API available",
+    background: "Keep Janosik in the tray when closing the window",
+    fallback:
+      "No tray is available. Closing the window minimizes it to the taskbar.",
+    notifications: "Show system notifications while I’m away",
+    private:
+      "Only a generic inbox message appears on screen. Settings apply to this session.",
+    denied: "System alerts are unavailable. You can still read your inbox.",
+    paused: "Agents paused",
+    pauseFailed: "Could not pause agents.",
+    failure:
+      "Some edits could not be saved. Check free space and review your changes before retrying.",
+    recovery: "Recovered drafts",
+    hint: "Copy the text back into the editor. Nothing is submitted automatically.",
+    discard: "Discard this copy",
+    title: "Card title",
+    description: "Description",
+    comment: "Unsent comment",
+    minimize: "Minimize",
+    hide: "Hide in tray",
+    quit: "Save and quit",
+    retry: "Retry",
+  },
+  ru: {
+    settings: "Настройки приложения",
+    connected: "Локальный API доступен",
+    background: "Оставлять Janosik в трее при закрытии окна",
+    fallback: "Трей недоступен. При закрытии окно свернётся на панель задач.",
+    notifications: "Показывать системные уведомления, когда окно неактивно",
+    private:
+      "На экране появится только сообщение о новых входящих. Настройки действуют до выхода из приложения.",
+    denied: "Системные уведомления недоступны. События остаются во входящих.",
+    paused: "Агенты приостановлены",
+    pauseFailed: "Не удалось приостановить агентов.",
+    failure:
+      "Часть правок не сохранена. Проверьте свободное место и свои изменения перед повторной попыткой.",
+    recovery: "Восстановленные черновики",
+    hint: "Скопируйте текст в редактор. Приложение не отправляет черновики автоматически.",
+    discard: "Удалить эту копию",
+    title: "Заголовок карточки",
+    description: "Описание",
+    comment: "Неотправленный комментарий",
+    minimize: "Свернуть",
+    hide: "Скрыть в трей",
+    quit: "Сохранить и выйти",
+    retry: "Повторить",
+  },
+} as const;
