@@ -9,6 +9,7 @@ type Result = std::result::Result<(), Box<dyn std::error::Error>>;
 fn rename(profile: &Profile, board: &str, id: &str) -> Command {
     Command {
         actor: Actor {
+            token_hash: None,
             user_id: profile.owner_id().to_owned(),
             token_id: None,
             session_id: None,
@@ -153,6 +154,7 @@ async fn revocation_after_enqueue_denies_the_write_before_commit() -> Result {
         .await?;
     let mut cmd = rename(&profile, &id, "in-flight");
     cmd.actor.token_id = Some("pat".into());
+    cmd.actor.token_hash = Some("test".into());
     let guard = profile.writer().pause().await?;
     {
         let request = profile.writer().submit(cmd);
@@ -178,6 +180,50 @@ async fn revocation_after_enqueue_denies_the_write_before_commit() -> Result {
 }
 
 #[tokio::test]
+async fn rotating_a_pat_denies_replay_and_new_writes_from_the_old_actor() -> Result {
+    let dir = tempdir()?;
+    let profile = Profile::open(dir.path()).await?;
+    let board = board(&profile).await;
+    sqlx::query(
+        "INSERT INTO ApiToken(id,userId,name,tokenHash,scopePreset,boardId)
+                 VALUES('pat',?,'test','old','admin',?)",
+    )
+    .bind(profile.owner_id())
+    .bind(&board)
+    .execute(&profile.pool)
+    .await?;
+    let mut cmd = rename(&profile, &board, "before-rotation");
+    cmd.actor.token_id = Some("pat".into());
+    assert!(matches!(
+        profile.writer().submit(cmd.clone()).await,
+        Err(WriteError::Forbidden)
+    ));
+    cmd.actor.token_hash = Some("old".into());
+    assert!(!profile.writer().submit(cmd.clone()).await?.replayed);
+    assert!(profile.writer().submit(cmd.clone()).await?.replayed);
+
+    sqlx::query("UPDATE ApiToken SET tokenHash='new' WHERE id='pat'")
+        .execute(&profile.pool)
+        .await?;
+    assert!(matches!(
+        profile.writer().submit(cmd.clone()).await,
+        Err(WriteError::Forbidden)
+    ));
+    cmd.command_id = "after-rotation".into();
+    cmd.action["title"] = json!("Next");
+    assert!(matches!(
+        profile.writer().submit(cmd.clone()).await,
+        Err(WriteError::Forbidden)
+    ));
+    cmd.actor.token_hash = Some("new".into());
+    let saved = profile.writer().submit(cmd).await?;
+    assert!(!saved.replayed);
+    assert_eq!(saved.response["seq"], 2);
+    profile.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_denied_or_different_token_cannot_read_the_stored_result() -> Result {
     let dir = tempdir()?;
     let profile = Profile::open(dir.path()).await?;
@@ -196,11 +242,13 @@ async fn a_denied_or_different_token_cannot_read_the_stored_result() -> Result {
     }
     let mut cmd = rename(&profile, &board, "agent");
     cmd.actor.token_id = Some("first".into());
+    cmd.actor.token_hash = Some("first".into());
     let saved = profile.writer().submit(cmd.clone()).await?;
     assert!(!saved.replayed);
     assert!(profile.writer().submit(cmd.clone()).await?.replayed);
     for token in [None, Some("second".into())] {
         let mut other = cmd.clone();
+        other.actor.token_hash = token.clone();
         other.actor.token_id = token;
         assert!(matches!(
             profile.writer().submit(other).await,
@@ -284,6 +332,7 @@ async fn human_and_agent_writes_share_one_sequence_even_with_a_reader() -> Resul
         cmd.action["title"] = json!(format!("Edit {i}"));
         if i % 2 == 1 {
             cmd.actor.token_id = Some("pat".into());
+            cmd.actor.token_hash = Some("test".into());
         }
         callers.spawn(async move { p.writer().submit(cmd).await });
     }

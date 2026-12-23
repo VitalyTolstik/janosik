@@ -11,6 +11,7 @@ fn command(key: &str, mut action: Value) -> Command {
     action["at"] = json!(100);
     Command {
         actor: Actor {
+            token_hash: None,
             user_id: "owner".into(),
             token_id: None,
             session_id: None,
@@ -377,6 +378,7 @@ async fn specific_rules_override_global_rules_for_both_the_owner_and_its_token()
     let mut cmd = command("move", movement("todo", "doing"));
     for token in [None, Some("pat".to_string())] {
         cmd.actor.token_id = token;
+        cmd.actor.token_hash = cmd.actor.token_id.as_ref().map(|_| "test".into());
         let problem = rejected(submit(&mut db, cmd.clone()).await.unwrap_err());
         assert_eq!(
             problem["workflow"],
@@ -630,6 +632,7 @@ async fn undo_unarchive_proves_the_original_edge_and_preserves_transition_rules(
         "archivedFromColumnId":"todo","inverse":true,"cardUpdatedAt":100});
     let mut pat = command("undo", undo.clone());
     pat.actor.token_id = Some("pat".into());
+    pat.actor.token_hash = Some("test".into());
     assert!(matches!(
         submit(&mut db, pat).await,
         Err(WriteError::VersionConflict(3))

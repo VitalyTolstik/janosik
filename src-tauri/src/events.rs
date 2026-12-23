@@ -222,6 +222,10 @@ impl Hub {
         self.0.access.send_replace(());
     }
 
+    pub(crate) fn watch_access(&self) -> watch::Receiver<()> {
+        self.0.access.subscribe()
+    }
+
     pub(crate) fn resync_all(&self) {
         self.0.resync.send_replace(());
     }

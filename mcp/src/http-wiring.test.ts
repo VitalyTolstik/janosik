@@ -9,7 +9,10 @@ import { describe, expect, it } from "vitest";
  */
 
 const read = (relative: string) =>
-  readFileSync(new URL(`../../${relative}`, import.meta.url), "utf8");
+  readFileSync(new URL(`../../${relative}`, import.meta.url), "utf8").replace(
+    /\r\n/g,
+    "\n",
+  );
 
 describe("MCP gateway container wiring", () => {
   it("ships a separate Dockerfile and entry point", () => {

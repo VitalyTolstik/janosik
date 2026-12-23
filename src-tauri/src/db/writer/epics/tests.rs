@@ -32,6 +32,7 @@ fn command(key: &str, mut action: Value) -> Command {
     }
     Command {
         actor: Actor {
+            token_hash: None,
             user_id: "owner".into(),
             token_id: None,
             session_id: None,
@@ -280,6 +281,7 @@ async fn only_an_authorized_restore_can_exceed_the_live_limit() -> Test {
     for action in [restore("e1"), redo("e1")] {
         let mut cmd = command("agent", action);
         cmd.actor.token_id = Some("agent".into());
+        cmd.actor.token_hash = Some("test".into());
         assert!(matches!(
             submit(&mut db, cmd).await,
             Err(WriteError::ScopeDenied)

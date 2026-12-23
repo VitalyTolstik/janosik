@@ -1,3 +1,6 @@
+mod done;
+pub(crate) use done::meets_definition_of_done;
+
 use super::{Command, Receipt, Reply, WriteError, MAX_SAFE_INT};
 use serde_json::{json, Value};
 use sqlx::{types::Json, SqliteConnection};
@@ -502,6 +505,12 @@ pub(super) async fn apply_at(
     access.require_fresh()?;
     check_version(db, &cmd).await?;
     super::workflow::check(db, &cmd).await?;
+    if op == Operation::EnterDone
+        && cmd.actor.token_id.is_some()
+        && cmd.action["type"] == "MOVE_CARD"
+    {
+        done::check(db, &cmd).await?;
+    }
     if cmd.action["redo"] == true {
         super::restore::check_redo(db, &cmd).await?;
     }

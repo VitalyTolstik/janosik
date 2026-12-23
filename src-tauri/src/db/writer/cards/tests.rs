@@ -14,6 +14,7 @@ fn command(board: &str, user: &str, key: &str, mut action: Value) -> Command {
     }
     Command {
         actor: Actor {
+            token_hash: None,
             user_id: user.into(),
             token_id: None,
             session_id: None,

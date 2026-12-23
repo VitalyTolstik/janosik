@@ -74,7 +74,7 @@ pub(super) async fn load(
     load_with_done(conn, board, ids, &done).await
 }
 
-pub(super) async fn load_with_done(
+pub(in crate::api) async fn load_with_done(
     conn: &mut SqliteConnection,
     board: &str,
     ids: &[&str],

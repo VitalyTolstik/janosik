@@ -31,6 +31,7 @@ fn request(operation: Kind, key: &str, mut body: Value) -> Intent {
     body["commandId"] = json!(key);
     Intent {
         actor: Actor {
+            token_hash: None,
             user_id: "owner".into(),
             token_id: None,
             session_id: None,
@@ -228,9 +229,11 @@ async fn retry_requires_the_same_token_and_current_permission_for_the_saved_move
     let pool = setup().await?;
     let mut movement = request(Kind::Move, "review", json!({"toColumnId":"done"}));
     movement.actor.token_id = Some("pat".into());
+    movement.actor.token_hash = Some("test".into());
     run(&pool, movement.clone()).await?;
     let mut other = movement.clone();
     other.actor.token_id = Some("other".into());
+    other.actor.token_hash = Some("test2".into());
     assert!(matches!(
         run(&pool, other).await,
         Err(WriteError::IdentityConflict)

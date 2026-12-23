@@ -66,6 +66,7 @@ fn deleted() -> Saved {
 async fn restore(db: &mut SqliteConnection, saved: &Saved) -> Result<Mutation, WriteError> {
     let cmd = Command {
         actor: Actor {
+            token_hash: None,
             user_id: "owner".into(),
             token_id: None,
             session_id: None,

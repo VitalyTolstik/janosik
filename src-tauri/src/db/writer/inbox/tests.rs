@@ -6,6 +6,7 @@ type Test = Result<(), Box<dyn std::error::Error>>;
 
 fn actor(token: Option<&str>) -> Actor {
     Actor {
+        token_hash: token.map(|_| "test".into()),
         user_id: "owner".into(),
         token_id: token.map(str::to_owned),
         session_id: None,

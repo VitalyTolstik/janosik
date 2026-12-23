@@ -20,9 +20,9 @@ const HOST_VALUE: &str = "127.0.0.1:3848";
 pub(super) struct Site {
     app: Router,
     pub(super) profile: Arc<Profile>,
-    session: DesktopSession,
+    pub(super) session: DesktopSession,
     pub(super) board: String,
-    pat: String,
+    pub(super) pat: String,
 }
 
 impl Site {
@@ -357,6 +357,7 @@ async fn policy_enforces_done_approval_destructive_denial_and_owner_only_revert(
     let s = Site::new(dir.path()).await;
     let mut c = s.profile.pool.acquire().await?;
     let actor = Actor {
+        token_hash: Some(hex::encode(Sha256::digest(s.pat.as_bytes()))),
         user_id: s.profile.owner_id().into(),
         token_id: Some("token".into()),
         session_id: None,

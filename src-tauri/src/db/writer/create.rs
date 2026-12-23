@@ -236,6 +236,7 @@ mod tests {
     fn command() -> Command {
         Command {
             actor: Actor {
+                token_hash: None,
                 user_id: "owner".into(),
                 token_id: None,
                 session_id: None,
