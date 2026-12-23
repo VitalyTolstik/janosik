@@ -1,6 +1,11 @@
 import type { AuthUserDto } from "@janosik/shared";
-import { lazy, Suspense, useRef, useState } from "react";
-import { Archive, Inbox, Redo2, Undo2 } from "lucide-react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { Archive, Bot, FileImage, Inbox, Redo2, Undo2 } from "lucide-react";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import {
+  registerImagePreview,
+  type ImagePreview,
+} from "@/utils/embedAttachments";
 import {
   createMemoryRouter,
   Link,
@@ -20,7 +25,10 @@ import { BoardTitle } from "@/components/board/BoardTitle";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
-import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
+import { WorkspaceRouteGuard } from "@/components/workspace/WorkspaceRouteGuard";
+import { useWorkspaceNavigation } from "@/components/workspace/use-workspace-navigation";
+import { workspaceScreenKey } from "@/components/workspace/workspace-route";
 import { BoardBackgroundProvider } from "@/hooks/use-board-background";
 import { BoardGlassProvider } from "@/hooks/use-board-glass";
 import { useI18n } from "@/i18n";
@@ -116,6 +124,34 @@ function ArchiveButton({ boardId }: { boardId: string }) {
   );
 }
 
+function EmbeddedImagePanel() {
+  const { t } = useI18n();
+  const [image, setImage] = useState<ImagePreview>();
+  useEffect(() => registerImagePreview(setImage), []);
+  useEffect(() => image?.release, [image]);
+  return (
+    <WorkspaceDialog
+      open={!!image}
+      nested
+      icon={FileImage}
+      title={t("card.attachments.previewLabel")}
+      testId="attachment-lightbox"
+      closeTestId="attachment-lightbox-close"
+      onOpenChange={(open) => {
+        if (!open) setImage(undefined);
+      }}
+    >
+      {image && (
+        <img
+          className="w-full object-contain"
+          src={image.src}
+          alt={image.alt}
+        />
+      )}
+    </WorkspaceDialog>
+  );
+}
+
 function Workspace() {
   const { t } = useI18n();
   const {
@@ -127,20 +163,25 @@ function Workspace() {
     recoveryNotice,
     dismissRecoveryNotice,
   } = useBoard();
-  const { pathname, search } = useLocation();
+  const location = useLocation();
+  const { search } = location;
+  const { address, routePanel, back, workspaceSearch } =
+    useWorkspaceNavigation(board);
   const navigate = useNavigate();
   if (syncStatus === "loading") return <BoardShellSkeleton />;
   if (syncStatus === "error" || syncStatus === "maintenance") {
     return <DesktopStart onRetry={() => window.location.reload()} />;
   }
   const agents =
-    pathname === routes.agents || pathname.startsWith(routes.agents + "/");
-  const inbox = pathname === routes.inbox;
+    address.screen?.kind === "agents" || address.screen?.kind === "agent";
+  const inbox = address.screen?.kind === "inbox";
   const agentBoard = new URLSearchParams(search).get("board");
   const agentBoardId =
     boards.find((item) => item.id === agentBoard)?.id ?? board?.id;
   const chrome = (
     <>
+      <WorkspaceRouteGuard />
+      <EmbeddedImagePanel />
       <header className="flex h-14 shrink-0 items-center gap-1.5 border-b bg-background px-2 sm:gap-3 sm:px-4">
         <Link to={routes.home} aria-label="Janosik">
           <BrandMark />
@@ -161,8 +202,7 @@ function Workspace() {
         )}
         {board && <BoardTitle />}
         <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
-          {!agents &&
-            board &&
+          {board &&
             board.archivedAt === undefined &&
             roleOf(board.id) === "ADMIN" && (
               <>
@@ -170,21 +210,23 @@ function Workspace() {
                 <DesktopWorkflow key={board.id} board={board} />
               </>
             )}
-          {!agents && board && (
-            <ArchiveButton key={board.id} boardId={board.id} />
-          )}
-          {!agents && (
-            <BoardTransfer
-              boardId={board?.id}
-              onImported={(id) => navigate(routes.board(id))}
-            />
-          )}
+          {board && <ArchiveButton key={board.id} boardId={board.id} />}
+          <BoardTransfer
+            boardId={board?.id}
+            onImported={(id) => navigate(routes.board(id))}
+          />
           <DesktopControls />
           <NotificationsBell />
           <Link
             data-testid="desktop-agents-toggle"
             className="text-sm font-medium hover:underline"
-            to={agents ? routes.home : routes.agents}
+            to={
+              agents && board
+                ? routes.board(board.id)
+                : agents
+                  ? routes.home
+                  : routes.agents
+            }
           >
             {t(agents ? "common.close" : "agents.title")}
           </Link>
@@ -218,30 +260,33 @@ function Workspace() {
     </>
   );
   return (
-    <BoardWorkspace chrome={chrome}>
-      <WorkspaceDialog
-        open={inbox}
-        onOpenChange={(open) => {
-          if (!open && inbox)
-            navigate(board ? routes.board(board.id) : routes.home, {
-              replace: true,
-            });
-        }}
-        title={t("notifications.inbox.title")}
-        icon={Inbox}
-        testId="inbox-workspace-panel"
-        fill
-        contentClassName="flex min-h-0 flex-1 flex-col"
-      >
-        <Suspense fallback={<BoardShellSkeleton />}>
-          <InboxPage embedded />
-        </Suspense>
-      </WorkspaceDialog>
-      {agents ? (
-        <Suspense fallback={<BoardShellSkeleton />}>
-          <Agents key={search} boardId={agentBoardId} />
-        </Suspense>
-      ) : board ? (
+    <BoardWorkspace
+      chrome={chrome}
+      routePanel={routePanel}
+      routeKey={workspaceScreenKey(location)}
+      boardSearch={workspaceSearch}
+      back={back}
+    >
+      {(agents || inbox) && routePanel && (
+        <WorkspacePanel
+          id={routePanel.id}
+          title={t(inbox ? "notifications.inbox.title" : "agents.title")}
+          icon={inbox ? Inbox : Bot}
+          testId={inbox ? "inbox-workspace-panel" : "desktop-agents-panel"}
+          preserveWhenNested
+          flush
+          fill
+        >
+          <Suspense fallback={<BoardShellSkeleton />}>
+            {inbox ? (
+              <InboxPage embedded />
+            ) : (
+              <Agents key={search} boardId={agentBoardId} />
+            )}
+          </Suspense>
+        </WorkspacePanel>
+      )}
+      {board ? (
         <div key={board.id} className="flex min-h-0 min-w-0 flex-1">
           <BoardSection />
         </div>

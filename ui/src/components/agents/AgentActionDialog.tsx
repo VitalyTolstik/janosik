@@ -52,11 +52,13 @@ const REASON_MAX = 500;
  */
 export function AgentActionDialog({
   action,
+  inWorkspace = false,
   row,
   onClose,
   onSaved,
 }: {
   action: AgentSessionAction;
+  inWorkspace?: boolean;
   row: AgentActionTarget;
   onClose: () => void;
   onSaved: (session: AgentSessionDto) => void;
@@ -66,7 +68,7 @@ export function AgentActionDialog({
   const quotaMessage = useQuotaMessage();
   const { formatQuotaError } = useSlots();
   const workspace = useOptionalWorkspacePanel();
-  const sidePanel = Boolean(workspace && formatQuotaError);
+  const sidePanel = Boolean(workspace && (inWorkspace || formatQuotaError));
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const reasonRef = useRef<HTMLTextAreaElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -246,7 +248,7 @@ export function AgentActionDialog({
           <QuotaRefusalMessage id={refusalId} message={refusal} />
         </div>
       )}
-      <DialogFooter className="!flex-row items-center justify-end gap-[7px] px-4 pt-3 pb-3.5">
+      <DialogFooter className="!flex-row flex-wrap items-center justify-end gap-[7px] px-4 pt-3 pb-3.5">
         <Button
           variant="ghost"
           disabled={busy}
@@ -284,6 +286,8 @@ export function AgentActionDialog({
       <WorkspaceDialog
         open
         nested
+        onBeforeLeave={busy ? ({ cancel }) => cancel() : undefined}
+        contentClassName="min-w-0 wrap-anywhere"
         onOpenChange={(open) => {
           if (!open) onClose();
         }}

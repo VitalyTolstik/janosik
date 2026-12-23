@@ -1,10 +1,10 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
 
 import { api } from "@/api/client";
 import { localTransport } from "@/utils/transport-readiness";
-import { fixture, openDesktop } from "./card-test-fixture";
+import { desktopPanel, fixture, openDesktop } from "./card-test-fixture";
 import type { NativeEvent } from "./lifecycle";
 
 const ipc = vi.hoisted(() => {
@@ -60,6 +60,7 @@ it("offers recovery in main, minimizes without a tray and requests private alert
   });
   await openDesktop(server.handle);
   expect(await screen.findByText("Recovered drafts")).toBeVisible();
+  const panel = await desktopPanel("desktop-controls-panel");
   expect(screen.getByDisplayValue("Unsent private text")).toBeVisible();
   expect(screen.getByText(/127.0.0.1:3848/u)).toBeVisible();
   expect(screen.getByRole("button", { name: "Minimize" })).toBeVisible();
@@ -71,7 +72,7 @@ it("offers recovery in main, minimizes without a tray and requests private alert
   const optIn = screen.getByRole("checkbox");
   expect(optIn).not.toBeChecked();
   await user.click(optIn);
-  expect(await screen.findByRole("status")).toHaveTextContent(
+  expect(await within(panel).findByRole("status")).toHaveTextContent(
     "You can still read your inbox",
   );
   expect(optIn).not.toBeChecked();
@@ -84,6 +85,7 @@ it("offers recovery in main, minimizes without a tray and requests private alert
   expect(ipc).toHaveBeenLastCalledWith("desktop_action", {
     action: { type: "request", goal: "minimize" },
   });
+  expect(screen.getByTestId("desktop-controls")).toHaveFocus();
   await act(async () => {
     dispatch({ type: "prepare", id: "one", goal: "minimize" });
   });

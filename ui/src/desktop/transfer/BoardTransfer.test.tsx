@@ -4,7 +4,7 @@ import { afterAll, afterEach, expect, it, vi } from "vitest";
 import { parseExport, serializeExport, type Board } from "@janosik/shared";
 import { api } from "@/api/client";
 import * as downloads from "@/utils/download";
-import { fixture, openDesktop } from "../card-test-fixture";
+import { desktopPanel, fixture, openDesktop } from "../card-test-fixture";
 
 vi.hoisted(() => {
   vi.stubEnv("MODE", "desktop");
@@ -31,6 +31,7 @@ it("validates a JSON file before adding a separate copy", async () => {
   const original = server.boards.get("b")!;
   await openDesktop(server.handle);
   await user.click(screen.getByTestId("desktop-transfer"));
+  await desktopPanel("desktop-transfer-panel");
   const select = screen.getByLabelText(/One board in/);
   const multiple = new File(
     [serializeExport([original, { ...original, id: "other" }])],
@@ -68,6 +69,7 @@ it("creates a validated template with local ids and opens the new board offline"
   await openDesktop(server.handle);
   await user.click(screen.getByTestId("desktop-transfer"));
   await user.click(screen.getByRole("button", { name: "Choose a template" }));
+  await desktopPanel("template-picker");
   await user.click(await screen.findByTestId("template-create-board"));
   await user.click(await screen.findByTestId("template-open-board"));
   const request = server.requests.find(
@@ -168,4 +170,16 @@ it("retries a lost import response with the same file and idempotency key", asyn
   expect(keys[0]).toBeTruthy();
   expect(keys).toEqual([keys[0], keys[0]]);
   expect(server.boards.size).toBe(2);
+});
+
+it("returns focus to board files when leaving the template panel", async () => {
+  const user = userEvent.setup();
+  await openDesktop(fixture().handle);
+  const trigger = screen.getByTestId("desktop-transfer");
+  await user.click(trigger);
+  await user.click(screen.getByRole("button", { name: "Choose a template" }));
+  await desktopPanel("template-picker");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(trigger).toHaveFocus());
+  expect(screen.queryByTestId("template-picker")).toBeNull();
 });

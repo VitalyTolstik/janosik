@@ -524,18 +524,20 @@ export function WorkflowSettings({
 
       <footer className="flex shrink-0 items-center justify-between gap-3.5 border-t border-border/75 bg-[color-mix(in_oklab,var(--surface)_82%,var(--background))] px-5 py-[11px] pb-[max(11px,env(safe-area-inset-bottom))] max-lg:flex-col max-lg:items-stretch max-lg:gap-2 max-lg:px-3.5 max-lg:pt-2.5">
         <div className="flex min-w-0 items-center gap-[7px] text-ui-label text-muted-foreground max-lg:w-full max-md:flex-wrap">
-          <span
-            aria-hidden
-            className={cn(
-              "h-[5px] w-[5px] shrink-0 rounded-full",
-              statusTone,
-              !displaySaving &&
-                !saveFailed &&
-                (displayDirty
-                  ? "shadow-[0_0_0_3px_color-mix(in_oklab,var(--warning)_14%,transparent)]"
-                  : "shadow-[0_0_0_3px_color-mix(in_oklab,var(--success)_14%,transparent)]"),
-            )}
-          />
+          {!(insideSettingsShell && variant === "embedded") && (
+            <span
+              aria-hidden
+              className={cn(
+                "h-[5px] w-[5px] shrink-0 rounded-full",
+                statusTone,
+                !displaySaving &&
+                  !saveFailed &&
+                  (displayDirty
+                    ? "shadow-[0_0_0_3px_color-mix(in_oklab,var(--warning)_14%,transparent)]"
+                    : "shadow-[0_0_0_3px_color-mix(in_oklab,var(--success)_14%,transparent)]"),
+              )}
+            />
+          )}
           <span
             aria-live="polite"
             data-testid={`${testIdPrefix}-dirty`}

@@ -6,7 +6,8 @@ import { useToast } from "@/components/Toast";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { WorkflowSettings } from "@/components/board/workflow/WorkflowSettings";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/dialog";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import type { PanelLeaveDecision } from "@/components/workspace/workspace-panel";
 import { useI18n } from "@/i18n";
 import { useBoardActions } from "@/store/BoardContext";
 
@@ -18,15 +19,12 @@ export function DesktopWorkflow({ board }: { board: Board }) {
   const [open, setOpen] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [pending, setPending] = useState<PanelLeaveDecision | null>(null);
 
-  function changeOpen(next: boolean) {
-    if (saving) return;
-    if (!next && dirty) {
-      setConfirmDiscard(true);
-      return;
-    }
-    setOpen(next);
+  function beforeLeave(decision: PanelLeaveDecision) {
+    if (saving) decision.cancel();
+    else if (dirty) setPending(decision);
+    else decision.proceed();
   }
 
   async function save(workflow: BoardWorkflow | undefined) {
@@ -45,31 +43,54 @@ export function DesktopWorkflow({ board }: { board: Board }) {
 
   const label = t("board.settings.shell.workflow");
   return (
-    <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogTrigger asChild>
-        <Button
-          ref={trigger}
-          type="button"
-          variant="ghost"
-          size="sm"
-          aria-label={label}
-          title={label}
-          data-testid="board-settings-trigger"
-        >
-          <GitBranch aria-hidden />
-          <span className="hidden sm:inline">{label}</span>
-        </Button>
-      </DialogTrigger>
-      <DialogContent
-        hideClose
-        className="h-[min(47.25rem,calc(100dvh-2rem))] max-w-[1040px] gap-0 overflow-hidden p-0"
+    <>
+      <Button
+        ref={trigger}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-label={label}
+        title={label}
+        data-testid="board-settings-trigger"
       >
-        <fieldset
-          disabled={saving}
-          className="flex min-h-0 min-w-0 flex-1 flex-col"
-        >
+        <GitBranch aria-hidden />
+        <span className="hidden sm:inline">{label}</span>
+      </Button>
+      <WorkspaceDialog
+        open={open}
+        onOpenChange={setOpen}
+        title={t("board.settings.title")}
+        description={t("board.settings.subtitle")}
+        icon={GitBranch}
+        returnFocusRef={trigger}
+        testId="desktop-workflow-panel"
+        closeTestId="workflow-close"
+        onBeforeLeave={beforeLeave}
+        fill
+        contentClassName="flex min-h-0 flex-1 flex-col overflow-y-auto"
+      >
+        <ConfirmDialog
+          presentation="inline"
+          open={pending !== null}
+          onOpenChange={(next) => {
+            if (!next) {
+              pending?.cancel();
+              setPending(null);
+            }
+          }}
+          title={t("workflow.discardTitle")}
+          description={t("workflow.discardDescription")}
+          confirmLabel={t("workflow.discard")}
+          destructive
+          onConfirm={() => pending?.proceed()}
+        />
+        <fieldset disabled={saving || pending !== null} className="min-w-0">
           <WorkflowSettings
-            variant="dialog"
+            variant="embedded"
+            insideSettingsShell
             columns={board.columns}
             cards={board.cards}
             workflow={board.workflow}
@@ -80,16 +101,7 @@ export function DesktopWorkflow({ board }: { board: Board }) {
             onDirtyChange={setDirty}
           />
         </fieldset>
-      </DialogContent>
-      <ConfirmDialog
-        open={confirmDiscard}
-        onOpenChange={setConfirmDiscard}
-        title={t("workflow.discardTitle")}
-        description={t("workflow.discardDescription")}
-        confirmLabel={t("workflow.discard")}
-        destructive
-        onConfirm={() => setOpen(false)}
-      />
-    </Dialog>
+      </WorkspaceDialog>
+    </>
   );
 }

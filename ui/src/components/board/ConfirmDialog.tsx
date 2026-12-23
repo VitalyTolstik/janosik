@@ -1,5 +1,7 @@
 import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
+import { createPortal } from "react-dom";
+import { localTransport } from "@/utils/transport-readiness";
 
 import { useI18n } from "@/i18n";
 import { Button } from "@/components/ui/button";
@@ -77,19 +79,28 @@ export function ConfirmDialog({
       </Button>
     </div>
   );
-  if (workspace && presentation === "inline") {
-    return open ? (
+  const inlineHost =
+    localTransport && open && !presentation && workspace?.open
+      ? workspace.outlet?.querySelector<HTMLElement>(
+          "[data-workspace-panel]:not([hidden])",
+        )
+      : null;
+  if (workspace && (presentation === "inline" || inlineHost)) {
+    const prompt = (
       <InlineConfirmation
         title={title}
         description={description}
         onCancel={() => onOpenChange(false)}
+        onClosed={onClosed}
       >
         {children}
         {actions}
       </InlineConfirmation>
-    ) : null;
+    );
+    if (inlineHost) return createPortal(prompt, inlineHost);
+    return open ? prompt : null;
   }
-  if (workspace && presentation === "panel") {
+  if (workspace && (presentation === "panel" || localTransport)) {
     return (
       <WorkspaceDialog
         open={open}
@@ -130,20 +141,27 @@ function InlineConfirmation({
   title,
   description,
   onCancel,
+  onClosed,
   children,
 }: {
   title: string;
   description?: string;
   onCancel: () => void;
+  onClosed?: () => void;
   children: ReactNode;
 }) {
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
+  const closed = useRef(onClosed);
+  useLayoutEffect(() => {
+    closed.current = onClosed;
+  }, [onClosed]);
   useLayoutEffect(() => {
     const opener = document.activeElement;
     ref.current?.querySelector("button")?.focus({ preventScroll: true });
     ref.current?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     return () => {
+      if (closed.current) return closed.current();
       if (opener instanceof HTMLElement && opener.isConnected) {
         opener.focus();
       }
@@ -154,7 +172,7 @@ function InlineConfirmation({
       ref={ref}
       role="group"
       aria-labelledby={titleId}
-      className="my-2 rounded-lg border border-border bg-popover p-3"
+      className="my-2 max-h-[60dvh] shrink-0 overflow-y-auto rounded-lg border border-border bg-popover p-3"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.preventDefault();

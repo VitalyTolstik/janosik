@@ -1,5 +1,9 @@
 import { useId, useState, type FormEvent } from "react";
 import { LIMITS } from "@janosik/shared";
+import { Layers } from "lucide-react";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
+import { localTransport } from "@/utils/transport-readiness";
 
 import { EPIC_THEME } from "@/components/board/epic-theme";
 import { Button } from "@/components/ui/button";
@@ -117,6 +121,22 @@ export function NewAssignmentEpicDialog({
   returnFocus: () => void;
 }) {
   const { t } = useI18n();
+  const workspace = useOptionalWorkspacePanel();
+  if (localTransport && workspace) {
+    return (
+      <WorkspaceDialog
+        open
+        nested
+        onOpenChange={(open) => {
+          if (!open) onClose();
+        }}
+        title={t("epic.newTitle")}
+        icon={Layers}
+      >
+        <EpicTitleForm onSubmit={onSubmit} onCancel={onClose} />
+      </WorkspaceDialog>
+    );
+  }
   return (
     <Dialog
       open

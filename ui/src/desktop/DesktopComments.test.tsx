@@ -18,7 +18,7 @@ import {
 import { api } from "@/api/client";
 import { clearCommentDrafts } from "@/components/board/use-comment-draft";
 import { resetInboxSummary } from "@/utils/inbox-summary-events";
-import { fixture, openDesktop } from "./card-test-fixture";
+import { desktopPanel, fixture, openDesktop } from "./card-test-fixture";
 
 vi.hoisted(() => {
   vi.stubEnv("MODE", "desktop");
@@ -248,7 +248,7 @@ it.each([
     });
     await waitFor(() => expect(server.hasEventStream("b")).toBe(true));
     fireEvent.click(screen.getByTestId("card-title"));
-    const dialog = within(await screen.findByRole("dialog"));
+    const dialog = within(await desktopPanel());
     const file = new File(["sample"], "sample.cmd", { type: mimeType });
     const description = await dialog.findByTestId("mock-mdx-input");
     await act(async () => {
@@ -292,6 +292,12 @@ it("retries the same mention after a lost response and reads the saved edit and 
   await openDesktop(async (input, init) => {
     const { pathname } = new URL(String(input));
     if (pathname.endsWith("/summary")) summaries++;
+    // The panel uses the card-scoped route. FakeServer stores revisions by comment.
+    if (saved && pathname === comments + "/" + saved.id + "/revisions") {
+      const url = new URL(String(input));
+      url.pathname = "/api/v1/comments/" + saved.id + "/revisions";
+      return server.handle(url, init);
+    }
     if (pathname === comments && init?.method === "POST") {
       commands.push(JSON.parse(String(init.body)).commandId);
       if (saved) return Response.json(saved);
@@ -331,7 +337,7 @@ it("retries the same mention after a lost response and reads the saved edit and 
   });
   await waitFor(() => expect(server.hasEventStream("b")).toBe(true));
   fireEvent.click(screen.getByTestId("card-title"));
-  const dialog = within(await screen.findByRole("dialog"));
+  const dialog = within(await desktopPanel());
   const toggle = await dialog.findByTestId("activity-toggle");
   fireEvent.click(toggle);
   const input = within(await dialog.findByTestId("comment-input")).getByRole(
@@ -382,19 +388,27 @@ it("retries the same mention after a lost response and reads the saved edit and 
   });
   fireEvent.click(edit.getByTestId("comment-edit-save"));
   fireEvent.click(await dialog.findByTestId("comment-edited"));
-  const history = within(await screen.findByTestId("comment-history-dialog"));
+  const historyPanel = await screen.findByRole("complementary", {
+    name: "Edit history",
+  });
+  expect(historyPanel).toHaveAttribute("data-workspace-panel");
+  const history = within(historyPanel);
   expect(
     await history.findByTestId("comment-history-revision"),
   ).toHaveTextContent("New text");
-  fireEvent.click(history.getByTestId("dialog-close"));
-  fireEvent.click(dialog.getByTestId("comment-delete"));
-  fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+  fireEvent.click(history.getByRole("button", { name: "Back" }));
+  const returned = within(await desktopPanel());
+  fireEvent.click(await returned.findByTestId("comment-delete"));
+  const confirmation = within(
+    await returned.findByRole("group", { name: /Delete .* comment/u }),
+  );
+  fireEvent.click(confirmation.getByRole("button", { name: "Delete" }));
   await waitFor(() =>
     expect(server.commentsByCard.get("task")).toHaveLength(0),
   );
-  fireEvent.click(dialog.getByTestId("activity-tab-history"));
-  expect(await dialog.findByText("Deleted a comment")).toBeVisible();
-  expect(dialog.queryByText("New text")).toBeNull();
+  fireEvent.click(returned.getByTestId("activity-tab-history"));
+  expect(await returned.findByText("Deleted a comment")).toBeVisible();
+  expect(returned.queryByText("New text")).toBeNull();
   expect(server.requests.some(({ path }) => path.endsWith("/members"))).toBe(
     false,
   );
@@ -791,7 +805,9 @@ it("counts, reads, reopens and follows a local mention to the exact card comment
   await mark(true);
   await user.click(screen.getByTestId("inbox-row-link"));
   try {
-    expect(await screen.findByLabelText("Title")).toHaveValue("Local task");
+    expect(
+      await within(await desktopPanel()).findByLabelText("Title"),
+    ).toHaveValue("Local task");
   } finally {
     release();
   }

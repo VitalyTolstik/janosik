@@ -36,6 +36,9 @@ import {
   LIMITS,
 } from "@janosik/shared";
 import { LimitCounter } from "@/components/ui/limit-counter";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
+import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
+import { localTransport } from "@/utils/transport-readiness";
 
 interface LabelPickerProps {
   /** All labels available on the active board. */
@@ -112,6 +115,7 @@ export function LabelPicker({
 }: LabelPickerProps) {
   const { t } = useI18n();
   const toast = useToast();
+  const workspace = useOptionalWorkspacePanel();
 
   const [creating, setCreating] = useState(false);
   const [draftName, setDraftName] = useState("");
@@ -131,6 +135,13 @@ export function LabelPicker({
 
   const deletingLabel = labels.find((l) => l.id === deletingId);
   const renamingLabel = labels.find((l) => l.id === renamingId);
+  const renameForm = renamingLabel ? (
+    <RenameLabelForm
+      label={renamingLabel}
+      onClose={() => setRenamingId(null)}
+      onRename={onRename}
+    />
+  ) : null;
 
   // Read-only (VIEWER): only the card's own labels, static and inert.
   if (readOnly) {
@@ -336,25 +347,31 @@ export function LabelPicker({
         </Tooltip>
       )}
 
-      <Dialog
-        open={renamingId !== null}
-        onOpenChange={(open) => !open && setRenamingId(null)}
-      >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle>{t("label.renameDialogTitle")}</DialogTitle>
-          </DialogHeader>
-          {/* The draft lives in the remounted form, not in a parent state
+      {workspace && localTransport ? (
+        <WorkspaceDialog
+          open={renamingId !== null}
+          nested
+          onOpenChange={(open) => !open && setRenamingId(null)}
+          title={t("label.renameDialogTitle")}
+          icon={Pencil}
+        >
+          {renameForm}
+        </WorkspaceDialog>
+      ) : (
+        <Dialog
+          open={renamingId !== null}
+          onOpenChange={(open) => !open && setRenamingId(null)}
+        >
+          <DialogContent className="sm:max-w-sm">
+            <DialogHeader>
+              <DialogTitle>{t("label.renameDialogTitle")}</DialogTitle>
+            </DialogHeader>
+            {/* The draft lives in the remounted form, not in a parent state
               cleared by `onOpenChange` (docs/engineering.md: reset by remount). */}
-          {renamingLabel ? (
-            <RenameLabelForm
-              label={renamingLabel}
-              onClose={() => setRenamingId(null)}
-              onRename={onRename}
-            />
-          ) : null}
-        </DialogContent>
-      </Dialog>
+            {renameForm}
+          </DialogContent>
+        </Dialog>
+      )}
 
       <ConfirmDialog
         open={deletingId !== null}

@@ -18,7 +18,7 @@ import { api } from "@/api/client";
 import { ThemeProvider } from "@/hooks/use-theme";
 import { I18nProvider } from "@/i18n";
 import { emptyBoard, type FakeServer } from "@/test/fake-server";
-import { desktopCardServer } from "./card-test-fixture";
+import { desktopCardServer, desktopPanel } from "./card-test-fixture";
 import DesktopWorkspace from "./DesktopWorkspace";
 import { bindSession } from "./transport";
 
@@ -145,7 +145,7 @@ it("loads activity on demand and appends the next same-time events once", async 
   const { urls } = await openDesktop(0, true);
   const user = userEvent.setup();
   await user.click(screen.getByTestId("card-title"));
-  const dialog = within(await screen.findByRole("dialog"));
+  const dialog = within(await desktopPanel());
   const toggle = await dialog.findByTestId("activity-toggle");
   expect(toggle).toHaveAccessibleName("Activity");
   expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -174,7 +174,7 @@ it("loads activity on demand and appends the next same-time events once", async 
 it("refreshes expanded history after a committed edit without reopening the card", async () => {
   const { server } = await openDesktop();
   fireEvent.click(screen.getByTestId("card-title"));
-  const dialog = within(await screen.findByRole("dialog"));
+  const dialog = within(await desktopPanel());
   const title = await dialog.findByLabelText("Title");
   fireEvent.click(await dialog.findByTestId("activity-toggle"));
   fireEvent.click(await dialog.findByTestId("activity-tab-history"));
@@ -229,7 +229,8 @@ it("isolates archive rows and card history when switching boards", async () => {
   const row = await screen.findByTestId("archive-row-title");
   expect(row).toHaveTextContent("Other task");
   fireEvent.click(row);
-  fireEvent.click(await screen.findByTestId("activity-toggle"));
+  const card = within(await desktopPanel());
+  fireEvent.click(await card.findByTestId("activity-toggle"));
   fireEvent.click(await screen.findByTestId("activity-tab-history"));
   expect(await screen.findByText("Actor 7")).toBeVisible();
   expect(
@@ -295,7 +296,9 @@ it("keeps the archive readable to a viewer without restore or delete controls", 
   expect(within(row).queryByTestId("archive-restore")).toBeNull();
   expect(within(row).queryByTestId("archive-delete")).toBeNull();
   fireEvent.click(within(row).getByTestId("archive-row-title"));
-  expect(await screen.findByLabelText("Title")).toHaveValue("Archived a-001");
+  expect(
+    await within(await desktopPanel()).findByLabelText("Title"),
+  ).toHaveValue("Archived a-001");
 });
 
 it("reloads the summary when an agent restores the last archive row during paging", async () => {

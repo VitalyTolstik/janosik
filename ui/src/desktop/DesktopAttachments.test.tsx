@@ -5,7 +5,7 @@ import { LIMITS, type AttachmentDto } from "@janosik/shared";
 
 import { api } from "@/api/client";
 import { resetInboxSummary } from "@/utils/inbox-summary-events";
-import { fixture, openDesktop } from "./card-test-fixture";
+import { desktopPanel, fixture, openDesktop } from "./card-test-fixture";
 
 const invoke = vi.hoisted(() => {
   vi.stubEnv("MODE", "desktop");
@@ -111,7 +111,8 @@ it("replays one multipart upload, previews, downloads and deletes the file witho
     return server.handle(input, init);
   });
   fireEvent.click(screen.getByTestId("card-title"));
-  await screen.findByTestId("card-attachments-empty");
+  const card = within(await desktopPanel());
+  await card.findByTestId("card-attachments-empty");
   await user.upload(
     screen.getByTestId("card-attachments-input"),
     new File(["png"], photo.fileName, { type: photo.mimeType }),
@@ -132,23 +133,31 @@ it("replays one multipart upload, previews, downloads and deletes the file witho
   expect(screen.getAllByTestId("card-attachment-row")).toHaveLength(1);
   expect(screen.getByTestId("card-attachments-upload")).toBeDisabled();
   await user.click(row.getByTestId("card-attachment-open"));
-  const preview = within(await screen.findByTestId("attachment-lightbox"));
-  const previewUrl = preview.getByRole("img").getAttribute("src");
+  const preview = within(await desktopPanel("attachment-panel"));
+  const previewUrl = (await preview.findByAltText(photo.fileName)).getAttribute(
+    "src",
+  );
   expect(previewUrl).toMatch(/^blob:/u);
-  await user.click(preview.getByTestId("attachment-lightbox-close"));
+  await user.click(preview.getByRole("button", { name: "Back" }));
+  const returned = within(await desktopPanel());
+  const file = within(await returned.findByTestId("card-attachment-row"));
   expect(revokeObjectURL).toHaveBeenCalledWith(previewUrl);
-  await user.click(row.getByRole("button", { name: "Download" }));
+  await user.click(file.getByRole("button", { name: "Download" }));
   await waitFor(() =>
     expect(filesSaved).toEqual([expect.stringMatching(/^checked\.png blob:/u)]),
   );
   expect(reads).toEqual(
-    ["thumbnail", "content", "content"].map(
+    // Back remounts the attachment row and loads its thumbnail again.
+    ["thumbnail", "content", "thumbnail", "content"].map(
       (kind) => media + photo.id + "/" + kind,
     ),
   );
-  await user.click(row.getByRole("button", { name: "Delete file" }));
-  await user.click(await screen.findByRole("button", { name: "Delete file" }));
-  await screen.findByTestId("card-attachments-empty");
+  await user.click(file.getByRole("button", { name: "Delete file" }));
+  const confirmation = within(
+    await returned.findByRole("group", { name: "Delete this file?" }),
+  );
+  await user.click(confirmation.getByRole("button", { name: "Delete file" }));
+  await returned.findByTestId("card-attachments-empty");
   expect(deleted).toBe(true);
   expect(screen.getByTestId("card-attachments-upload")).toBeEnabled();
   expect(revokeObjectURL).toHaveBeenCalledWith(thumbnailUrl);
@@ -185,7 +194,8 @@ it("downloads a markdown link under the authenticated name, never its label or a
     return server.handle(input, init);
   });
   fireEvent.click(screen.getByTestId("card-title"));
-  const link = await screen.findByText("run.cmd");
+  const card = within(await desktopPanel());
+  const link = await card.findByText("run.cmd");
   for (const [encoded, expected] of [
     [encodeURIComponent("План 1.txt"), "План 1.txt"],
     [null, "attachment.bin"],
@@ -224,7 +234,8 @@ it("does not retry a rejected upload or reuse its key for another file", async (
     return server.handle(input, init);
   });
   fireEvent.click(screen.getByTestId("card-title"));
-  const input = await screen.findByTestId("card-attachments-input");
+  const card = within(await desktopPanel());
+  const input = await card.findByTestId("card-attachments-input");
   for (const name of ["large.pdf", "another.pdf"]) {
     fireEvent.change(input, { target: { files: [new File(["pdf"], name)] } });
     await waitFor(() =>
@@ -267,17 +278,18 @@ it("uses a single authenticated blob for the inline editor and lightbox until th
     return server.handle(input, init);
   });
   fireEvent.click(screen.getByTestId("card-title"));
-  const image = await screen.findByAltText("Diagram");
+  const card = within(await desktopPanel());
+  const image = await card.findByAltText("Diagram");
   const url = image.getAttribute("src");
   expect(url).toMatch(/^blob:/u);
   fireEvent.doubleClick(image);
-  const box = within(await screen.findByTestId("attachment-lightbox"));
+  const box = within(await desktopPanel("attachment-lightbox"));
   expect(box.getByRole("img")).toHaveAttribute("src", url);
   fireEvent.click(box.getByTestId("attachment-lightbox-close"));
   expect(reads).toBe(1);
   expect(createObjectURL).toHaveBeenCalledOnce();
   expect(revokeObjectURL).not.toHaveBeenCalledWith(url);
-  fireEvent.click(screen.getByTestId("dialog-close"));
+  fireEvent.click(card.getByRole("button", { name: "Close" }));
   await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith(url));
 });
 
@@ -309,7 +321,8 @@ it("opens video by id only on a user click, including a real markdown directive"
     return server.handle(input, init);
   });
   fireEvent.click(screen.getByTestId("card-title"));
-  const row = await screen.findByTestId("card-attachment-open");
+  const card = within(await desktopPanel());
+  const row = await card.findByTestId("card-attachment-open");
   const inline = await screen.findByRole("button", {
     name: "Open video in system player",
   });
