@@ -2,10 +2,12 @@
 mod access;
 #[cfg(test)]
 mod access_tests;
+#[cfg(test)]
+mod batch_tests;
 mod commands;
 #[cfg(test)]
 mod create_tests;
-mod reads;
+pub(crate) mod reads;
 #[cfg(test)]
 mod restart_tests;
 #[cfg(test)]
@@ -124,12 +126,15 @@ fn router(profile: Arc<Profile>, session: &DesktopSession) -> Router {
     protect(
         profile,
         session,
-        reads::routes().route(
-            "/api/v1/boards/{board_id}/commands",
-            // MAX_COMMAND_BODY_BYTES in shared. The writer also enforces
-            // MAX_COMMAND_BYTES on the action after binding the board.
-            post(commands::apply).layer(DefaultBodyLimit::max(10 * 1024 * 1024)),
-        ),
+        reads::routes()
+            .route(
+                "/api/v1/boards/{board_id}/commands",
+                post(commands::apply).layer(DefaultBodyLimit::max(commands::BODY_LIMIT)),
+            )
+            .route(
+                "/api/v1/boards/{board_id}/commands/batch",
+                post(commands::batch).layer(DefaultBodyLimit::max(commands::BODY_LIMIT)),
+            ),
     )
 }
 
@@ -144,6 +149,8 @@ fn protect(
         counts: Default::default(),
     });
     routes
+        // Explicit inner layers opt large command envelopes into their own limit.
+        .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(middleware::from_fn_with_state(state.clone(), access::guard))
         .with_state(state)
 }

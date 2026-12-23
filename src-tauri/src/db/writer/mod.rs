@@ -1,5 +1,6 @@
 //! Sole write queue for one open profile. No HTTP or IPC types reach the worker.
 
+pub(crate) mod batch;
 mod cards;
 mod checklists;
 mod columns;
@@ -9,6 +10,7 @@ mod create;
 mod duplicate;
 mod epics;
 mod input;
+pub(crate) mod intents;
 mod labels;
 mod links;
 #[cfg(test)]
@@ -29,10 +31,12 @@ use tokio::{
 const MAX_PENDING: usize = 64;
 const BYTE_BUDGET: usize = 16 * 1024 * 1024;
 const MAX_ACTION: usize = 2 * 1024 * 1024;
+pub(crate) const MAX_BATCH: usize = 100;
+pub(crate) const MAX_VERSIONS: usize = 100;
 const MAX_SAFE_INT: i64 = 9_007_199_254_740_991;
 
 /// Supplied by trusted authentication code. Never deserialize from a request body.
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, Eq, PartialEq)]
 pub struct Actor {
     pub user_id: String,
     pub token_id: Option<String>,
@@ -110,6 +114,16 @@ pub enum WriteError {
     IdConflict(i64),
     #[error("idempotency_conflict")]
     IdentityConflict,
+    #[error("idempotency_conflict")]
+    DuplicateCommand,
+    #[error("version_conflict")]
+    StaleEntities(i64, BTreeMap<String, i64>),
+    #[error("limit_exceeded")]
+    RunLimit(usize, usize),
+    #[error("run_conflict")]
+    RunConflict,
+    #[error("description_conflict")]
+    DescriptionConflict(Value),
     #[error("version_conflict")]
     VersionConflict(i64),
     #[error("sequence_exhausted")]
@@ -125,7 +139,8 @@ impl WriteError {
         match self {
             Self::TooLarge => 413,
             Self::Busy | Self::Closed => 503,
-            Self::InvalidWorkflow(_)
+            Self::DuplicateCommand
+            | Self::InvalidWorkflow(_)
             | Self::Invalid
             | Self::Unsupported
             | Self::InvalidLabel(_) => 400,
@@ -136,7 +151,11 @@ impl WriteError {
             | Self::InvalidSession => 403,
             Self::Workflow(_) | Self::ApprovalRequired | Self::Archived => 409,
             Self::NotFound | Self::RestoreTargetMissing => 404,
-            Self::IdConflict(_)
+            Self::StaleEntities(..)
+            | Self::RunLimit(..)
+            | Self::RunConflict
+            | Self::DescriptionConflict(_)
+            | Self::IdConflict(_)
             | Self::IdentityConflict
             | Self::VersionConflict(_)
             | Self::Wip(..)
@@ -151,6 +170,90 @@ impl WriteError {
 }
 
 type Reply = Result<Receipt, WriteError>;
+
+pub(crate) fn valid_client_run_id(key: &str) -> bool {
+    (8..=64).contains(&key.len())
+        && key
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+}
+
+// Only trusted adapters construct these jobs. Keep a single serialized buffer
+// per pending write so that a batch counts against the same FIFO byte budget.
+#[derive(Serialize, Deserialize)]
+enum Write {
+    Single(Command, Option<String>),
+    Batch(batch::Batch),
+    Intent(intents::Intent),
+}
+
+impl Write {
+    fn encode(mut self) -> Result<Box<[u8]>, WriteError> {
+        let commands = match &mut self {
+            Write::Single(cmd, key) => {
+                if key.as_deref().is_some_and(|k| !valid_client_run_id(k)) {
+                    return Err(WriteError::Invalid);
+                }
+                std::slice::from_mut(cmd)
+            }
+            Write::Batch(batch) => {
+                if !(1..=MAX_BATCH).contains(&batch.commands.len())
+                    || batch
+                        .client_run_id
+                        .as_deref()
+                        .is_some_and(|k| !valid_client_run_id(k))
+                {
+                    return Err(WriteError::Invalid);
+                }
+                batch.commands.as_mut_slice()
+            }
+            Write::Intent(_) => &mut [],
+        };
+        for command in commands {
+            command
+                .action
+                .as_object_mut()
+                .ok_or(WriteError::Invalid)?
+                .insert("boardId".into(), Value::String(command.board_id.clone()));
+        }
+        let bytes = serde_json::to_vec(&self).map_err(|_| WriteError::Invalid)?;
+        // Fast path: no individual action can exceed its enclosing job.
+        if bytes.len() > MAX_ACTION {
+            match &self {
+                Self::Single(cmd, _) => check_action_bytes(&cmd.action)?,
+                Self::Batch(batch) => {
+                    for cmd in &batch.commands {
+                        check_action_bytes(&cmd.action)?;
+                    }
+                }
+                Self::Intent(intent) => check_action_bytes(&intent.body)?,
+            }
+        }
+        Ok(bytes.into_boxed_slice())
+    }
+
+    async fn apply(self, db: &mut sqlx::SqliteConnection) -> Reply {
+        let now: i64 = sqlx::query_scalar("SELECT CAST(unixepoch('subsec')*1000 AS INTEGER)")
+            .fetch_one(&mut *db)
+            .await?;
+        match self {
+            Self::Single(cmd, run) => batch::single(db, cmd, run, now).await,
+            Self::Batch(batch) => batch::apply(db, batch, now).await,
+            Self::Intent(intent) => intents::apply(db, intent, now).await,
+        }
+    }
+}
+
+fn check_action_bytes(action: &Value) -> Result<(), WriteError> {
+    if serde_json::to_vec(action)
+        .map_err(|_| WriteError::Invalid)?
+        .len()
+        > MAX_ACTION
+    {
+        return Err(WriteError::TooLarge);
+    }
+    Ok(())
+}
 
 struct Pending {
     encoded: Box<[u8]>,
@@ -238,28 +341,25 @@ impl Writer {
         Self { queue, worker }
     }
 
-    fn encode(mut command: Command) -> Result<Box<[u8]>, WriteError> {
-        command
-            .action
-            .as_object_mut()
-            .ok_or(WriteError::Invalid)?
-            .insert("boardId".into(), Value::String(command.board_id.clone()));
-        let encoded = serde_json::to_vec(&command).map_err(|_| WriteError::Invalid)?;
-        if encoded.len() > MAX_ACTION
-            && serde_json::to_vec(&command.action)
-                .map_err(|_| WriteError::Invalid)?
-                .len()
-                > MAX_ACTION
-        {
-            return Err(WriteError::TooLarge);
-        }
-        Ok(encoded.into_boxed_slice())
+    pub async fn submit(&self, command: Command) -> Reply {
+        self.submit_single(command, None).await
     }
 
-    pub async fn submit(&self, command: Command) -> Reply {
-        // Drop the input tree before waiting. Only the budgeted bytes remain queued.
+    pub(crate) async fn submit_single(&self, command: Command, run: Option<String>) -> Reply {
+        self.enqueue(Write::Single(command, run)).await
+    }
+
+    pub(crate) async fn submit_batch(&self, batch: batch::Batch) -> Reply {
+        self.enqueue(Write::Batch(batch)).await
+    }
+
+    pub(crate) async fn submit_intent(&self, intent: intents::Intent) -> Reply {
+        self.enqueue(Write::Intent(intent)).await
+    }
+
+    async fn enqueue(&self, write: Write) -> Reply {
         self.queue
-            .enqueue(Self::encode(command)?)?
+            .enqueue(write.encode()?)?
             .await
             .map_err(|_| WriteError::Closed)?
     }
@@ -281,15 +381,22 @@ impl Writer {
 }
 
 async fn execute(conn: &mut sqlx::SqliteConnection, encoded: &[u8]) -> Reply {
-    let request: Command = serde_json::from_slice(encoded).map_err(|_| WriteError::Invalid)?;
+    let request: Write = serde_json::from_slice(encoded).map_err(|_| WriteError::Invalid)?;
+    let batch_board = match &request {
+        Write::Batch(batch) if batch.commands.len() > 1 => Some(batch.commands[0].board_id.clone()),
+        _ => None,
+    };
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
-    match command::apply(&mut tx, request).await {
+    match request.apply(&mut tx).await {
         Ok(receipt) => {
             tx.commit().await?;
             Ok(receipt)
         }
         Err(error) => {
             tx.rollback().await?;
+            if let Some(board) = batch_board {
+                return Err(command::after_rollback(conn, &board, error).await?);
+            }
             Err(error)
         }
     }

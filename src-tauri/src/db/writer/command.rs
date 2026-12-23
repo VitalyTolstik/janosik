@@ -19,7 +19,8 @@ enum Family {
 }
 
 fn prepare(cmd: &mut Command, now: i64) -> Result<Family, WriteError> {
-    if cmd.command_id.is_empty()
+    if cmd.if_match_versions.len() > super::MAX_VERSIONS
+        || cmd.command_id.is_empty()
         || cmd.command_id.encode_utf16().count() > 64
         || cmd
             .if_match
@@ -129,15 +130,24 @@ async fn replay(db: &mut SqliteConnection, cmd: &Command) -> Result<Option<Recei
             current_version(db, &cmd.board_id).await?,
         ));
     }
-    let (actor, kind, token, Json(action), Json(response)): (
-        String,
-        String,
-        Option<String>,
-        Json<Value>,
-        Json<Value>,
-    ) = sqlx::query_as(
-        "SELECT actorId, actorType, apiTokenId, payload, result FROM Command
-         WHERE id=? AND createdAt=? AND boardId=?",
+    // An intent has its own request fingerprint and must replay only through
+    // its original route. Action equality alone cannot verify the intent.
+    #[derive(sqlx::FromRow)]
+    struct Stored {
+        actor: String,
+        kind: String,
+        token: Option<String>,
+        session: Option<String>,
+        payload: Json<Value>,
+        result: Json<Value>,
+        intent: bool,
+    }
+    let previous = sqlx::query_as::<_,Stored>(
+        "SELECT c.actorId AS actor,c.actorType AS kind,c.apiTokenId AS token,
+                c.agentSessionId AS session,c.payload,c.result,
+                json_type(d.data,'$.intentFingerprint') IS NOT NULL AS intent
+         FROM Command c LEFT JOIN CommandDetail d ON d.commandId=c.id AND d.createdAt=c.createdAt AND d.boardId=c.boardId
+         WHERE c.id=? AND c.createdAt=? AND c.boardId=?",
     )
     .bind(&cmd.command_id)
     .bind(created_at)
@@ -145,15 +155,17 @@ async fn replay(db: &mut SqliteConnection, cmd: &Command) -> Result<Option<Recei
     .fetch_optional(&mut *db)
     .await?
     .ok_or(WriteError::Corrupt)?;
-    if actor != cmd.actor.user_id
-        || kind != cmd.actor.kind()
-        || token != cmd.actor.token_id
-        || !same_action(action, cmd.action.clone())
+    if previous.intent
+        || previous.actor != cmd.actor.user_id
+        || previous.kind != cmd.actor.kind()
+        || previous.token != cmd.actor.token_id
+        || previous.session != cmd.actor.session_id
+        || !same_action(previous.payload.0, cmd.action.clone())
     {
         return Err(WriteError::IdentityConflict);
     }
     Ok(Some(Receipt {
-        response,
+        response: previous.result.0,
         replayed: true,
     }))
 }
@@ -187,7 +199,7 @@ async fn check_version(db: &mut SqliteConnection, cmd: &Command) -> Result<(), W
     let mut wanted = Vec::with_capacity(cmd.if_match_versions.len());
     for (key, expected) in &cmd.if_match_versions {
         let (kind, id) = key.split_once(':').ok_or(WriteError::Invalid)?;
-        if *expected < 0
+        if !(0..=MAX_SAFE_INT).contains(expected)
             || id.is_empty()
             || !matches!(
                 kind,
@@ -205,11 +217,57 @@ async fn check_version(db: &mut SqliteConnection, cmd: &Command) -> Result<(), W
         .zip(cmd.if_match_versions.values())
         .any(|(actual, expected)| actual.as_ref() != Some(expected))
     {
-        return Err(WriteError::VersionConflict(
-            current_version(db, &cmd.board_id).await?,
-        ));
+        let seq = current_version(db, &cmd.board_id).await?;
+        // Never disclose whether an out-of-scope id exists. Only return
+        // versions that were both requested and resolved on this board.
+        return Err(stale(seq, cmd.if_match_versions.keys(), current));
     }
     Ok(())
+}
+
+fn stale<'a>(
+    seq: i64,
+    keys: impl Iterator<Item = &'a String>,
+    versions: Vec<Option<i64>>,
+) -> WriteError {
+    let visible: std::collections::BTreeMap<_, _> = keys
+        .zip(versions)
+        .filter_map(|(key, n)| n.map(|v| (key.clone(), v)))
+        .collect();
+    if visible.is_empty() {
+        WriteError::VersionConflict(seq)
+    } else {
+        WriteError::StaleEntities(seq, visible)
+    }
+}
+
+/// A later command can fail after earlier writes changed versions. Re-read
+/// only the conflict fields after rollback, before releasing the FIFO worker.
+pub(super) async fn after_rollback(
+    db: &mut SqliteConnection,
+    board: &str,
+    error: WriteError,
+) -> Result<WriteError, WriteError> {
+    Ok(match error {
+        WriteError::StaleEntities(_, map) => {
+            let ids = map
+                .keys()
+                .map(|k| k.split_once(':').ok_or(WriteError::Corrupt))
+                .collect::<Result<Vec<_>, _>>()?;
+            let current = entity_versions(db, board, &ids).await?;
+            stale(current_version(db, board).await?, map.keys(), current)
+        }
+        WriteError::Workflow(mut body) => {
+            body["currentVersion"] = json!(current_version(db, board).await?);
+            WriteError::Workflow(body)
+        }
+        WriteError::VersionConflict(_) => {
+            WriteError::VersionConflict(current_version(db, board).await?)
+        }
+        WriteError::IdConflict(_) => WriteError::IdConflict(current_version(db, board).await?),
+        WriteError::Wip(id, _) => WriteError::Wip(id, current_version(db, board).await?),
+        other => other,
+    })
 }
 
 #[derive(Default)]
@@ -348,7 +406,10 @@ pub(crate) async fn done_columns(
     ).bind(board).bind(populated_only).bind(Json(configured)).fetch_all(db).await?)
 }
 
-async fn operation(db: &mut SqliteConnection, cmd: &Command) -> Result<Operation, WriteError> {
+pub(super) async fn operation(
+    db: &mut SqliteConnection,
+    cmd: &Command,
+) -> Result<Operation, WriteError> {
     let a = &cmd.action;
     let kind = a["type"].as_str().ok_or(WriteError::Invalid)?;
     let dest = match kind {
@@ -385,13 +446,6 @@ async fn operation(db: &mut SqliteConnection, cmd: &Command) -> Result<Operation
     Ok(Operation::Edit)
 }
 
-pub(super) async fn apply(db: &mut SqliteConnection, cmd: Command) -> Reply {
-    let now: i64 = sqlx::query_scalar("SELECT CAST(unixepoch('subsec')*1000 AS INTEGER)")
-        .fetch_one(&mut *db)
-        .await?;
-    apply_at(db, cmd, now, None).await
-}
-
 /// Only a replay of a locally persisted command supplies a resolved order.
 /// Public input is canonicalized first, stripping any client-supplied override.
 pub(super) async fn apply_at(
@@ -408,18 +462,11 @@ pub(super) async fn apply_at(
         cmd.action["resolvedCardIds"] = ids;
     }
     let op = operation(db, &cmd).await?;
-    PolicyGate::check(db, &cmd.actor, Some(&cmd.board_id), op, now).await?;
+    let access = PolicyGate::authorize(db, &cmd.actor, Some(&cmd.board_id), op, now).await?;
     if let Some(receipt) = replay(db, &cmd).await? {
         return Ok(receipt);
     }
-    if op == Operation::ArchiveBoard
-        && sqlx::query_scalar::<_, bool>("SELECT archivedAt IS NOT NULL FROM Board WHERE id=?")
-            .bind(&cmd.board_id)
-            .fetch_one(&mut *db)
-            .await?
-    {
-        return Err(WriteError::Archived);
-    }
+    access.require_fresh()?;
     check_version(db, &cmd).await?;
     super::workflow::check(db, &cmd).await?;
     let seq: i64 = sqlx::query_scalar(

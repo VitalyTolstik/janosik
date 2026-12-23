@@ -145,6 +145,22 @@ impl Operation {
 
 pub struct PolicyGate;
 
+/// An archived board still permits authorized reads of existing receipts.
+#[must_use]
+pub(crate) enum CommandAccess {
+    Allowed,
+    ReplayOnly,
+}
+
+impl CommandAccess {
+    pub(crate) fn require_fresh(self) -> Result<(), WriteError> {
+        match self {
+            Self::Allowed => Ok(()),
+            Self::ReplayOnly => Err(WriteError::Archived),
+        }
+    }
+}
+
 impl PolicyGate {
     /// The caller holds a read snapshot or BEGIN IMMEDIATE. Repeat on the same
     /// connection as the mutation, before replay, so queued requests cannot
@@ -156,6 +172,20 @@ impl PolicyGate {
         op: Operation,
         now: i64,
     ) -> Result<(), WriteError> {
+        Self::authorize(db, actor, board, op, now)
+            .await?
+            .require_fresh()
+    }
+
+    /// Check all grants before returning a stored receipt. The caller must
+    /// additionally require fresh access before applying any new mutation.
+    pub(crate) async fn authorize(
+        db: &mut SqliteConnection,
+        actor: &Actor,
+        board: Option<&str>,
+        op: Operation,
+        now: i64,
+    ) -> Result<CommandAccess, WriteError> {
         if op.account() != board.is_none() {
             return Err(WriteError::Forbidden);
         }
@@ -239,14 +269,10 @@ impl PolicyGate {
                     .map_err(|_| WriteError::Forbidden)?;
                 op.evaluate(policy.as_ref(), grant.trusted)?;
             }
-            // An archive retry must still be able to read its own receipt.
-            if archived
-                && !op.read()
-                && !matches!(op, Operation::ArchiveBoard | Operation::UnarchiveBoard)
-            {
-                return Err(WriteError::Archived);
+            if archived && !op.read() && op != Operation::UnarchiveBoard {
+                return Ok(CommandAccess::ReplayOnly);
             }
         }
-        Ok(())
+        Ok(CommandAccess::Allowed)
     }
 }

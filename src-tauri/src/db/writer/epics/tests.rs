@@ -150,7 +150,7 @@ async fn numbers_are_scoped_stable_and_replayed_with_the_original_receipt() -> T
     stale.if_match_versions.insert("epic:e".into(), 0);
     assert!(matches!(
         submit(&mut db, stale).await,
-        Err(WriteError::VersionConflict(_))
+        Err(WriteError::StaleEntities(_, ref versions)) if versions.get("epic:e")==Some(&1)
     ));
     run(
         &mut db,

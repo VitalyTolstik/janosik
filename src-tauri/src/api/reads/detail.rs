@@ -46,12 +46,39 @@ pub(super) async fn detail(
     finish(snap, &headers, data).await
 }
 
+/// Read the post-command card on the writer's existing transaction. A replay
+/// after deletion can still return its receipt without a current card.
+pub(crate) async fn card_on_connection(
+    db: &mut SqliteConnection,
+    board_id: &str,
+    card_id: &str,
+) -> Result<Option<Value>, WriteError> {
+    match load(db, board_id, &[card_id]).await {
+        Ok(mut rows) => {
+            let mut dto = rows.pop().ok_or(WriteError::Corrupt)?;
+            Ok(Some(dto["card"].take()))
+        }
+        Err(WriteError::NotFound) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 /// Hydrate a single card or an ordered preimage batch in bounded queries.
 /// A missing, deleted or foreign card invalidates the entire preimage.
 pub(super) async fn load(
     conn: &mut SqliteConnection,
     board: &str,
     ids: &[&str],
+) -> Result<Vec<Value>, WriteError> {
+    let done = done_columns(conn, board, false).await?;
+    load_with_done(conn, board, ids, &done).await
+}
+
+pub(super) async fn load_with_done(
+    conn: &mut SqliteConnection,
+    board: &str,
+    ids: &[&str],
+    done: &[String],
 ) -> Result<Vec<Value>, WriteError> {
     let full = sqlx::query_scalar::<_, SqlJson<Value>>(
         "SELECT json_object(
@@ -83,10 +110,9 @@ pub(super) async fn load(
     if full.len() != ids.len() {
         return Err(WriteError::NotFound);
     }
-    let done = done_columns(conn, board, false).await?;
-    let summaries = cards::hydrate(conn, board, ids, &done).await?;
+    let summaries = cards::hydrate(conn, board, ids, done).await?;
     let mut groups: Vec<Vec<Link>> = (0..ids.len()).map(|_| Vec::new()).collect();
-    for row in links(conn, board, ids, &done).await? {
+    for row in links(conn, board, ids, done).await? {
         groups
             .get_mut(row.idx as usize)
             .ok_or(WriteError::Corrupt)?
