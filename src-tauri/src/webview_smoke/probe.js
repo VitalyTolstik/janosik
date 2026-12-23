@@ -16,18 +16,15 @@
       const { stream, error } = window.__jdSmoke;
       step = 10 + stream + error * 10;
       if (!AbortSignal.any) step = 40;
-      const { readers, received, bytes, summary } = window.__jdSmoke;
+      const { reads, complete, parsed, routed, applied } = window.__jdSmoke;
       if (stream === 2) {
         step =
           50 +
-          Math.min(readers, 3) +
-          4 * Number(bytes) +
-          8 * Number(received) +
-          16 * Number(summary);
-        if (document.querySelector('[data-testid="card-title"]')) step += 32;
-        const counter = document.querySelector('[data-testid="column-wip"]');
-        if (!counter) step += 128;
-        else if (counter.textContent.includes("1")) step += 64;
+          Math.min(reads, 3) +
+          4 * Number(complete) +
+          8 * Number(parsed) +
+          16 * Number(routed) +
+          32 * Number(applied);
       }
     }
     check(false);
@@ -107,20 +104,36 @@
       check(!part.done);
       frame += decoder.decode(part.value, { stream: true });
     }
+    const replay = window.__jdSmoke.parse(frame.split("\n\n")[0].slice(5));
     check(
-      JSON.parse(frame.split("\n\n")[0].slice(5)).commandId === "probe-add",
+      replay.commandId === "probe-add" &&
+        replay.type === "command" &&
+        replay.seq === 1 &&
+        replay.action.boardId === board.id &&
+        replay.action.type === "ADD_CARD" &&
+        replay.touches.length > 0,
     );
     await reader.cancel();
     step = 10;
-    await rendered(() =>
+    const hasCard = () =>
       Array.from(document.querySelectorAll('[data-testid="card-title"]')).some(
         (el) => el.textContent === title && el.getClientRects().length > 0,
-      ),
-    );
+      );
+    try {
+      await rendered(hasCard);
+    } catch (reason) {
+      await api(prefix + "/commands", {
+        commandId: "probe-check",
+        action: { type: "RENAME_BOARD", title: "Second writer", at: 2 },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      if (hasCard()) step += 120;
+      throw reason;
+    }
     step = 41;
     check(window.__jdSmoke.stream === 2);
     step = 42;
-    check(window.__jdSmoke.received);
+    check(window.__jdSmoke.parsed);
     step = 0;
   } finally {
     document.title = "JD-probe-" + step + "-" + status;

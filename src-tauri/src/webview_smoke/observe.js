@@ -5,23 +5,39 @@
   const probe = (window.__jdSmoke = {
     stream: 0,
     error: 0,
-    readers: 0,
-    received: false,
-    bytes: false,
-    summary: false,
+    reads: 0,
+    complete: false,
+    parsed: false,
+    applied: false,
+    routed: false,
+    parse: JSON.parse,
   });
+  JSON.parse = function (...args) {
+    const data = probe.parse(...args);
+    if (data?.commandId === "probe-add" && data.type === "command") {
+      probe.parsed = true;
+      const { action, issueKeys } = data;
+      Object.defineProperties(data, {
+        action: {
+          get() {
+            probe.routed = true;
+            return action;
+          },
+        },
+        issueKeys: {
+          get() {
+            probe.applied = true;
+            return issueKeys;
+          },
+        },
+      });
+    }
+    return data;
+  };
   addEventListener("error", () => (probe.error = 1));
   addEventListener("unhandledrejection", () => (probe.error = 2));
   window.fetch = function (...args) {
     const request = original.apply(this, args);
-    if (/\/summary(?:\?|$)/.test(String(args[0]))) {
-      request.then(
-        (response) => {
-          if (response.headers.get("X-Board-Seq") === "1") probe.summary = true;
-        },
-        () => {},
-      );
-    }
     if (/\/events\?since=\d+&client=/.test(String(args[0]))) {
       probe.stream = 1;
       request.then(
@@ -31,20 +47,19 @@
           const stream = response.body;
           const open = stream.getReader.bind(stream);
           stream.getReader = function (...options) {
-            probe.readers++;
             const reader = open(...options);
             const read = reader.read.bind(reader);
             const decoder = new TextDecoder();
             let prefix = "";
             reader.read = function () {
+              probe.reads++;
               const next = read();
               next.then(
                 (part) => {
-                  if (!part.value || probe.received) return;
-                  probe.bytes = true;
+                  if (!part.value || probe.complete) return;
                   prefix += decoder.decode(part.value, { stream: true });
-                  probe.received = prefix.includes('"probe-add"');
-                  prefix = prefix.slice(-16);
+                  probe.complete = prefix.includes("\n\n");
+                  prefix = prefix.slice(-2);
                 },
                 () => {},
               );
