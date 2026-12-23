@@ -17,7 +17,7 @@ use std::{
 };
 use subtle::ConstantTimeEq;
 
-pub(super) const EXPOSED:&str="ETag, Content-Range, Retry-After, X-API-Version, X-Board-Seq, X-Attachment-Count, X-Request-Id, X-Delta-Resync";
+pub(super) const EXPOSED:&str="ETag, Content-Range, Retry-After, X-API-Version, X-Board-Seq, X-Attachment-Count, X-Request-Id, X-Delta-Resync, X-Janosik-Intent-API, X-Run-Id";
 const METHODS: &str = "GET, HEAD, POST, PUT, PATCH, DELETE";
 const HEADERS:&str="Authorization, Content-Type, Idempotency-Key, If-Match, If-None-Match, Range, X-Request-Id, X-Janosik-Read-Model, X-Agent-Session, X-Approval-Id, Last-Event-ID";
 const MINUTE: Duration = Duration::from_secs(60);

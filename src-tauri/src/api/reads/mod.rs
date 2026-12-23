@@ -2,6 +2,7 @@
 mod cards;
 mod detail;
 mod epics;
+mod intents;
 mod summary;
 #[cfg(test)]
 mod tests;
@@ -12,13 +13,14 @@ use crate::{
     policy::{Operation, PolicyGate},
 };
 use axum::{
-    extract::State,
+    extract::{Path, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
     Extension, Json, Router,
 };
 pub(super) use cards::ArchiveCounts;
+pub(crate) use detail::card_on_connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{types::Json as SqlJson, Sqlite, Transaction};
@@ -38,7 +40,32 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
             "/api/v1/boards/{id}/cards/by-key/{key}",
             get(detail::by_key),
         )
-        .route("/api/v1/boards/{id}/cards/{card_id}", get(detail::detail))
+        // "by-key" is also a legal card ID. Its static prefix wins over
+        // {card_id}, but neither "context" nor "move" is a valid issue key.
+        .route(
+            "/api/v1/boards/{id}/cards/by-key/context",
+            get(|state, principal, Path(id): Path<String>| {
+                intents::context(state, principal, Path((id, "by-key".into())))
+            }),
+        )
+        .route(
+            "/api/v1/boards/{id}/cards/by-key/move",
+            post(|state, principal, Path(id): Path<String>, body| {
+                intents::move_card(state, principal, Path((id, "by-key".into())), body)
+            }),
+        )
+        .route(
+            "/api/v1/boards/{id}/cards/{card_id}",
+            get(detail::detail).patch(intents::patch),
+        )
+        .route(
+            "/api/v1/boards/{id}/cards/{card_id}/context",
+            get(intents::context),
+        )
+        .route(
+            "/api/v1/boards/{id}/cards/{card_id}/move",
+            post(intents::move_card),
+        )
 }
 
 async fn config() -> Json<Value> {

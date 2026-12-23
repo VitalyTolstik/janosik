@@ -44,26 +44,48 @@ export function bindSession(bootstrap: Bootstrap) {
   };
 }
 
+function validId(encoded: string) {
+  try {
+    const id = decodeURIComponent(encoded);
+    return (
+      id.length <= 128 &&
+      !/[/\\]/u.test(id) &&
+      !id.includes("\0") &&
+      encodeURIComponent(id) === encoded
+    );
+  } catch {
+    return false;
+  }
+}
+
 // Only expose operations supported by the local service. Extend this list
 // alongside each implemented endpoint. All web-only features fail locally.
-function permitted(method: string, path: string) {
-  if (method === "POST")
-    return /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/commands$/u.test(path);
-  if (method !== "GET") return false;
+function permitted(method: string, path: string, hasQuery: boolean) {
+  if (
+    method === "POST" &&
+    !hasQuery &&
+    /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/commands(?:\/batch)?$/u.test(path)
+  )
+    return true;
+  const intent =
+    /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/cards\/([^/]+)\/(context|move)$/u.exec(
+      path,
+    );
+  if (intent)
+    return (
+      !hasQuery &&
+      method === (intent[2] === "context" ? "GET" : "POST") &&
+      validId(intent[1])
+    );
   const detail =
-    /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/(?:cards|epics)\/([^/]+)$/u.exec(path);
-  if (detail) {
-    try {
-      const id = decodeURIComponent(detail[1]);
-      return (
-        id.length <= 128 &&
-        !/[/\\]/u.test(id) &&
-        encodeURIComponent(id) === detail[1]
-      );
-    } catch {
-      return false;
-    }
-  }
+    /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/(cards|epics)\/([^/]+)$/u.exec(path);
+  if (detail)
+    return (
+      (method === "GET" ||
+        (method === "PATCH" && !hasQuery && detail[1] === "cards")) &&
+      validId(detail[2])
+    );
+  if (method !== "GET") return false;
   return (
     path === "/api/v1/auth/config" ||
     path === "/api/v1/auth/me" ||
@@ -84,9 +106,8 @@ export async function clientFetch(input: string, init: RequestInit = {}) {
   if (
     url.origin !== origin ||
     input.split("?", 1)[0] !== url.pathname ||
-    url.hash ||
-    (init.method === "POST" && url.search) ||
-    !permitted(init.method ?? "GET", url.pathname)
+    input.includes("#") ||
+    !permitted(init.method ?? "GET", url.pathname, input.includes("?"))
   )
     throw new Error("Unavailable local route");
 

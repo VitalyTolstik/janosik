@@ -336,7 +336,7 @@ async fn concurrent_retries_commit_once_and_a_cancelled_caller_can_replay() -> R
         profile
             .writer()
             .queue
-            .enqueue(serde_json::to_vec(&cmd)?.into_boxed_slice())?,
+            .enqueue(Write::Single(cmd.clone(), None).encode()?)?,
     );
     let receipt = timeout(Duration::from_secs(5), profile.writer().submit(cmd.clone())).await??;
     assert!(receipt.replayed);

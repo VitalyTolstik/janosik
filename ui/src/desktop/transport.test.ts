@@ -61,7 +61,7 @@ it("uses the bound port, ignores WAN state, and cancels in-flight reads at teard
   }
 });
 
-it("only posts commands to the bound board route while offline", async () => {
+it("posts commands to the bound board route while offline", async () => {
   const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
   vi.stubGlobal("fetch", request);
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
@@ -73,7 +73,7 @@ it("only posts commands to the bound board route while offline", async () => {
       action: { type: "ADD_CARD" },
     });
     for (const path of [
-      url + "/batch",
+      url + "/batch/extra",
       url + "/",
       url + "?other=1",
       "/api/v1/boards/b%2Fc/commands",
@@ -97,6 +97,79 @@ it("only posts commands to the bound board route while offline", async () => {
     expect(new Headers(init?.headers).get("Authorization")).toBe(
       "Bearer " + session.accessToken,
     );
+  } finally {
+    close();
+  }
+});
+
+const board = "/api/v1/boards/board-1";
+const card = board + "/cards/" + encodeURIComponent("план 17");
+
+it.each([
+  ["GET", card + "/context"],
+  ["PATCH", card],
+  ["POST", card + "/move"],
+  ["POST", board + "/commands/batch"],
+  ["GET", board + "/cards/by-key/context"],
+  ["POST", board + "/cards/by-key/move"],
+])("allows only the exact local route for %s %s", async (method, path) => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
+  vi.stubGlobal("fetch", request);
+  const close = bindSession(session);
+  try {
+    const body = method === "GET" ? undefined : "{}";
+    for (const suffix of ["/", "?", "?x=1", "#fragment", "/../context"]) {
+      await expect(
+        clientFetch(path + suffix, { method, body }),
+      ).rejects.toThrow();
+    }
+    await clientFetch(path, { method, body });
+    expect(request).toHaveBeenCalledOnce();
+    const [target, init] = request.mock.calls[0];
+    expect(target).toBe("http://127.0.0.1:3848" + path);
+    expect(init).toMatchObject({
+      method,
+      body,
+      redirect: "error",
+      credentials: "omit",
+    });
+    expect(new Headers(init?.headers).get("Authorization")).toBe(
+      "Bearer " + session.accessToken,
+    );
+  } finally {
+    close();
+  }
+});
+
+it("rejects mismatched methods, unsafe IDs and unsupported intent routes before fetch", async () => {
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  const close = bindSession(session);
+  try {
+    for (const [method, path] of [
+      ["GET", board + "/commands/batch"],
+      ["PATCH", board + "/commands/batch"],
+      ["POST", "/api/v1/boards/b%2Fc/commands/batch"],
+      ["GET", card + "/move"],
+      ["POST", card + "/context"],
+      ["PATCH", card + "/move"],
+      ["PATCH", card + "/context"],
+      ["PATCH", board + "/cards"],
+      ["PATCH", board + "/epics/x"],
+      ["GET", board + "/epics/x/context"],
+      ["POST", board + "/epics/x/move"],
+      ["POST", card + "/claim"],
+      ["GET", board + "/cards/a%2Fb/context"],
+      ["PATCH", board + "/cards/%FF"],
+      ["PATCH", board + "/cards/a%00b"],
+      ["GET", board + "/cards/%61/context"],
+      ["POST", board + "/cards/a%5Cb/move"],
+      ["POST", board + "/cards/a/%2e%2e/b/move"],
+      ["PATCH", board + "/cards/" + "a".repeat(129)],
+    ]) {
+      await expect(clientFetch(path, { method })).rejects.toThrow();
+    }
+    expect(request).not.toHaveBeenCalled();
   } finally {
     close();
   }

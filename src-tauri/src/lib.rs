@@ -1,4 +1,4 @@
-mod api;
+pub(crate) mod api;
 pub mod db;
 pub mod policy;
 pub mod profile;

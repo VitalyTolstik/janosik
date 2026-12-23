@@ -258,7 +258,7 @@ async fn enforce_limits_and_id_ownership_before_writing() -> Test {
 
 #[tokio::test]
 async fn even_a_trusted_admin_token_cannot_use_add_to_revive_deleted_metadata() -> Test {
-    use crate::db::writer::execute;
+    use crate::db::writer::{execute, Write};
 
     let mut db = setup().await?;
     sqlx::raw_sql(
@@ -295,14 +295,14 @@ async fn even_a_trusted_admin_token_cannot_use_add_to_revive_deleted_metadata() 
         let mut owner = command(delete);
         owner.command_id = format!("delete-{i}");
         owner.action["at"] = json!(5);
-        execute(&mut db, &serde_json::to_vec(&owner)?).await?;
+        execute(&mut db, &Write::Single(owner, None).encode()?).await?;
         for (request, key) in [(restore, "restore"), (add, "add")] {
             let mut agent = command(request);
             agent.command_id = format!("{key}-{i}");
             agent.actor.token_id = Some("token".into());
             agent.action["at"] = json!(5);
             agent.action["inverse"] = json!(true);
-            let error = execute(&mut db, &serde_json::to_vec(&agent)?)
+            let error = execute(&mut db, &Write::Single(agent, None).encode()?)
                 .await
                 .unwrap_err();
             if key == "restore" {

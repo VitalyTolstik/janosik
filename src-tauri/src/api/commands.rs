@@ -1,14 +1,23 @@
 use super::{access::Principal, problem, AppState};
-use crate::db::writer::{Command, WriteError};
+use crate::db::writer::{
+    batch::Batch, valid_client_run_id, Command, Receipt, WriteError, MAX_BATCH, MAX_VERSIONS,
+};
 use axum::{
     extract::{rejection::JsonRejection, Path, State},
     http::{header::RETRY_AFTER, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Extension, Json,
 };
-use serde::Deserialize;
+use serde::{
+    de::{self, SeqAccess, Visitor},
+    Deserialize, Deserializer,
+};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, sync::Arc};
+
+/// Size of the entire HTTP envelope, including whitespace. The writer also
+/// measures every action after binding the board selected by the route.
+pub(super) const BODY_LIMIT: usize = 10 * 1024 * 1024;
 
 /// Only accept public CommandRequest fields. The principal and the board
 /// always come from the authenticated request and the matched path.
@@ -20,9 +29,62 @@ pub(super) struct Input {
     if_match: Option<i64>,
     #[serde(default)]
     if_match_versions: BTreeMap<String, i64>,
-    // Ignored for non-destructive commands, as in the shared contract.
-    #[serde(rename = "clientRunId")]
-    _client_run_id: Option<String>,
+    client_run_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct BatchInput {
+    #[serde(deserialize_with = "read_commands")]
+    commands: Vec<Input>,
+    client_run_id: Option<String>,
+}
+
+// Stop as soon as the batch is full. A 10 MiB JSON array of miniature
+// objects must not become an unbounded Vec of decoded commands.
+fn read_commands<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Input>, D::Error> {
+    struct Commands;
+    impl<'de> Visitor<'de> for Commands {
+        type Value = Vec<Input>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "between one and {MAX_BATCH} commands")
+        }
+        fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<Self::Value, S::Error> {
+            let mut rows = Vec::new();
+            while let Some(row) = seq.next_element()? {
+                if rows.len() == MAX_BATCH {
+                    return Err(de::Error::invalid_length(rows.len() + 1, &self));
+                }
+                rows.push(row);
+            }
+            if rows.is_empty() {
+                return Err(de::Error::invalid_length(0, &self));
+            }
+            Ok(rows)
+        }
+    }
+    deserializer.deserialize_seq(Commands)
+}
+
+impl Input {
+    fn bind(self, principal: &Principal, board_id: &str) -> Result<Command, WriteError> {
+        if self
+            .client_run_id
+            .as_deref()
+            .is_some_and(|id| !valid_client_run_id(id))
+            || self.if_match_versions.len() > MAX_VERSIONS
+        {
+            return Err(WriteError::Invalid);
+        }
+        Ok(Command {
+            actor: principal.actor(),
+            board_id: board_id.to_owned(),
+            command_id: self.command_id,
+            action: self.action,
+            if_match: self.if_match,
+            if_match_versions: self.if_match_versions,
+        })
+    }
 }
 
 impl IntoResponse for WriteError {
@@ -30,7 +92,30 @@ impl IntoResponse for WriteError {
         let status =
             StatusCode::from_u16(self.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         let mut response = match self {
-            Self::Workflow(ref body) | Self::InvalidWorkflow(ref body) => (status,Json(body)).into_response(),
+            Self::DuplicateCommand => (
+                status,
+                Json(json!({
+                    "code":"idempotency_conflict",
+                    "field":"commandIds",
+                    "message":"duplicate commandId in one batch"
+                })),
+            ).into_response(),
+            Self::RunLimit(limit, current) => (
+                status,
+                Json(json!({
+                    "code":"limit_exceeded","limit":limit,"current":current,"retryable":false
+                })),
+            ).into_response(),
+            Self::StaleEntities(current, ref versions) => (
+                status,
+                Json(json!({
+                    "conflict":"version","code":"version_conflict",
+                    "currentVersion":current,"versions":versions
+                })),
+            ).into_response(),
+            Self::DescriptionConflict(ref body)
+            | Self::Workflow(ref body)
+            | Self::InvalidWorkflow(ref body) => (status,Json(body)).into_response(),
             Self::Wip(ref column, current) => {
                 let mut body = json!({"conflict":"wip","code":"wip_limit","currentVersion":current});
                 if !column.is_empty() { body["columnId"] = json!(column); }
@@ -70,32 +155,68 @@ impl IntoResponse for WriteError {
     }
 }
 
+pub(super) fn read<T>(
+    principal: &Principal,
+    board: &str,
+    body: Result<Json<T>, JsonRejection>,
+) -> Result<T, WriteError> {
+    if principal.board_filter().is_some_and(|id| id != board) {
+        return Err(WriteError::ScopeDenied);
+    }
+    match body {
+        Ok(Json(value)) => Ok(value),
+        Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => Err(WriteError::TooLarge),
+        Err(_) => Err(WriteError::Invalid),
+    }
+}
+
+pub(super) fn response(receipt: Receipt) -> Response {
+    let run = receipt.response["runId"]
+        .as_str()
+        .and_then(|id| HeaderValue::from_str(id).ok());
+    let mut res = Json(receipt.response).into_response();
+    if let Some(id) = run {
+        res.headers_mut().insert("x-run-id", id);
+    }
+    res
+}
+
 pub(super) async fn apply(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
-    Path(board_id): Path<String>,
+    Path(board): Path<String>,
     body: Result<Json<Input>, JsonRejection>,
-) -> Response {
-    if principal.board_filter().is_some_and(|b| b != board_id) {
-        return WriteError::ScopeDenied.into_response();
-    }
-    let input = match body {
-        Ok(Json(value)) => value,
-        Err(e) if e.status() == StatusCode::PAYLOAD_TOO_LARGE => {
-            return WriteError::TooLarge.into_response()
-        }
-        Err(_) => return WriteError::Invalid.into_response(),
-    };
-    let command = Command {
-        actor: principal.actor(),
-        board_id,
-        command_id: input.command_id,
-        action: input.action,
-        if_match: input.if_match,
-        if_match_versions: input.if_match_versions,
-    };
-    match state.profile.writer().submit(command).await {
-        Ok(receipt) => Json(receipt.response).into_response(),
-        Err(e) => e.into_response(),
-    }
+) -> Result<Response, WriteError> {
+    let input = read(&principal, &board, body)?;
+    let run = input.client_run_id.clone();
+    let command = input.bind(&principal, &board)?;
+    state
+        .profile
+        .writer()
+        .submit_single(command, run)
+        .await
+        .map(response)
+}
+
+pub(super) async fn batch(
+    State(state): State<Arc<AppState>>,
+    Extension(principal): Extension<Principal>,
+    Path(board): Path<String>,
+    body: Result<Json<BatchInput>, JsonRejection>,
+) -> Result<Response, WriteError> {
+    let input = read(&principal, &board, body)?;
+    let commands = input
+        .commands
+        .into_iter()
+        .map(|row| row.bind(&principal, &board))
+        .collect::<Result<Vec<_>, _>>()?;
+    state
+        .profile
+        .writer()
+        .submit_batch(Batch {
+            commands,
+            client_run_id: input.client_run_id,
+        })
+        .await
+        .map(response)
 }
