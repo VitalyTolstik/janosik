@@ -138,9 +138,12 @@ fn assemble(
     let mut count = 0;
     let mut blocked = false;
     for link in links {
-        // Keep outgoing rows to soft-deleted targets for undo, without counting them.
-        if !link.deleted {
+        // A dangling outgoing row survives for undo. Unreadable sources must
+        // never appear in the reverse list or block a card.
+        if link.visible {
             count += 1;
+        } else if !link.outgoing {
+            continue;
         }
         if link.outgoing {
             outgoing.push(json!({"id":link.id,"type":link.kind,"targetCardId":link.peer}));
@@ -172,7 +175,7 @@ struct Link {
     peer: String,
     outgoing: bool,
     archived: bool,
-    deleted: bool,
+    visible: bool,
     done: bool,
 }
 
@@ -182,21 +185,28 @@ async fn links(
     ids: &[&str],
     done: &[String],
 ) -> Result<Vec<Link>, WriteError> {
-    // Check both endpoints even when the link row itself claims this board.
-    // As in workflowDoneColumnIds, fall back to the last live column.
+    // Each direction probes the selected card's own index. An OR between
+    // endpoints otherwise scans all links on this board for each requested id.
     let rows = sqlx::query_as::<_, Link>(
-        "WITH done_columns(id) AS (SELECT value FROM json_each(?3))
-         SELECT selected.key AS idx,l.id,l.type AS kind,k.id AS peer,l.fromCardId=selected.value AS outgoing,
-           k.archivedAt IS NOT NULL AS archived,k.deletedAt IS NOT NULL AS deleted,
+        "WITH done_columns(id) AS (SELECT value FROM json_each(?3)),
+         edges AS (
+            SELECT selected.key AS idx,l.id,l.type AS kind,l.toCardId AS peer,1 AS outgoing,l.position
+            FROM json_each(?2) selected
+            CROSS JOIN CardLink l INDEXED BY CardLink_fromCardId_position_idx ON l.fromCardId=selected.value
+            WHERE l.boardId=?1 AND l.deletedAt IS NULL
+            UNION ALL
+            SELECT selected.key,l.id,l.type,l.fromCardId,0,l.position
+            FROM json_each(?2) selected
+            CROSS JOIN CardLink l INDEXED BY CardLink_toCardId_idx ON l.toCardId=selected.value
+            WHERE l.boardId=?1 AND l.deletedAt IS NULL AND l.fromCardId<>selected.value
+         )
+         SELECT e.idx,e.id,e.kind,e.peer,e.outgoing,k.archivedAt IS NOT NULL AS archived,
+           k.deletedAt IS NULL AND (c.deletedAt IS NULL OR k.archivedAt IS NOT NULL) AS visible,
            EXISTS(SELECT 1 FROM done_columns WHERE id=c.id) AS done
-         FROM json_each(?2) selected
-         CROSS JOIN CardLink l ON (l.fromCardId=selected.value OR l.toCardId=selected.value)
-         CROSS JOIN Card k ON k.id=iif(l.fromCardId=selected.value,l.toCardId,l.fromCardId)
+         FROM edges e CROSS JOIN Card k ON k.id=e.peer
          CROSS JOIN [Column] c ON c.id=k.columnId AND c.boardId=?1
-         WHERE l.boardId=?1 AND l.deletedAt IS NULL
-           AND l.type IN ('blocks','relates_to','duplicates')
-           AND (l.fromCardId=selected.value OR k.deletedAt IS NULL)
-         ORDER BY l.position,l.id",
+         WHERE e.kind IN ('blocks','relates_to','duplicates')
+         ORDER BY e.position,e.id",
     )
     .bind(board)
     .bind(SqlJson(ids))

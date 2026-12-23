@@ -73,7 +73,21 @@ export function workflowBlockReason(
     target.id,
     role,
   );
-  if (decision.allowed) return null;
+  if (decision.allowed) {
+    // A summary omits the checklist rows. Use its counts for the preview
+    // until the editor has the actual rows evaluated by the shared model.
+    const summary = card.readModel;
+    if (
+      summary?.detailLoaded === false &&
+      summary.checklistDoneCount < summary.checklistItemCount &&
+      decision.transition?.conditions?.includes("requireChecklistsDone")
+    ) {
+      return t("workflow.blocked.condition", {
+        conditions: conditionLabel("requireChecklistsDone", t),
+      });
+    }
+    return null;
+  }
   if (decision.code === "role_not_allowed") {
     return t("workflow.blocked.role", {
       from: fromTitle,
@@ -184,7 +198,8 @@ export function blockedMoveMessage(
     .map((id) => board.columns.find((column) => column.id === id))
     .filter(
       (column): column is Column =>
-        column !== undefined && !isColumnFull(column),
+        column !== undefined &&
+        boardMoveBlockReason(board, cardId, column, role, t) === null,
     )
     .map((column) => column.title);
   if (titles.length === 0) return reason;

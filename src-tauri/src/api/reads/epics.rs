@@ -80,11 +80,7 @@ mod tests {
         request
     }
 
-    #[tokio::test]
-    async fn summary_and_detail_share_live_progress_across_pages_and_scopes(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let dir = tempdir()?;
-        let site = Site::new(dir.path()).await;
+    async fn seed(site: &Site) -> Result<(), sqlx::Error> {
         let db = &site.profile.pool;
         sqlx::raw_sql(
             "INSERT INTO Epic(id,boardId,title,description,issueNumber,updatedAt)
@@ -100,6 +96,16 @@ mod tests {
              INSERT INTO Board(id,title,updatedAt) VALUES('other','Other',2);
              INSERT INTO Epic(id,boardId,title,issueNumber,updatedAt) VALUES('foreign','other','Foreign',1,2)"
         ).execute(db).await?;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn summary_and_detail_share_live_progress_across_pages_and_scopes(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let site = Site::new(dir.path()).await;
+        let db = &site.profile.pool;
+        seed(&site).await?;
         let board = &site.board;
         let summary = value(site.send(get(site.owner(), board, "summary?limit=1")).await).await;
         let header = &summary["epics"][0];
@@ -144,6 +150,71 @@ mod tests {
                 .status(),
             404
         );
+        site.close().await;
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn scoped_cards_hide_foreign_epics_and_unplaced_blockers(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let dir = tempdir()?;
+        let site = Site::new(dir.path()).await;
+        seed(&site).await?;
+        let db = &site.profile.pool;
+        let board = &site.board;
+        sqlx::raw_sql(
+            "UPDATE Epic SET deletedAt=1 WHERE id='e';
+             UPDATE Card SET epicId='foreign' WHERE id='k0';
+             INSERT INTO CardLink(id,boardId,fromCardId,toCardId,type)
+               SELECT 'incoming',boardId,'k10','k0','blocks' FROM Epic WHERE id='e'
+               UNION ALL SELECT 'outgoing',boardId,'k2','k10','relates_to' FROM Epic WHERE id='e'",
+        )
+        .execute(db)
+        .await?;
+
+        let summary = value(site.send(get(site.agent(), board, "summary?limit=1")).await).await;
+        let first = &summary["columns"][0];
+        let path = format!("cards?columnId={}", first["id"].as_str().unwrap());
+        let page = value(site.send(get(site.agent(), board, &path)).await).await;
+        let detail = value(site.send(get(site.agent(), board, "cards/k0")).await).await;
+        for card in [&first["cards"][0], &page["cards"][0], &detail["card"]] {
+            assert_eq!(card["id"], "k0");
+            assert!(card.get("epicId").is_none());
+        }
+        for row in [&first["cards"][0], &page["cards"][0], &detail] {
+            assert_eq!(row["linkCount"], 0);
+            assert_eq!(row["blocked"], false);
+        }
+        assert_eq!(detail["incomingLinks"], json!([]));
+        assert_eq!(
+            site.send(get(site.agent(), board, "cards/k10"))
+                .await
+                .status(),
+            404
+        );
+
+        // A deleted epic on this board and a dangling outgoing link survive undo.
+        let source = &summary["columns"][2]["cards"][0];
+        let outgoing = value(site.send(get(site.agent(), board, "cards/k2")).await).await;
+        assert_eq!(source["epicId"], "e");
+        assert_eq!(outgoing["card"]["epicId"], "e");
+        assert_eq!(source["linkCount"], 0);
+        assert_eq!(outgoing["linkCount"], 0);
+        assert_eq!(outgoing["card"]["links"][0]["targetCardId"], "k10");
+
+        // An archived card survives its old column. Its links count but cannot block.
+        sqlx::query("UPDATE Card SET archivedAt=90 WHERE id='k10'")
+            .execute(db)
+            .await?;
+        let summary = value(site.send(get(site.agent(), board, "summary?limit=1")).await).await;
+        let detail = value(site.send(get(site.agent(), board, "cards/k0")).await).await;
+        for row in [&summary["columns"][0]["cards"][0], &detail] {
+            assert_eq!(row["linkCount"], 1);
+            assert_eq!(row["blocked"], false);
+        }
+        assert_eq!(summary["columns"][2]["cards"][0]["linkCount"], 1);
+        assert_eq!(detail["incomingLinks"][0]["fromArchived"], true);
+        assert_eq!(detail["incomingLinks"][0]["fromCardId"], "k10");
         site.close().await;
         Ok(())
     }

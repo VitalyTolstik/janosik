@@ -135,7 +135,9 @@ export function useWorkflowDraft({
   const [previewCardId, setPreviewCardId] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const [foreignChange, setForeignChange] = useState(false);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [failedOperation, setFailedOperation] = useState<
+    "save" | "reset" | null
+  >(null);
   const baseSignature = useRef(canonical(workflow));
   const pendingSavedSignature = useRef<string | null>(null);
 
@@ -161,7 +163,7 @@ export function useWorkflowDraft({
 
   const mutateDraft = useCallback(
     (updater: (current: BoardWorkflow) => BoardWorkflow) => {
-      setSaveFailed(false);
+      setFailedOperation(null);
       // Tell a dialog guard immediately, before the post-render effect: a
       // keyboard Escape right after a click must still see the draft as dirty.
       onDirtyChange?.(true);
@@ -516,17 +518,19 @@ export function useWorkflowDraft({
   const runSave = useCallback(
     async (payload: BoardWorkflow | undefined) => {
       if (!canEdit) return false;
-      setSaveFailed(false);
+      setFailedOperation(null);
+      // A confirmed reset sends no graph, even if the editor has a dirty draft.
+      const operation = payload === undefined ? "reset" : "save";
       try {
         const outcome = await onSave(payload);
         if (outcome === false) {
-          setSaveFailed(true);
+          setFailedOperation(operation);
           return false;
         }
         pendingSavedSignature.current = canonical(payload);
         return true;
       } catch {
-        setSaveFailed(true);
+        setFailedOperation(operation);
         return false;
       }
     },
@@ -546,7 +550,7 @@ export function useWorkflowDraft({
     setDraft(workflow ?? EMPTY_WORKFLOW());
     setSelectedId(null);
     setActiveColumnId(defaultActiveColumn(columns, workflow));
-    setSaveFailed(false);
+    setFailedOperation(null);
   }, [columns, workflow]);
 
   const reloadFromSaved = useCallback(() => {
@@ -556,7 +560,7 @@ export function useWorkflowDraft({
     setActiveColumnId(defaultActiveColumn(columns, workflow));
     setSelectedId(null);
     setForeignChange(false);
-    setSaveFailed(false);
+    setFailedOperation(null);
   }, [columns, workflow]);
 
   const setView = useCallback((next: WorkflowView) => setViewState(next), []);
@@ -600,7 +604,7 @@ export function useWorkflowDraft({
     enabledCount,
     enabledForColumn,
     validationError,
-    saveFailed,
+    saveFailed: failedOperation !== null,
     previewCard,
     previewCardId,
     setPreviewCardId,
@@ -627,6 +631,7 @@ export function useWorkflowDraft({
     toggleDoneColumn,
     applyTemplate,
     save,
+    retry: failedOperation === "reset" ? resetWorkflow : save,
     resetWorkflow,
     revert,
     reloadFromSaved,

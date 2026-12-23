@@ -23,6 +23,7 @@ import { routes } from "@/routes";
 import { BoardProvider, useBoard } from "@/store/BoardContext";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { DesktopStart } from "./DesktopStart";
+import { DesktopWorkflow } from "./DesktopWorkflow";
 
 const Agents = lazy(() =>
   import("@/components/agents/AgentsPage").then(({ AgentsPage }) => ({
@@ -36,8 +37,14 @@ async function unavailable(): Promise<never> {
 
 function Workspace() {
   const { t } = useI18n();
-  const { board, boards, syncStatus, recoveryNotice, dismissRecoveryNotice } =
-    useBoard();
+  const {
+    board,
+    boards,
+    roleOf,
+    syncStatus,
+    recoveryNotice,
+    dismissRecoveryNotice,
+  } = useBoard();
   const { pathname } = useLocation();
   const navigate = useNavigate();
   if (syncStatus === "loading") return <BoardShellSkeleton />;
@@ -67,12 +74,20 @@ function Workspace() {
           </select>
         )}
         {board && <BoardTitle />}
-        <Link
-          className="ml-auto text-sm font-medium hover:underline"
-          to={agents ? routes.home : routes.agents}
-        >
-          {t(agents ? "common.close" : "agents.title")}
-        </Link>
+        <div className="ml-auto flex shrink-0 items-center gap-3">
+          {!agents &&
+            board &&
+            board.archivedAt === undefined &&
+            roleOf(board.id) === "ADMIN" && (
+              <DesktopWorkflow key={board.id} board={board} />
+            )}
+          <Link
+            className="text-sm font-medium hover:underline"
+            to={agents ? routes.home : routes.agents}
+          >
+            {t(agents ? "common.close" : "agents.title")}
+          </Link>
+        </div>
       </header>
       {recoveryNotice === "uncertain" && (
         <RecoveryNotice

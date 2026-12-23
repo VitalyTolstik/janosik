@@ -126,6 +126,7 @@ export function WorkflowSettings({
     addGlobal,
     applyTemplate,
     save,
+    retry,
     resetWorkflow,
     revert,
     reloadFromSaved,
@@ -511,7 +512,7 @@ export function WorkflowSettings({
           </span>
           <button
             type="button"
-            onClick={() => void save()}
+            onClick={() => void retry()}
             disabled={saving}
             data-testid={`${testIdPrefix}-retry`}
             className="rounded border border-danger/40 px-2 py-1 text-ui-label text-(--chip-red) hover:bg-danger/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
