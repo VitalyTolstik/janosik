@@ -28,7 +28,6 @@ import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { ArchiveDialog } from "@/components/board/ArchiveDialog";
 import { CardDescriptionSkeleton } from "@/components/board/CardSectionSkeleton";
 import { CardActivity } from "@/components/board/CardActivity";
-import { CardHistory } from "@/components/board/CardHistory";
 import { CardChecklists } from "@/components/board/CardChecklists";
 import {
   CardAttachments,
@@ -2037,33 +2036,19 @@ function CardEditor({
 
         {/* Last on purpose: the thread is the part that grows and
                 scrolls, everything above stays put. */}
-        {localTransport ? (
-          <CollapsibleSection
-            key={card.id}
-            title={t("activity.history")}
-            testId="activity-toggle"
-            defaultExpanded={false}
-            contentClassName="mt-3"
-          >
-            <CardHistory
-              cardId={card.id}
-              boardId={board.id}
-              updatedAt={card.updatedAt}
-            />
-          </CollapsibleSection>
-        ) : (
-          <CardActivity
-            key={card.id}
-            cardId={card.id}
-            boardId={board.id}
-            updatedAt={card.updatedAt}
-            localActivity={card.activity}
-            readOnly={readOnly}
-            focusCommentId={focusCommentId}
-            onOpenCommentHistory={onOpenCommentHistory}
-            returnCommentId={returnCommentId}
-          />
-        )}
+        <CardActivity
+          key={card.id}
+          cardId={card.id}
+          boardId={board.id}
+          updatedAt={card.updatedAt}
+          localActivity={card.activity}
+          readOnly={readOnly}
+          focusCommentId={focusCommentId}
+          onOpenCommentHistory={
+            localTransport ? undefined : onOpenCommentHistory
+          }
+          returnCommentId={returnCommentId}
+        />
       </div>
     </div>
   );

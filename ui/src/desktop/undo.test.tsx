@@ -233,6 +233,39 @@ it("waits for the local receipt on a fast Ctrl+Z and refreshes both guards on re
   expect(new Set(posts.map((post) => post.commandId)).size).toBe(3);
 });
 
+it("keeps undo across a comment revision before and after the first command", async () => {
+  const summary = api.getBoardSummary.bind(api);
+  let comments = 3;
+  vi.spyOn(api, "getBoardSummary").mockImplementation(async (...args) => {
+    const snapshot = await summary(...args);
+    if (comments === 4) snapshot.columns[0].cards[0].lastActorId = "commenter";
+    return {
+      ...snapshot,
+      boardVersion: snapshot.aggregateRevision,
+      aggregateRevision: snapshot.aggregateRevision + comments,
+    };
+  });
+  const { result, posts, server } = await openBoard();
+  await act(async () => {
+    await result.current.dispatch({
+      type: "SET_CARD_DUE_DATE",
+      cardId: "task",
+      dueDate,
+      at: 10,
+    });
+  });
+  comments++;
+  act(() => result.current.retryReadModel());
+  await waitFor(() =>
+    expect(result.current.board?.cards.task.lastActorId).toBe("commenter"),
+  );
+  expect(result.current.canUndo).toBe(true);
+  shortcut();
+  await waitFor(() => expect(result.current.canRedo).toBe(true));
+  expect(posts[1].ifMatchVersions).toEqual({ [boardKey]: 1, "card:task": 1 });
+  expect(server.boards.get("b")?.cards.task.dueDate).toBeUndefined();
+});
+
 it("keeps the previous receipt when a no-op creates no history step", async () => {
   const { result, server, posts } = await openBoard();
   act(() => {

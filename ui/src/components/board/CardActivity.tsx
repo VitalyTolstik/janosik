@@ -12,6 +12,7 @@ import { CardHistory } from "@/components/board/CardHistory";
 import { CollapsibleSection } from "@/components/board/CollapsibleSection";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
+import { localTransport } from "@/utils/transport-readiness";
 
 /** The two projections of one card's story (Jira's Activity tabs). */
 type ActivityView = "comments" | "history";
@@ -98,7 +99,7 @@ export function CardActivity({
   return (
     <CollapsibleSection
       title={t("activity.title")}
-      defaultExpanded
+      defaultExpanded={!localTransport || Boolean(focusCommentId)}
       testId="activity-toggle"
       contentClassName="mt-3 space-y-3"
     >

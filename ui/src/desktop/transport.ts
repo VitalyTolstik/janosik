@@ -1,3 +1,4 @@
+import { COMMENT_KINDS } from "@janosik/shared";
 import { localTransport } from "@/utils/transport-readiness";
 
 const ports = [3847, 3848, 3849] as const;
@@ -49,8 +50,7 @@ function validId(encoded: string) {
     const id = decodeURIComponent(encoded);
     return (
       id.length <= 128 &&
-      !/[/\\]/u.test(id) &&
-      !id.includes("\0") &&
+      !/[\p{Cc}/\\]/u.test(id) &&
       encodeURIComponent(id) === encoded
     );
   } catch {
@@ -58,16 +58,34 @@ function validId(encoded: string) {
   }
 }
 
-function activityPage(params: URLSearchParams) {
+type Feed = "activity" | "comments" | "revisions" | "notifications";
+
+function validCursor(feed: Feed, cursor: string) {
+  if (feed === "revisions") return /^[A-Za-z0-9_-]{1,2048}$/u.test(cursor);
+  if (feed === "activity" && /^\d{1,16}:c:[1-9]\d{0,18}$/u.test(cursor))
+    return true;
+  // The key may contain colons. Its bound is in UTF-16 code units.
+  const pattern =
+    feed === "activity"
+      ? /^\d{1,16}:a:([^\p{Cc}/\\]+)$/u
+      : /^\d{1,16}:([^\p{Cc}/\\]+)$/u;
+  const match = pattern.exec(cursor);
+  return match !== null && match[1].length <= 128;
+}
+
+function validPage(params: URLSearchParams, feed: Feed) {
   for (const [key, value] of params) {
     if (params.getAll(key).length !== 1) return false;
     if (key === "limit") {
       if (!/^(?:[1-9]\d?|100)$/u.test(value)) return false;
     } else if (key === "cursor") {
-      if (/^\d{1,16}:c:[1-9]\d{0,18}$/u.test(value)) continue;
-      // Only the first two colons delimit fields. The id is bounded in UTF-16 units.
-      const activity = /^\d{1,16}:a:([^\p{Cc}/\\]+)$/u.exec(value);
-      if (!activity || activity[1].length > 128) return false;
+      if (!validCursor(feed, value)) return false;
+    } else if (feed === "comments" && key === "kind") {
+      if (!COMMENT_KINDS.some((kind) => kind === value)) return false;
+    } else if (feed === "notifications" && key === "category") {
+      if (!["mentions", "approvals", "system"].includes(value)) return false;
+    } else if (feed === "notifications" && key === "unreadOnly") {
+      if (value !== "true") return false;
     } else return false;
   }
   return true;
@@ -101,9 +119,45 @@ function permitted(method: string, url: URL, hasQuery: boolean) {
         (method === "PATCH" && !hasQuery && detail[1] === "cards")) &&
       validId(detail[2])
     );
+  const comments = /^\/api\/v1\/cards\/([^/]+)\/comments$/u.exec(path);
+  if (comments)
+    return (
+      validId(comments[1]) &&
+      (method === "GET"
+        ? validPage(url.searchParams, "comments")
+        : method === "POST" && !hasQuery)
+    );
+  const comment = /^\/api\/v1\/comments\/([^/]+)$/u.exec(path);
+  if (comment)
+    return (
+      !hasQuery &&
+      (method === "PATCH" || method === "DELETE") &&
+      validId(comment[1])
+    );
+  if (method === "POST" && !hasQuery) {
+    if (path === "/api/v1/users/me/notifications/read-all") return true;
+    const mark =
+      /^\/api\/v1\/users\/me\/notifications\/([^/]+)\/(?:read|unread)$/u.exec(
+        path,
+      );
+    return mark !== null && validId(mark[1]);
+  }
   if (method !== "GET") return false;
+  if (path === "/api/v1/users/me/notifications")
+    return validPage(url.searchParams, "notifications");
+  const revisions =
+    /^\/api\/v1\/(?:cards\/([^/]+)\/)?comments\/([^/]+)\/revisions$/u.exec(
+      path,
+    );
+  if (revisions)
+    return (
+      (revisions[1] === undefined || validId(revisions[1])) &&
+      validId(revisions[2]) &&
+      validPage(url.searchParams, "revisions")
+    );
   const activity = /^\/api\/v1\/cards\/([^/]+)\/activity$/u.exec(path);
-  if (activity) return validId(activity[1]) && activityPage(url.searchParams);
+  if (activity)
+    return validId(activity[1]) && validPage(url.searchParams, "activity");
   return (
     path === "/api/v1/auth/config" ||
     path === "/api/v1/auth/me" ||

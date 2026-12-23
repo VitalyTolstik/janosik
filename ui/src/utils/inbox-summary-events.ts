@@ -19,6 +19,20 @@ export interface InboxSummaryChange {
 type InboxSummaryListener = (change: InboxSummaryChange) => void;
 
 const listeners = new Set<InboxSummaryListener>();
+
+// A local read can commit after navigation unmounts the inbox. Ask the
+// current owner of the list or badge to reconcile the committed state.
+const refreshListeners = new Set<() => void>();
+export function onInboxRefresh(listener: () => void): () => void {
+  refreshListeners.add(listener);
+  return () => {
+    refreshListeners.delete(listener);
+  };
+}
+export function requestInboxRefresh(): void {
+  for (const refresh of refreshListeners) refresh();
+}
+
 /**
  * The page can mount and announce before the bell's auth-gated subscription
  * exists (CI/full-suite timing). Keep the last snapshot so a late subscriber

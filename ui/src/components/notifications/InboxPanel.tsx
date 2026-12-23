@@ -60,6 +60,7 @@ import {
   viewerMentionLabels,
 } from "@/utils/mention-notification";
 import { localizedNotificationCopy } from "@/utils/notification-copy";
+import { localTransport } from "@/utils/transport-readiness";
 
 /**
  * The shared personal inbox list rendered by `/inbox` in the workspace panel.
@@ -67,7 +68,7 @@ import { localizedNotificationCopy } from "@/utils/notification-copy";
  * state, invitation mutations and routing. One surface means the bell and a
  * second compact preview cannot drift into different row or count models.
  */
-const TABS: ReadonlyArray<{
+const ALL_TABS: ReadonlyArray<{
   id: InboxTab;
   labelKey: MessageKey;
 }> = [
@@ -92,6 +93,10 @@ const TABS: ReadonlyArray<{
     labelKey: "notifications.inbox.tab.system",
   },
 ];
+
+const TABS = localTransport
+  ? ALL_TABS.filter((tab) => tab.id !== "invitations")
+  : ALL_TABS;
 
 const ROLE_KEYS = {
   ADMIN: "board.members.role.admin",
@@ -802,7 +807,8 @@ function NotificationRow({
   const location = useLocation();
   const navigate = useNavigate();
   const target = attentionTarget(
-    item,
+    // The local memory router opens a card directly by its stable id.
+    localTransport ? { ...item, cardIssueKey: undefined } : item,
     location,
     item.boardId === null ? undefined : roleOf(item.boardId),
   );
@@ -836,8 +842,9 @@ function NotificationRow({
               ? "notifications.inbox.hint.account"
               : "notifications.inbox.hint.board";
   const label = t(labelKeyFor(item));
+  const showMarkRead = unread && (target === null || !!localTransport);
   const showRowMenu =
-    (unread && target === null && onMarkRead !== undefined) ||
+    (showMarkRead && onMarkRead !== undefined) ||
     (!unread && onMarkUnread !== undefined) ||
     (target !== null && onCopyLink !== undefined);
 
@@ -845,7 +852,7 @@ function NotificationRow({
     event: MouseEvent<HTMLAnchorElement>,
     link: AttentionLinkTarget,
   ) => {
-    if (shouldLeaveToBrowser(event)) {
+    if (!localTransport && shouldLeaveToBrowser(event)) {
       onNavigate();
       return;
     }
@@ -1035,6 +1042,10 @@ function NotificationRow({
           )}
           onClick={(event) => follow(event, target)}
           onAuxClick={(event) => {
+            if (localTransport) {
+              event.preventDefault();
+              return;
+            }
             if (event.button === 1) onNavigate();
           }}
         >
@@ -1058,7 +1069,7 @@ function NotificationRow({
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-44">
-            {unread && target === null ? (
+            {showMarkRead ? (
               <DropdownMenuItem
                 onSelect={() => onMarkRead(item)}
                 data-testid="inbox-row-mark-read"
@@ -1281,9 +1292,11 @@ function InboxEmpty({
       <h2 className="mt-3 text-ui-body font-semibold">
         {t(`notifications.inbox.empty.${tab}.title` as MessageKey)}
       </h2>
-      <p className="mt-1 max-w-[19rem] text-ui-label text-muted-foreground">
-        {t(`notifications.inbox.empty.${tab}.body` as MessageKey)}
-      </p>
+      {!localTransport ? (
+        <p className="mt-1 max-w-[19rem] text-ui-label text-muted-foreground">
+          {t(`notifications.inbox.empty.${tab}.body` as MessageKey)}
+        </p>
+      ) : null}
       {showActions ? (
         <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-2">
           <Button asChild className="max-lg:min-h-11">

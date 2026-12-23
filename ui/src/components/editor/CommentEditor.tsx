@@ -21,6 +21,7 @@ import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
 import { MentionPicker } from "@/components/board/MentionPicker";
 import { useOpenProfile } from "@/components/board/UserProfileDialog";
 import { useBoardMembersList } from "@/store/board-live";
+import { localTransport } from "@/utils/transport-readiness";
 import { sanitizeMarkdownForImport } from "@/utils/sanitizeMarkdown";
 import { normalizePrivateReferenceMarkdown } from "@/utils/clipboard";
 import { autolinkMarkdown } from "@/utils/linkify";
@@ -286,6 +287,10 @@ export const CommentComposerEditor = forwardRef<
     if (files.length === 0) return;
     event.preventDefault();
     event.stopPropagation();
+    if (localTransport) {
+      toast.info(t("desktop.commentPasteUnavailable"));
+      return;
+    }
     pasteQuota.clear();
     void (async () => {
       for (const file of files) {

@@ -60,7 +60,12 @@ import {
   isInboxTab,
   type InboxTab,
 } from "@/utils/inbox-tab";
-import { announceInboxSummary } from "@/utils/inbox-summary-events";
+import {
+  announceInboxSummary,
+  onInboxRefresh,
+  requestInboxRefresh,
+} from "@/utils/inbox-summary-events";
+import { localTransport } from "@/utils/transport-readiness";
 import {
   announceInvitationsChanged,
   onInvitationsChanged,
@@ -177,7 +182,10 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   const { roleOf, refreshBoards } = useBoardActions();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get("tab");
-  const activeTab: InboxTab = inboxTabFromSearch(location.search);
+  const activeTab: InboxTab =
+    localTransport && rawTab === "invitations"
+      ? "all"
+      : inboxTabFromSearch(location.search);
 
   const [page, setPage] = useState<AttentionNotificationPage | null>(
     serverMode ? null : EMPTY_PAGE,
@@ -197,7 +205,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   };
   const [busy, setBusy] = useState(false);
   const [invitations, setInvitations] = useState<BoardInvitationDto[] | null>(
-    serverMode ? null : [],
+    serverMode && !localTransport ? null : [],
   );
   const invitationsRef = useRef<BoardInvitationDto[] | null>(null);
   const [invitationsError, setInvitationsError] = useState(false);
@@ -286,7 +294,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   }, [activeTab]);
 
   const loadInvitations = useCallback(async () => {
-    if (!serverMode) return;
+    if (!serverMode || localTransport) return;
     const request = ++invitationRequest.current;
     const version = invitationVersion.current;
     try {
@@ -453,6 +461,14 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
   }, [loadPage]);
 
   useEffect(() => {
+    if (localTransport) return onInboxRefresh(reloadCurrentPage);
+  }, [reloadCurrentPage]);
+
+  const afterReadChange = localTransport
+    ? requestInboxRefresh
+    : reloadCurrentPage;
+
+  useEffect(() => {
     pageStateRef.current = page;
   }, [page]);
   useEffect(() => {
@@ -611,7 +627,11 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
     [loadInvitations, loadPage, refreshBoards, reloadCurrentPage],
   );
 
-  usePersonalEvents(handlePersonalEvent, refreshAll, serverMode);
+  usePersonalEvents(
+    handlePersonalEvent,
+    refreshAll,
+    serverMode && !localTransport,
+  );
 
   useEffect(() => {
     if (!serverMode) return;
@@ -690,9 +710,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
         readIds.current.delete(item.id);
         toast.error(t("notifications.inbox.markReadError"));
       })
-      .finally(() => {
-        reloadCurrentPage();
-      });
+      .finally(afterReadChange);
   };
 
   const handleMarkUnread = (item: AttentionNotificationDto) => {
@@ -726,9 +744,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       .catch(() => {
         toast.error(t("notifications.inbox.markUnreadError"));
       })
-      .finally(() => {
-        reloadCurrentPage();
-      });
+      .finally(afterReadChange);
   };
 
   const handleMarkAllRead = async () => {
@@ -744,7 +760,7 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
       toast.error(t("notifications.inbox.markAllError"));
     } finally {
       setBusy(false);
-      reloadCurrentPage();
+      afterReadChange();
     }
   };
 
@@ -928,30 +944,36 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
               <Check className="h-4 w-4" aria-hidden="true" />
               {t("notifications.inbox.markAll")}
             </Button>
-            <Button
-              asChild
-              variant="outline"
-              className={cn(
-                "h-9 gap-1.5 max-lg:min-h-11",
-                embedded && "w-9 px-0 max-lg:w-11",
-              )}
-            >
-              <Link
-                to={settingsHref}
-                data-testid="inbox-page-settings"
-                aria-label={
-                  embedded ? t("notifications.inbox.page.settings") : undefined
-                }
-                title={
-                  embedded ? t("notifications.inbox.page.settings") : undefined
-                }
+            {!localTransport && (
+              <Button
+                asChild
+                variant="outline"
+                className={cn(
+                  "h-9 gap-1.5 max-lg:min-h-11",
+                  embedded && "w-9 px-0 max-lg:w-11",
+                )}
               >
-                <Settings2 className="h-4 w-4" aria-hidden="true" />
-                <span className={embedded ? "sr-only" : undefined}>
-                  {t("notifications.inbox.page.settings")}
-                </span>
-              </Link>
-            </Button>
+                <Link
+                  to={settingsHref}
+                  data-testid="inbox-page-settings"
+                  aria-label={
+                    embedded
+                      ? t("notifications.inbox.page.settings")
+                      : undefined
+                  }
+                  title={
+                    embedded
+                      ? t("notifications.inbox.page.settings")
+                      : undefined
+                  }
+                >
+                  <Settings2 className="h-4 w-4" aria-hidden="true" />
+                  <span className={embedded ? "sr-only" : undefined}>
+                    {t("notifications.inbox.page.settings")}
+                  </span>
+                </Link>
+              </Button>
+            )}
           </div>
         </header>
 
@@ -1003,12 +1025,12 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
               }}
               onMarkRead={handleMarkRead}
               onMarkUnread={handleMarkUnread}
-              onCopyLink={handleCopyLink}
+              onCopyLink={localTransport ? undefined : handleCopyLink}
               onNavigate={() => {}}
               roleOf={roleOf}
               invitations={invitations}
               invitationActions={invitationActions}
-              settingsHref={settingsHref}
+              settingsHref={localTransport ? undefined : settingsHref}
               hasMore={activeTab !== "invitations" && page?.nextCursor != null}
               loadingMore={loadingMore}
               onLoadMore={() => void loadMore()}

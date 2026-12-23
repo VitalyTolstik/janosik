@@ -138,7 +138,7 @@ async function openDesktop(
   return { urls, posts, titles, server };
 }
 
-it("loads history on demand and appends the next same-time events once without comments or media", async () => {
+it("loads activity on demand and appends the next same-time events once without media", async () => {
   const comments = vi.spyOn(api, "listComments");
   const attachments = vi.spyOn(api, "listAttachments");
   const { urls } = await openDesktop(0, true);
@@ -146,11 +146,13 @@ it("loads history on demand and appends the next same-time events once without c
   await user.click(screen.getByTestId("card-title"));
   const dialog = within(await screen.findByRole("dialog"));
   const toggle = await dialog.findByTestId("activity-toggle");
-  expect(toggle).toHaveAccessibleName("History");
+  expect(toggle).toHaveAccessibleName("Activity");
   expect(toggle).toHaveAttribute("aria-expanded", "false");
   const pages = () => urls.filter((url) => url.pathname === activityPath);
   expect(pages()).toHaveLength(0);
+  expect(comments).not.toHaveBeenCalled();
   await user.click(toggle);
+  await user.click(await dialog.findByTestId("activity-tab-history"));
   await user.click(await dialog.findByTestId("history-show-older"));
   await dialog.findByText("Actor 1");
   const rows = dialog.getAllByTestId("history-entry");
@@ -163,7 +165,7 @@ it("loads history on demand and appends the next same-time events once without c
     { limit: "50" },
     { limit: "50", cursor },
   ]);
-  expect(comments).not.toHaveBeenCalled();
+  expect(comments).toHaveBeenCalledOnce();
   expect(attachments).not.toHaveBeenCalled();
 });
 
@@ -173,6 +175,7 @@ it("refreshes expanded history after a committed edit without reopening the card
   const dialog = within(await screen.findByRole("dialog"));
   const title = await dialog.findByLabelText("Title");
   fireEvent.click(await dialog.findByTestId("activity-toggle"));
+  fireEvent.click(await dialog.findByTestId("activity-tab-history"));
   await dialog.findByText("Actor 3");
   const release = server.holdNextCommandBeforeCommit();
   try {
@@ -225,6 +228,7 @@ it("isolates archive rows and card history when switching boards", async () => {
   expect(row).toHaveTextContent("Other task");
   fireEvent.click(row);
   fireEvent.click(await screen.findByTestId("activity-toggle"));
+  fireEvent.click(await screen.findByTestId("activity-tab-history"));
   expect(await screen.findByText("Actor 7")).toBeVisible();
   expect(
     urls

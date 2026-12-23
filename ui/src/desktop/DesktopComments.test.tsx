@@ -1,0 +1,524 @@
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
+import {
+  mentionHref,
+  type AttentionNotificationDto,
+  type CommentDto,
+} from "@janosik/shared";
+
+import { api } from "@/api/client";
+import { clearCommentDrafts } from "@/components/board/use-comment-draft";
+import { ThemeProvider } from "@/hooks/use-theme";
+import { I18nProvider } from "@/i18n";
+import { emptyBoard, FakeServer } from "@/test/fake-server";
+import { resetInboxSummary } from "@/utils/inbox-summary-events";
+import DesktopWorkspace from "./DesktopWorkspace";
+import { bindSession } from "./transport";
+
+vi.hoisted(() => {
+  vi.stubEnv("MODE", "desktop");
+  vi.stubEnv("VITE_API_URL", "/api/v1");
+});
+vi.mock("@/utils/client-transport", () => import("./transport"));
+vi.mock("@/utils/browser-diagnostics", () => import("./local-errors"));
+vi.mock("@/utils/failure-diagnostics", () => import("./local-errors"));
+vi.mock("@/pwa/register-sw", () => import("./local-errors"));
+
+// Keep the real composer, mention picker and keyboard handlers. Only replace
+// the rich text engine which cannot edit a browser selection in jsdom.
+vi.mock("@mdxeditor/editor", async (original) => {
+  const { forwardRef, useImperativeHandle } = await import("react");
+  return {
+    ...(await original<typeof import("@mdxeditor/editor")>()),
+    MDXEditor: forwardRef(function Editor(
+      {
+        markdown,
+        onChange,
+        readOnly,
+      }: {
+        markdown: string;
+        onChange?: (text: string) => void;
+        readOnly?: boolean;
+      },
+      ref,
+    ) {
+      useImperativeHandle(ref, () => ({
+        focus: vi.fn(),
+        setMarkdown: vi.fn(),
+        insertMarkdown: (value: string) => onChange?.(markdown + value),
+      }));
+      return readOnly ? (
+        <p>{markdown}</p>
+      ) : (
+        <input
+          value={markdown}
+          onChange={(event) => onChange?.(event.target.value)}
+        />
+      );
+    }),
+  };
+});
+
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
+afterEach(() => {
+  clearCommentDrafts();
+  resetInboxSummary();
+  api.clearAccessToken();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const inbox = "/api/v1/users/me/notifications";
+const comments = "/api/v1/cards/task/comments";
+
+function fixture() {
+  const board = emptyBoard("b", "Project");
+  board.columns = [
+    { id: "todo", title: "Todo", cardIds: ["task"], createdAt: 1 },
+  ];
+  board.cards.task = {
+    id: "task",
+    title: "Local task",
+    labelIds: [],
+    createdAt: 1,
+    updatedAt: 2,
+  };
+  return new FakeServer([board]);
+}
+
+async function openDesktop(handle: typeof fetch) {
+  vi.stubGlobal("fetch", handle);
+  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const session = { port: 3848, accessToken: "a".repeat(43) } as const;
+  onTestFinished(bindSession(session));
+  api.setAccessToken(session.accessToken);
+  const owner = await api.me();
+  render(
+    <I18nProvider>
+      <ThemeProvider>
+        <DesktopWorkspace owner={owner} />
+      </ThemeProvider>
+    </I18nProvider>,
+  );
+  await screen.findByText("Todo");
+}
+
+it("retries the same mention after a lost response and reads the saved edit and deletion", async () => {
+  const server = fixture();
+  const upload = vi.spyOn(api, "uploadAttachment");
+  const commands: string[] = [];
+  let saved: CommentDto | undefined;
+  let summaries = 0;
+  await openDesktop(async (input, init) => {
+    const { pathname } = new URL(String(input));
+    if (pathname.endsWith("/summary")) summaries++;
+    if (pathname === comments && init?.method === "POST") {
+      commands.push(JSON.parse(String(init.body)).commandId);
+      if (saved) return Response.json(saved);
+      saved = await (await server.handle(input, init)).json();
+      server.seedActivity("task", [
+        {
+          source: "activity",
+          type: "comment_added",
+          id: "added",
+          at: 1,
+          actorId: "user-1",
+          commentId: saved!.id,
+          cardId: "task",
+        },
+      ]);
+      throw new TypeError("Lost response");
+    }
+    if (init?.method === "DELETE") {
+      server.seedActivity("task", [
+        {
+          source: "activity",
+          type: "comment_deleted",
+          id: "removed",
+          at: 3,
+          actorId: "user-1",
+          commentId: saved!.id,
+          cardId: "task",
+        },
+      ]);
+    }
+    return server.handle(input, init);
+  });
+  fireEvent.click(screen.getByTestId("card-title"));
+  const dialog = within(await screen.findByRole("dialog"));
+  const toggle = await dialog.findByTestId("activity-toggle");
+  fireEvent.click(toggle);
+  const input = within(await dialog.findByTestId("comment-input")).getByRole(
+    "textbox",
+  );
+  fireEvent.paste(input, {
+    clipboardData: { files: [new File(["x"], "x.txt")] },
+  });
+  expect(upload).not.toHaveBeenCalled();
+  input.focus();
+  fireEvent.keyDown(input, { key: "@" });
+  const owner = await screen.findByTestId("mention-option-user-1");
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  fireEvent.click(owner);
+  expect((input as HTMLInputElement).value).toContain(mentionHref("user-1"));
+  fireEvent.click(dialog.getByTestId("comment-send"));
+  await waitFor(() => expect(dialog.getByTestId("comment-send")).toBeEnabled());
+  expect(dialog.queryByTestId("comment")).toBeNull();
+  // Closing and reopening the thread must not give an unchanged draft a new key.
+  fireEvent.click(toggle);
+  fireEvent.click(toggle);
+  fireEvent.click(await dialog.findByTestId("comment-send"));
+  await waitFor(() => {
+    expect(commands).toHaveLength(2);
+    expect(dialog.getAllByTestId("comment")).toHaveLength(1);
+    expect(dialog.getByTestId("comment-send")).toBeDisabled();
+  });
+  expect(commands[0]).toBeTruthy();
+  expect(commands[1]).toBe(commands[0]);
+  expect(saved?.text).toContain(mentionHref("user-1"));
+  await waitFor(() => expect(summaries).toBeGreaterThan(1));
+  server.seedRevisions(saved!.id, [
+    {
+      id: "revision-1",
+      revisionNumber: 1,
+      createdAt: 2,
+      editorId: "user-1",
+      editorName: "Owner",
+      actorType: "human",
+      agentName: null,
+      cause: "author_edit",
+      beforeText: saved!.text,
+      afterText: "New text",
+    },
+  ]);
+  fireEvent.click(dialog.getByTestId("comment-edit"));
+  const edit = within(dialog.getByTestId("comment"));
+  fireEvent.change(await edit.findByRole("textbox"), {
+    target: { value: "New text" },
+  });
+  fireEvent.click(edit.getByTestId("comment-edit-save"));
+  fireEvent.click(await dialog.findByTestId("comment-edited"));
+  const history = within(await screen.findByTestId("comment-history-dialog"));
+  expect(
+    await history.findByTestId("comment-history-revision"),
+  ).toHaveTextContent("New text");
+  fireEvent.click(history.getByTestId("dialog-close"));
+  fireEvent.click(dialog.getByTestId("comment-delete"));
+  fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+  await waitFor(() =>
+    expect(server.commentsByCard.get("task")).toHaveLength(0),
+  );
+  fireEvent.click(dialog.getByTestId("activity-tab-history"));
+  expect(await dialog.findByText("Deleted a comment")).toBeVisible();
+  expect(dialog.queryByText("New text")).toBeNull();
+  expect(server.requests.some(({ path }) => path.endsWith("/members"))).toBe(
+    false,
+  );
+});
+
+function agentComment(text: string): CommentDto {
+  return {
+    id: "pending-a1",
+    cardId: "task",
+    authorId: "user-1",
+    text,
+    kind: "note",
+    actorType: "agent",
+    apiTokenId: "pat",
+    agentName: "Quality",
+    agentSessionId: null,
+    createdAt: 1,
+  };
+}
+
+it("refreshes remote edits and deletions in both tabs without overwriting a draft with an older response", async () => {
+  const server = fixture();
+  const seed = (text?: string) => {
+    server.seedComments("task", text ? [agentComment(text)] : []);
+    server.seedActivity("task", [
+      {
+        source: "activity",
+        id: text ? "edit" : "gone",
+        at: 2,
+        actorId: "user-1",
+        actorType: "agent",
+        cardId: "task",
+        commentId: "pending-a1",
+        type: text ? "comment_updated" : "comment_deleted",
+        changes: text
+          ? [{ field: "comment", from: null, to: text }]
+          : undefined,
+      },
+    ]);
+  };
+  seed("Old content");
+  let hold = false;
+  let release!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const held: Promise<Response>[] = [];
+  await openDesktop((input, init) => {
+    const { pathname } = new URL(String(input));
+    const response = server.handle(input, init);
+    if (!hold || (pathname !== comments && !pathname.endsWith("/activity")))
+      return response;
+    const pending = response.then(async (page) => {
+      await delayed;
+      return page;
+    });
+    held.push(pending);
+    return pending;
+  });
+  fireEvent.click(screen.getByTestId("card-title"));
+  fireEvent.click(await screen.findByTestId("activity-toggle"));
+  const input = within(await screen.findByTestId("comment-input")).getByRole(
+    "textbox",
+  );
+  fireEvent.change(input, { target: { value: "Local draft" } });
+  expect(await screen.findByTestId("history-entry")).toHaveTextContent(
+    "Old content",
+  );
+  act(() => {
+    hold = true;
+    window.dispatchEvent(new Event("focus"));
+    hold = false;
+  });
+  try {
+    seed("Revised content");
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => {
+      expect(screen.getByTestId("comment")).toHaveTextContent(
+        "Revised content",
+      );
+      expect(screen.getByTestId("history-entry")).toHaveTextContent(
+        "Revised content",
+      );
+    });
+    seed();
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() => expect(screen.queryByTestId("comment")).toBeNull());
+    await screen.findByText("Deleted a comment");
+    expect(held).toHaveLength(2);
+  } finally {
+    await act(async () => {
+      release();
+      await Promise.all(held);
+    });
+  }
+  expect(screen.queryByTestId("comment")).toBeNull();
+  expect(screen.getByTestId("history-entry")).toHaveTextContent(
+    "Deleted a comment",
+  );
+  expect(input).toHaveValue("Local draft");
+  expect(screen.getByTestId("comment-send")).toBeEnabled();
+});
+
+function mentionFor(comment: CommentDto): AttentionNotificationDto {
+  return {
+    id: "notice",
+    boardId: "b",
+    cardId: "task",
+    cardIssueKey: "JD-020",
+    cardState: "live",
+    boardArchived: false,
+    type: "comment.mention",
+    category: "mention",
+    title: "Check task",
+    body: null,
+    data: { commentId: comment.id },
+    createdAt: 1,
+    readAt: null,
+  };
+}
+
+function inboxPage(item: AttentionNotificationDto) {
+  const all = Number(item.readAt === null);
+  const counts = { all, mentions: all, approvals: 0, system: 0 };
+  return Response.json({
+    counts,
+    items: [item],
+    nextCursor: null,
+    unreadCount: all,
+  });
+}
+
+it.each(["refresh", "older page"])(
+  "keeps following a mention when focus interrupts paging and %s resolves first",
+  async (first) => {
+    const server = fixture();
+    const user = userEvent.setup();
+    const target = agentComment("Mention on page two");
+    const item = mentionFor(target);
+    const cursors: string[] = [];
+    let releaseRefresh!: () => void;
+    const refreshing = new Promise<void>((resolve) => {
+      releaseRefresh = resolve;
+    });
+    let release!: () => void;
+    const delayed = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let refreshed = false;
+    let refreshStarted = false;
+    await openDesktop(async (input, init) => {
+      const { pathname, searchParams } = new URL(String(input));
+      if (pathname === inbox) return inboxPage(item);
+      if (pathname === inbox + "/notice/read") {
+        item.readAt = 10;
+        return Response.json(item);
+      }
+      if (pathname !== comments) return server.handle(input, init);
+      const cursor = searchParams.get("cursor");
+      if (cursor) {
+        cursors.push(cursor);
+        if (cursors.length === 1) {
+          await delayed;
+          return Response.json({
+            items: [agentComment("Outdated text")],
+            nextCursor: null,
+          });
+        }
+        return Response.json({ items: [target], nextCursor: null });
+      }
+      if (refreshed) {
+        refreshStarted = true;
+        if (first === "older page") await refreshing;
+      }
+      const newer = agentComment(refreshed ? "Refreshed page one" : "Page one");
+      return Response.json({
+        items: [
+          {
+            ...newer,
+            id: refreshed ? "fresh" : "newer",
+            createdAt: refreshed ? 3 : 2,
+          },
+        ],
+        nextCursor: refreshed ? "3:fresh" : "2:newer",
+      });
+    });
+    await user.click(await screen.findByTestId("notifications-bell"));
+    await user.click(await screen.findByTestId("inbox-row-link"));
+    try {
+      await waitFor(() => expect(cursors).toEqual(["2:newer"]));
+      refreshed = true;
+      act(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      if (first === "older page") {
+        await waitFor(() => expect(refreshStarted).toBe(true));
+        await act(async () => {
+          release();
+          await delayed;
+        });
+        expect(cursors).toEqual(["2:newer"]);
+      } else {
+        await screen.findByText("Refreshed page one");
+      }
+    } finally {
+      release();
+      releaseRefresh();
+    }
+    const row = (await screen.findByText(target.text)).closest("li");
+    await waitFor(() =>
+      expect(row).toHaveAttribute("data-search-highlight", "true"),
+    );
+    expect(cursors).toEqual(["2:newer", "3:fresh"]);
+    expect(screen.queryByText("Outdated text")).toBeNull();
+  },
+);
+
+it("counts, reads, reopens and follows a local mention to the exact card comment", async () => {
+  const server = fixture();
+  const invitations = vi.spyOn(api, "listInvitations");
+  const user = userEvent.setup();
+  const comment = agentComment("Question");
+  server.seedComments("task", [comment]);
+  const item = mentionFor(comment);
+  const writes: string[] = [];
+  let release!: () => void;
+  const delayedRead = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await openDesktop(async (input, init) => {
+    const { pathname } = new URL(String(input));
+    if (!pathname.startsWith(inbox)) return server.handle(input, init);
+    if (init?.method === "POST") {
+      writes.push(pathname.slice(inbox.length));
+      if (writes.length === 5) await delayedRead;
+      item.readAt = pathname.endsWith("/unread") ? null : 10;
+      if (!pathname.endsWith("/read-all")) return Response.json(item);
+    }
+    return inboxPage(item);
+  });
+  expect(await screen.findByTestId("notifications-badge")).toHaveTextContent(
+    "1",
+  );
+  await user.click(screen.getByTestId("notifications-bell"));
+  await screen.findByTestId("inbox-row-link");
+  expect(screen.queryByTestId("inbox-tab-invitations")).toBeNull();
+  expect(screen.queryByTestId("inbox-page-settings")).toBeNull();
+  async function mark(unread: boolean) {
+    await user.click(screen.getByTestId("inbox-row-actions"));
+    await user.click(
+      await screen.findByTestId(
+        unread ? "inbox-row-mark-unread" : "inbox-row-mark-read",
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("inbox-row")).toHaveAttribute(
+        "data-unread",
+        String(unread),
+      ),
+    );
+  }
+  await mark(false);
+  await mark(true);
+  await user.click(screen.getByTestId("inbox-page-mark-all"));
+  await waitFor(() =>
+    expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+  );
+  await mark(true);
+  await user.click(screen.getByTestId("inbox-row-link"));
+  try {
+    expect(await screen.findByLabelText("Title")).toHaveValue("Local task");
+  } finally {
+    release();
+  }
+  expect(await screen.findByTestId("comment")).toHaveAttribute(
+    "data-search-highlight",
+    "true",
+  );
+  expect(screen.getByTestId("comment-agent-badge")).toBeVisible();
+  expect(screen.getByTestId("comment")).not.toHaveAttribute("data-pending");
+  expect(
+    await screen.findByTestId("activity-tab-comments-count"),
+  ).toHaveTextContent("1");
+  expect(screen.getByTestId("comment-edit")).toBeInTheDocument();
+  expect(screen.getByTestId("comment-delete")).toBeInTheDocument();
+  expect(writes).toEqual([
+    "/notice/read",
+    "/notice/unread",
+    "/read-all",
+    "/notice/unread",
+    "/notice/read",
+  ]);
+  expect(invitations).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(screen.queryByTestId("notifications-badge")).toBeNull(),
+  );
+});

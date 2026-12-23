@@ -7,6 +7,38 @@ export interface ActivityPage<T> {
   total?: number;
 }
 
+/**
+ * Without a live stream edits and deletions can affect any loaded page.
+ * Walk fresh cursors up to the visible window and replace it atomically.
+ * Keep the previous window if a later read supersedes this one.
+ */
+export async function readActivityWindow<T extends { id: string }>(
+  loaded: number,
+  read: (cursor?: string) => Promise<ActivityPage<T>>,
+  current: () => boolean,
+  keyOf: (row: T) => string = (row) => row.id,
+): Promise<ActivityPage<T> | undefined> {
+  const rows = new Map<string, T>();
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  for (;;) {
+    const page = await read(cursor);
+    if (!current()) return undefined;
+    const previous = rows.size;
+    for (const row of page.items) rows.set(keyOf(row), row);
+    if (
+      page.nextCursor !== null &&
+      (rows.size === previous || seen.has(page.nextCursor))
+    )
+      return undefined;
+    if (page.nextCursor === null || rows.size >= loaded) {
+      return { ...page, items: [...rows.values()] };
+    }
+    seen.add(page.nextCursor);
+    cursor = page.nextCursor;
+  }
+}
+
 export function mergeNewestActivity<T extends { id: string }>(
   current: ActivityPage<T>,
   newest: ActivityPage<T>,

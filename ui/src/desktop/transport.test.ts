@@ -263,13 +263,68 @@ it("only admits card history reads and bounded page parameters", async () => {
       path + "?boardId=other",
       "/api/v1/cards/a%5Cb/activity",
       "/api/v1/cards/a%2Fb/activity",
-      "/api/v1/cards/x/comments",
+      "/api/v1/cards/x/comments/activity",
       "/api/v1/cards/x/attachments",
       board + "/activity",
       board + "/cards/x/activity",
     ])
       await expect(clientFetch(target)).rejects.toThrow();
     expect(request).toHaveBeenCalledTimes(6);
+  } finally {
+    close();
+  }
+});
+
+it("routes only comment, revision and inbox methods with their own filters", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
+  vi.stubGlobal("fetch", request);
+  const close = bindSession(session);
+  const comments = "/api/v1/cards/c%3A1/comments";
+  const comment = "/api/v1/comments/q-1";
+  const inbox = "/api/v1/users/me/notifications";
+  try {
+    const accepted = [
+      ["GET", comments + "?cursor=42%3Aq-1&limit=50&kind=question"],
+      ["POST", comments],
+      ["PATCH", comment],
+      ["DELETE", comment],
+      ["GET", comment + "/revisions?limit=20&cursor=eyJjIjoidCJ9"],
+      ["GET", comments + "/q-1/revisions?limit=20"],
+      ["GET", inbox + "?limit=1"],
+      ["GET", inbox + "?cursor=10%3Ax&category=mentions&unreadOnly=true"],
+      ["POST", inbox + "/n/read"],
+      ["POST", inbox + "/n/unread"],
+      ["POST", inbox + "/read-all"],
+    ];
+    for (const [method, target] of accepted)
+      await clientFetch(target, { method });
+    for (const [method, target] of [
+      ["GET", comments + "?kind=personal"],
+      ["GET", comments + "?kind=note&kind=note"],
+      ["GET", comments + "?cursor=bad"],
+      ["GET", comments + "?category=system"],
+      ["GET", comments + "/a%2Fb/revisions"],
+      ["GET", comment + "/revisions?cursor=42:q"],
+      ["GET", comment + "/revisions?kind=note"],
+      ["GET", comment],
+      ["PATCH", comment + "?kind=note"],
+      ["DELETE", comment + "/revisions"],
+      ["DELETE", "/api/v1/comments/%0A"],
+      ["POST", comments + "?limit=1"],
+      ["POST", comments + "/n/revisions"],
+      ["POST", inbox + "/read-all?category=all"],
+      ["POST", inbox + "/n%5Cn/read"],
+      ["GET", inbox + "/n/unread"],
+      ["GET", inbox + "?category=private"],
+      ["GET", inbox + "?unreadOnly=2"],
+      ["GET", inbox + "?cursor=10:bad%2Fid"],
+      ["GET", inbox + "?limit=0"],
+      ["GET", "/api/v1/invitations"],
+      ["GET", "/api/v1/users/me/events"],
+      ["GET", "/api/v1/users/me/notification-settings"],
+    ])
+      await expect(clientFetch(target, { method })).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(accepted.length);
   } finally {
     close();
   }

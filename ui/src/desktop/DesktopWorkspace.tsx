@@ -1,6 +1,6 @@
 import type { AuthUserDto } from "@janosik/shared";
 import { lazy, Suspense, useRef, useState } from "react";
-import { Archive, Redo2, Undo2 } from "lucide-react";
+import { Archive, Inbox, Redo2, Undo2 } from "lucide-react";
 import {
   createMemoryRouter,
   Link,
@@ -12,6 +12,7 @@ import {
 import { AuthContext, type AuthValue } from "@/auth/AuthContext";
 import { BoardSection } from "@/components/BoardSection";
 import { BrandMark } from "@/components/BrandMark";
+import { NotificationsBell } from "@/components/NotificationsBell";
 import { ToastProvider } from "@/components/Toast";
 import { ArchiveDialog } from "@/components/board/ArchiveDialog";
 import { BoardShellSkeleton } from "@/components/board/BoardSkeleton";
@@ -19,6 +20,7 @@ import { BoardTitle } from "@/components/board/BoardTitle";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
+import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { BoardBackgroundProvider } from "@/hooks/use-board-background";
 import { BoardGlassProvider } from "@/hooks/use-board-glass";
 import { useI18n } from "@/i18n";
@@ -36,6 +38,12 @@ import { DesktopWorkflow } from "./DesktopWorkflow";
 const Agents = lazy(() =>
   import("@/components/agents/AgentsPage").then(({ AgentsPage }) => ({
     default: AgentsPage,
+  })),
+);
+
+const InboxPage = lazy(() =>
+  import("@/components/notifications/InboxPage").then(({ InboxPage }) => ({
+    default: InboxPage,
   })),
 );
 
@@ -124,6 +132,7 @@ function Workspace() {
   }
   const agents =
     pathname === routes.agents || pathname.startsWith(routes.agents + "/");
+  const inbox = pathname === routes.inbox;
   const chrome = (
     <>
       <header className="flex h-14 shrink-0 items-center gap-1.5 border-b bg-background px-2 sm:gap-3 sm:px-4">
@@ -158,6 +167,7 @@ function Workspace() {
           {!agents && board && (
             <ArchiveButton key={board.id} boardId={board.id} />
           )}
+          <NotificationsBell />
           <Link
             className="text-sm font-medium hover:underline"
             to={agents ? routes.home : routes.agents}
@@ -187,6 +197,24 @@ function Workspace() {
   );
   return (
     <BoardWorkspace chrome={chrome}>
+      <WorkspaceDialog
+        open={inbox}
+        onOpenChange={(open) => {
+          if (!open && inbox)
+            navigate(board ? routes.board(board.id) : routes.home, {
+              replace: true,
+            });
+        }}
+        title={t("notifications.inbox.title")}
+        icon={Inbox}
+        testId="inbox-workspace-panel"
+        fill
+        contentClassName="flex min-h-0 flex-1 flex-col"
+      >
+        <Suspense fallback={<BoardShellSkeleton />}>
+          <InboxPage embedded />
+        </Suspense>
+      </WorkspaceDialog>
       {agents ? (
         <Suspense fallback={<BoardShellSkeleton />}>
           <Agents />
