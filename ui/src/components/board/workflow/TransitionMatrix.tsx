@@ -12,6 +12,7 @@ interface Cell {
 }
 
 interface TransitionMatrixProps {
+  onInspect: () => void;
   controller: WorkflowDraftController;
   testIdPrefix: string;
 }
@@ -23,6 +24,7 @@ interface TransitionMatrixProps {
  * Space/Enter activate the focused cell.
  */
 export function TransitionMatrix({
+  onInspect,
   controller,
   testIdPrefix,
 }: TransitionMatrixProps) {
@@ -34,7 +36,7 @@ export function TransitionMatrix({
     selectedId,
     canEdit,
     toggleCell,
-    selectTransition,
+    activeColumnId,
   } = controller;
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
 
@@ -43,21 +45,29 @@ export function TransitionMatrix({
     if (selectedFrom) {
       return { row: selectedFrom, col: selected.toColumnId };
     }
-    const row = columns[0];
+    const row =
+      columns.find((column) => column.id === activeColumnId) ?? columns[0];
     const col = columns.find((column) => column.id !== row?.id);
     return { row: row?.id ?? "", col: col?.id ?? "" };
   };
   const [focusCell, setFocusCell] = useState<Cell>(firstCell);
 
   useEffect(() => {
-    if (selected?.fromColumnId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- keep the roving focus on the selected rule
-      setFocusCell({
-        row: selected.fromColumnId,
-        col: selected.toColumnId,
-      });
+    const row = selected?.fromColumnId ?? activeColumnId;
+    const col = selected?.fromColumnId
+      ? selected.toColumnId
+      : columns.find((column) => column.id !== row)?.id;
+    if (row && col) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- follow the selected rule or source in the column rail
+      setFocusCell({ row, col });
     }
-  }, [selectedId, selected?.fromColumnId, selected?.toColumnId]);
+  }, [
+    selectedId,
+    selected?.fromColumnId,
+    selected?.toColumnId,
+    activeColumnId,
+    columns,
+  ]);
 
   const valid = (row: number, col: number) =>
     row >= 0 &&
@@ -113,7 +123,10 @@ export function TransitionMatrix({
       event.preventDefault();
       const from = columns[rowIndex];
       const to = columns[colIndex];
-      if (from && to) toggleCell(from.id, to.id);
+      if (from && to && canEdit && from.id !== to.id) {
+        toggleCell(from.id, to.id);
+        onInspect();
+      }
     }
   };
 
@@ -180,7 +193,8 @@ export function TransitionMatrix({
                   role="rowheader"
                   aria-colindex={1}
                   title={from.title}
-                  className="sticky left-0 z-10 max-w-[126px] truncate border-b border-border/50 bg-surface px-2 py-1.5 text-left text-ui-meta font-medium text-foreground"
+                  aria-current={from.id === activeColumnId ? "true" : undefined}
+                  className="sticky left-0 z-10 max-w-[126px] truncate border-b border-border/50 bg-surface px-2 py-1.5 text-left text-ui-meta font-medium text-foreground aria-current:text-primary"
                 >
                   <ColumnDot
                     color={columnAccent(from, rowIndex)}
@@ -245,14 +259,8 @@ export function TransitionMatrix({
                         }
                         onClick={() => {
                           if (diagonal) return;
-                          if (transition) {
-                            selectTransition(transition.id);
-                            if (transition.enabled === false) {
-                              toggleCell(from.id, to.id);
-                            }
-                          } else {
-                            toggleCell(from.id, to.id);
-                          }
+                          toggleCell(from.id, to.id);
+                          onInspect();
                         }}
                         className={cn(
                           "relative grid h-[26px] w-full min-w-[22px] place-items-center rounded border text-ui-meta transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring motion-reduce:transition-none",

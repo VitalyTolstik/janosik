@@ -5,7 +5,6 @@ import {
   ChevronUp,
   Lock,
   Trash2,
-  Workflow,
 } from "lucide-react";
 import type { WorkflowRole } from "@janosik/shared";
 
@@ -71,7 +70,8 @@ export function TransitionInspector({
   const toIndex = toColumn
     ? columns.findIndex((column) => column.id === toColumn.id)
     : -1;
-  const active = selected !== undefined && selected.enabled !== false;
+  const active =
+    cleanDraft.enabled && selected !== undefined && selected.enabled !== false;
   const reason =
     selected && previewCard && previewFrom && toColumn
       ? workflowBlockReason(
@@ -89,6 +89,8 @@ export function TransitionInspector({
 
   return (
     <aside
+      tabIndex={-1}
+      aria-label={t("workflow.inspector")}
       id={`${testIdPrefix}-inspector-section`}
       data-testid={`${testIdPrefix}-inspector`}
       className="flex min-w-0 flex-col gap-2.5 border-t border-border bg-card/20 px-4 pb-4 pt-4 motion-reduce:transition-none @min-[760px]/workflow:border-l @min-[760px]/workflow:border-t-0"
@@ -110,7 +112,11 @@ export function TransitionInspector({
               ) : (
                 <Lock className="h-3 w-3" aria-hidden />
               )}
-              {active ? t("workflow.ruleActive") : t("workflow.ruleInactive")}
+              {active
+                ? t("workflow.ruleActive")
+                : selected.enabled === false
+                  ? t("workflow.ruleInactive")
+                  : t("workflow.disabled")}
             </span>
           ) : null}
           {selected ? (
@@ -142,17 +148,7 @@ export function TransitionInspector({
           !open && "hidden @min-[760px]/workflow:flex",
         )}
       >
-        {!selected ? (
-          <div className="flex flex-col items-start gap-1.5 px-0.5 py-3 text-muted-foreground">
-            <Workflow className="h-4 w-4 text-muted-foreground" aria-hidden />
-            <p className="text-ui-body leading-[1.45] text-muted-foreground">
-              {t("workflow.ruleEmptyTitle")}
-            </p>
-            <span className="text-ui-label leading-[1.45] text-muted-foreground">
-              {t("workflow.ruleEmpty")}
-            </span>
-          </div>
-        ) : (
+        {selected && (
           <>
             <div className="flex items-start justify-between gap-2.5 border-b border-border/65 pb-2.5">
               <div className="min-w-0">

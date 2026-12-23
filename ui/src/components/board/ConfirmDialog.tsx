@@ -30,6 +30,7 @@ interface ConfirmDialogProps {
   children?: ReactNode;
   /** Label for the confirm button, e.g. "Delete column". */
   confirmLabel: string;
+  cancelLabel?: string;
   /** Renders the confirm button in the destructive style. */
   destructive?: boolean;
   onConfirm: () => void;
@@ -53,6 +54,7 @@ export function ConfirmDialog({
   description,
   children,
   confirmLabel,
+  cancelLabel,
   destructive = false,
   onConfirm,
   onOpenChange,
@@ -74,7 +76,7 @@ export function ConfirmDialog({
         className="max-lg:h-11 no-hover:min-h-11"
         onClick={() => onOpenChange(false)}
       >
-        {t("common.cancel")}
+        {cancelLabel ?? t("common.cancel")}
       </Button>
       <Button
         variant={destructive ? "destructive" : "default"}

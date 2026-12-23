@@ -82,11 +82,34 @@ export function ColumnSemantics({
           </div>
         </div>
       </div>
-      <p className="text-ui-body leading-[1.45] text-muted-foreground">
-        {t("workflow.doneHint")}
-      </p>
+      {columns.length > 0 && (
+        <p
+          data-testid={`${testIdPrefix}-summary`}
+          aria-live="polite"
+          className="wrap-anywhere text-ui-label leading-[1.45] text-muted-foreground"
+        >
+          {t("workflow.doneHint", {
+            start:
+              columns.find((column) => column.id === cleanDraft.initialColumnId)
+                ?.title ?? columns[0]?.title,
+            done:
+              columns
+                .filter((column) =>
+                  cleanDraft.doneColumnIds.includes(column.id),
+                )
+                .map((column) => column.title)
+                .join(", ") ||
+              t("workflow.defaultDone", {
+                column: columns.at(-1)?.title ?? "",
+              }),
+          })}
+        </p>
+      )}
       {outsideProcess.length > 0 ? (
-        <p className="text-ui-label leading-4 text-(--chip-warning)">
+        <p
+          data-testid={`${testIdPrefix}-disconnected`}
+          className="wrap-anywhere text-ui-label leading-4 text-(--chip-warning)"
+        >
           {t("workflow.outsideProcess", {
             columns: outsideProcess.map((column) => column.title).join(", "),
           })}

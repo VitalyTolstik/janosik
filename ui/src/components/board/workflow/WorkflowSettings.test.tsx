@@ -253,6 +253,80 @@ describe("WorkflowSettings rail", () => {
     ).toMatchObject({ enabled: false });
   });
 
+  it("keeps start and done separate from workflow rules when control is off", () => {
+    const onSave = renderEditor({
+      value: {
+        schemaVersion: 1,
+        enabled: false,
+        transitions: [],
+        doneColumnIds: [],
+      },
+    });
+    fireEvent.click(screen.getByTestId("workflow-rail-doing"));
+    expect(screen.queryByTestId("workflow-inspector")).toBeNull();
+    expect(screen.queryByTestId("workflow-disconnected")).toBeNull();
+    expect(screen.getByTestId("workflow-summary")).toHaveTextContent(
+      "Start: Ideas. Done: Done (default).",
+    );
+    fireEvent.click(screen.getByTestId("workflow-initial"));
+    fireEvent.click(screen.getByTestId("workflow-initial-option-doing"));
+    fireEvent.click(screen.getByTestId("workflow-done-done"));
+    expect(screen.getByTestId("workflow-summary")).toHaveTextContent(
+      "Start: Doing. Done: Done.",
+    );
+    expect(screen.queryByTestId("workflow-inspector")).toBeNull();
+    fireEvent.click(screen.getByTestId("workflow-save"));
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        enabled: false,
+        transitions: [],
+        initialColumnId: "doing",
+        doneColumnIds: ["done"],
+      }),
+    );
+  });
+
+  it("opens a missing row, restores the collapsed inspector, and follows a matrix source", () => {
+    renderEditor({
+      value: {
+        schemaVersion: 1,
+        enabled: false,
+        transitions: [],
+        doneColumnIds: [],
+      },
+    });
+    fireEvent.click(screen.getByTestId("workflow-rail-doing"));
+    fireEvent.click(screen.getByTestId("workflow-row-main-review"));
+    expect(screen.getByTestId("workflow-inspector-title")).toHaveTextContent(
+      "Doing→Review",
+    );
+    expect(screen.queryByTestId("workflow-disconnected")).toBeNull();
+    fireEvent.click(screen.getByTestId("workflow-enabled"));
+    expect(screen.getByTestId("workflow-disconnected")).toHaveTextContent(
+      "Ideas, Backlog, Done",
+    );
+    fireEvent.click(screen.getByTestId("workflow-inspector-toggle"));
+    fireEvent.click(screen.getByTestId("workflow-tab-matrix"));
+    fireEvent.click(screen.getByTestId("workflow-cell-review-done"));
+    expect(screen.getByTestId("workflow-inspector-toggle")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    expect(screen.getByTestId("workflow-rail-review")).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByTestId("workflow-inspector-title")).toHaveTextContent(
+      "Review→Done",
+    );
+    expect(screen.getByTestId("workflow-disconnected")).toHaveTextContent(
+      "Ideas, Backlog",
+    );
+    expect(screen.getByTestId("workflow-disconnected")).not.toHaveTextContent(
+      "Done",
+    );
+  });
+
   it("allows a missing destination and opens it in the inspector", () => {
     const onSave = renderEditor();
     fireEvent.click(screen.getByTestId("workflow-allow-ideas"));

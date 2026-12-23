@@ -98,9 +98,16 @@ export function TransitionList({
           })}
           asideTestId={`${testIdPrefix}-rules-count`}
         />
-        <p className="max-w-[58ch] text-ui-body leading-[1.5] text-muted-foreground">
-          {t("workflow.listHint")}
-        </p>
+        {canEdit && destinations.length > 0 && (
+          <p className="max-w-[58ch] text-ui-body leading-[1.5] text-muted-foreground">
+            {t(
+              sourceTransitions.length
+                ? "workflow.listHint"
+                : "workflow.empty.rules",
+              { column: source?.title ?? "" },
+            )}
+          </p>
+        )}
       </div>
 
       <div
@@ -153,12 +160,18 @@ export function TransitionList({
                   refs.current[column.id] = element;
                 }}
                 type="button"
-                aria-pressed={enabled}
+                disabled={!transition && !canEdit}
+                aria-pressed={transition ? enabled : undefined}
                 aria-current={selected ? "true" : undefined}
-                aria-label={`${column.title}. ${directionLabel}. ${summary}`}
+                aria-label={
+                  !transition && canEdit
+                    ? t("workflow.openDestination", { column: column.title })
+                    : `${column.title}. ${directionLabel}. ${summary}`
+                }
                 data-testid={`${testIdPrefix}-row-main-${column.id}`}
                 onClick={() => {
                   if (transition) onSelect(transition.id);
+                  else if (canEdit) onAllow(column.id);
                 }}
                 className="grid min-w-0 flex-1 grid-cols-[7px_minmax(0,1fr)] items-center gap-x-[7px] gap-y-1 rounded-md px-[7px] py-2 text-left @min-[420px]/transitions:flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-popover"
               >
@@ -234,12 +247,6 @@ export function TransitionList({
           data-testid={`${testIdPrefix}-empty-columns`}
         >
           {t("workflow.empty.columns")}
-        </p>
-      ) : null}
-
-      {destinations.length > 0 && sourceTransitions.length === 0 ? (
-        <p className="text-ui-body leading-4 text-muted-foreground">
-          {t("workflow.empty.rules")}
         </p>
       ) : null}
     </div>
