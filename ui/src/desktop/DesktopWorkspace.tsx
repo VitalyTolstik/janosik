@@ -1,5 +1,6 @@
 import type { AuthUserDto } from "@janosik/shared";
 import { lazy, Suspense, useState } from "react";
+import { Redo2, Undo2 } from "lucide-react";
 import {
   createMemoryRouter,
   Link,
@@ -14,13 +15,19 @@ import { BrandMark } from "@/components/BrandMark";
 import { ToastProvider } from "@/components/Toast";
 import { BoardShellSkeleton } from "@/components/board/BoardSkeleton";
 import { BoardTitle } from "@/components/board/BoardTitle";
+import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { BoardBackgroundProvider } from "@/hooks/use-board-background";
 import { BoardGlassProvider } from "@/hooks/use-board-glass";
 import { useI18n } from "@/i18n";
 import { routes } from "@/routes";
-import { BoardProvider, useBoard } from "@/store/BoardContext";
+import {
+  BoardProvider,
+  useBoard,
+  useBoardActions,
+  useBoardHistory,
+} from "@/store/BoardContext";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { DesktopStart } from "./DesktopStart";
 import { DesktopWorkflow } from "./DesktopWorkflow";
@@ -33,6 +40,38 @@ const Agents = lazy(() =>
 
 async function unavailable(): Promise<never> {
   throw new Error("Account actions are unavailable in desktop mode");
+}
+
+function HistoryButtons() {
+  const { t } = useI18n();
+  const { undo, redo } = useBoardActions();
+  const { canUndo, canRedo } = useBoardHistory();
+  return (
+    <div className="flex items-center gap-0.5">
+      <Button
+        size="icon"
+        variant="ghost"
+        className="size-8"
+        disabled={!canUndo}
+        aria-label={t("undo.aria")}
+        title={t("undo.tooltip")}
+        onClick={undo}
+      >
+        <Undo2 aria-hidden="true" size={16} />
+      </Button>
+      <Button
+        size="icon"
+        variant="ghost"
+        className="size-8"
+        disabled={!canRedo}
+        aria-label={t("redo.aria")}
+        title={t("redo.tooltip")}
+        onClick={redo}
+      >
+        <Redo2 aria-hidden="true" size={16} />
+      </Button>
+    </div>
+  );
 }
 
 function Workspace() {
@@ -79,7 +118,10 @@ function Workspace() {
             board &&
             board.archivedAt === undefined &&
             roleOf(board.id) === "ADMIN" && (
-              <DesktopWorkflow key={board.id} board={board} />
+              <>
+                <HistoryButtons />
+                <DesktopWorkflow key={board.id} board={board} />
+              </>
             )}
           <Link
             className="text-sm font-medium hover:underline"

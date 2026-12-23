@@ -16,6 +16,7 @@ enum Family {
     Link,
     Workflow,
     Duplicate,
+    Restore,
 }
 
 fn prepare(cmd: &mut Command, now: i64) -> Result<Family, WriteError> {
@@ -35,7 +36,21 @@ fn prepare(cmd: &mut Command, now: i64) -> Result<Family, WriteError> {
     let at = if now.abs_diff(at) > 300_000 { now } else { at };
     // Only public actions are dispatched. Never trust a client-supplied
     // "inverse" flag to authorize an internal restore or bypass limits.
+    // A redo of an add or a copy must validate the original parameters,
+    // then revive the retained rows instead of allocating new identities.
+    let redo = cmd.action["redo"] == true
+        && matches!(
+            cmd.action["type"].as_str(),
+            Some("ADD_CARD" | "ADD_COLUMN" | "DUPLICATE_COLUMN" | "DUPLICATE_CARD")
+        );
+    if redo {
+        cmd.action
+            .as_object_mut()
+            .ok_or(WriteError::Invalid)?
+            .remove("redo");
+    }
     let family = match cmd.action["type"].as_str().ok_or(WriteError::Invalid)? {
+        "RESTORE_CARD" | "RESTORE_COLUMN" | "RESTORE_COLUMN_CARDS" => Family::Restore,
         "ADD_CARD" => Family::Create,
         "RENAME_BOARD" => Family::Rename,
         "ADD_COLUMN"
@@ -71,6 +86,7 @@ fn prepare(cmd: &mut Command, now: i64) -> Result<Family, WriteError> {
         _ => return Err(WriteError::Unsupported),
     };
     match family {
+        Family::Restore => super::restore::prepare(cmd, at)?,
         Family::Create => super::create::prepare(cmd, at)?,
         Family::Column => super::columns::prepare(cmd, at)?,
         Family::Card => super::cards::prepare(cmd, at)?,
@@ -85,6 +101,10 @@ fn prepare(cmd: &mut Command, now: i64) -> Result<Family, WriteError> {
             action["title"] = json!(super::input::text(&cmd.action["title"], 100)?);
             cmd.action = action;
         }
+    }
+    if redo {
+        cmd.action["redo"] = json!(true);
+        return Ok(Family::Restore);
     }
     Ok(family)
 }
@@ -212,6 +232,16 @@ async fn check_version(db: &mut SqliteConnection, cmd: &Command) -> Result<(), W
         wanted.push((kind, id));
     }
     let current = entity_versions(db, &cmd.board_id, &wanted).await?;
+    // Purging a retained target is a missing restore, not a version race.
+    // Unknown and foreign guarded ids remain indistinguishable.
+    if current.iter().any(Option::is_none)
+        && (cmd.action["type"]
+            .as_str()
+            .is_some_and(|kind| kind.starts_with("RESTORE_"))
+            || cmd.action["redo"] == true)
+    {
+        return Err(WriteError::RestoreTargetMissing);
+    }
     if current
         .iter()
         .zip(cmd.if_match_versions.values())
@@ -412,6 +442,9 @@ pub(super) async fn operation(
 ) -> Result<Operation, WriteError> {
     let a = &cmd.action;
     let kind = a["type"].as_str().ok_or(WriteError::Invalid)?;
+    if a["redo"] == true {
+        return Ok(Operation::Restore);
+    }
     let dest = match kind {
         "ARCHIVE_BOARD" => return Ok(Operation::ArchiveBoard),
         "UNARCHIVE_BOARD" => return Ok(Operation::UnarchiveBoard),
@@ -469,6 +502,9 @@ pub(super) async fn apply_at(
     access.require_fresh()?;
     check_version(db, &cmd).await?;
     super::workflow::check(db, &cmd).await?;
+    if cmd.action["redo"] == true {
+        super::restore::check_redo(db, &cmd).await?;
+    }
     let seq: i64 = sqlx::query_scalar(
         "UPDATE DesktopProfile SET commandSeq=commandSeq+1 WHERE id=1 AND commandSeq<? RETURNING commandSeq"
     ).bind(MAX_SAFE_INT).fetch_optional(&mut *db).await?.ok_or(WriteError::Exhausted)?;
@@ -487,7 +523,9 @@ pub(super) async fn apply_at(
     } else {
         None
     };
+    let preimage = super::restore::capture(db, &cmd).await?;
     let change = match family {
+        Family::Restore => super::restore::apply(db, &cmd, now).await?,
         Family::Rename => rename(db, &cmd).await?,
         Family::Create => super::create::apply(db, &cmd, now).await?,
         Family::Column => super::columns::apply(db, &cmd, now).await?,
@@ -513,6 +551,9 @@ pub(super) async fn apply_at(
             )
             .await?;
         }
+    }
+    if let Some(saved) = preimage.filter(|_| !change.noop) {
+        super::restore::persist(db, &cmd, now, saved).await?;
     }
     record(db, cmd, seq, now, change).await
 }

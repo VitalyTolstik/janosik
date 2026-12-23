@@ -76,6 +76,8 @@ async function openBoard() {
     updatedAt: 3,
   };
   const server = new FakeServer([board]);
+  // SQLite includes a board version on every successful label mutation.
+  server.bumpVersion(board.id, `board:${board.id}`);
   const preflight = vi.spyOn(api, "getLabelAssignments");
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   vi.stubGlobal("fetch", server.handle);
@@ -145,6 +147,7 @@ it("waits for the local delete receipt before undoing all label assignments in o
     {
       path: "/api/v1/boards/b-1/commands",
       body: {
+        ifMatchVersions: { "board:b-1": 1, "label:design": 1 },
         action: {
           type: "RESTORE_LABEL",
           label: { id: "design", name: "Design", color: "brand" },

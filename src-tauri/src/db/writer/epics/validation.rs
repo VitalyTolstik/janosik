@@ -76,6 +76,8 @@ pub(super) fn prepare(cmd: &mut Command, at: i64) -> Result<(), WriteError> {
                 }
                 action["inverse"] = json!(true);
                 action["index"] = json!(index(&source["index"])?);
+            } else if let Some(redo) = source.get("redo") {
+                action["redo"] = json!(redo.as_bool().ok_or(WriteError::Invalid)?);
             }
             action["epic"] = epic;
         }

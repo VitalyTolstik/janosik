@@ -168,19 +168,41 @@ pub(super) async fn archive(
     card: &Card,
     at: i64,
     result: &mut Mutation,
-) -> Result<(), WriteError> {
+) -> Result<i64, WriteError> {
     let archived_at = cmd.action["archivedAt"].as_i64().unwrap_or(at);
-    sqlx::query("UPDATE Card SET archivedAt=?,archivedFromColumnId=columnId WHERE id=?")
+    let from = cmd.action["archivedFromColumnId"]
+        .as_str()
+        .unwrap_or(&card.column_id);
+    let stamp = super::archive::record(
+        db,
+        cmd,
+        card,
+        json!({
+            "from":from,"to":card.column_id,"archivedAt":archived_at
+        }),
+        result,
+    )
+    .await?;
+    // Once record() has proved the opposite edge, return the archived row
+    // to its original storage as well. A following bulk undo checks both
+    // the logical origin and the physical parent on this board.
+    sqlx::query(
+        "UPDATE Card SET archivedAt=?1,archivedFromColumnId=?2,
+            columnId=coalesce(
+                (SELECT id FROM [Column] WHERE id=?2 AND boardId=?4 AND deletedAt IS NULL),
+                (SELECT id FROM [Column] WHERE id='orphan:'||?4 AND boardId=?4 AND deletedAt IS NOT NULL),
+                columnId)
+         WHERE id=?3",
+    )
         .bind(archived_at)
+        .bind(from)
         .bind(&card.id)
+        .bind(&cmd.board_id)
         .execute(&mut *db)
         .await?;
     reorder(db, &cmd.board_id, &card.column_id, &card.id, None, result).await?;
     card.touch_epic(result);
-    result.detail = Some(json!({"archive":{"inverse":false,"edge":{
-        "from":card.column_id,"to":card.column_id,"archivedAt":archived_at
-    }}}));
-    Ok(())
+    Ok(stamp)
 }
 
 pub(super) async fn unarchive(
@@ -190,11 +212,11 @@ pub(super) async fn unarchive(
     archived_at: i64,
     now: i64,
     result: &mut Mutation,
-) -> Result<bool, WriteError> {
+) -> Result<Option<i64>, WriteError> {
     let board = &cmd.board_id;
     let Some(to) = destination(db, board, cmd.action["columnId"].as_str()).await? else {
         if cmd.action["columnId"].is_null() {
-            return Ok(false);
+            return Ok(None);
         }
         return Err(WriteError::VersionConflict(
             current_version(db, board).await?,
@@ -220,12 +242,21 @@ pub(super) async fn unarchive(
     sqlx::query("UPDATE Card SET columnId=?,position=?,archivedAt=NULL,archivedFromColumnId=NULL WHERE id=?")
         .bind(&to.id).bind(position).bind(&card.id).execute(&mut *db).await?;
     card.touch_epic(result);
-    if let Some(from) = &card.origin {
-        result.detail = Some(json!({"archive":{"inverse":false,"edge":{
-            "from":from,"to":to.id,"archivedAt":archived_at
-        }}}));
-    }
-    Ok(true)
+    let stamp = if let Some(from) = &card.origin {
+        super::archive::record(
+            db,
+            cmd,
+            card,
+            json!({
+                "from":from,"to":to.id,"archivedAt":archived_at
+            }),
+            result,
+        )
+        .await?
+    } else {
+        cmd.action["at"].as_i64().ok_or(WriteError::Corrupt)?
+    };
+    Ok(Some(stamp))
 }
 
 pub(super) async fn delete(

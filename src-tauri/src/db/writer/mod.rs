@@ -15,6 +15,7 @@ mod labels;
 mod links;
 #[cfg(test)]
 mod replay_tests;
+mod restore;
 #[cfg(test)]
 mod tests;
 pub(crate) mod workflow;

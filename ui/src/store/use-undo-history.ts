@@ -104,6 +104,8 @@ interface Options {
   onUncertain?: (boardId: string, commandId: string) => void;
   /** Called when undo skipped steps a foreign change had overtaken. */
   onForeignSkipped?: () => void;
+  /** Release desktop edits after both the command and its stack have settled. */
+  onStepSettled?: (boardId: string) => void;
   /**
    * TASK-200.9: an undo/redo press must wait until an in-flight
    * `DELETE_LABEL` response has amended its inverse with the complete
@@ -121,6 +123,7 @@ export function useUndoHistory({
   onSendFailed,
   onUncertain,
   onForeignSkipped,
+  onStepSettled,
   waitForPreimage,
 }: Options): UndoHistory {
   // One undo/redo stack per board; created lazily, dropped on remove/import.
@@ -348,10 +351,11 @@ export function useUndoHistory({
       const settled = current.catch(() => undefined);
       queueRef.current = settled;
       void settled.then(() => {
+        onStepSettled?.(boardId);
         if (queueRef.current === settled) queueRef.current = null;
       });
     },
-    [getActiveBoardId, runOnce, send],
+    [getActiveBoardId, runOnce, send, onStepSettled],
   );
 
   const undo = useCallback(() => run("undo"), [run]);

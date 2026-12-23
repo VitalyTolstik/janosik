@@ -6,6 +6,7 @@ mod remove;
 mod tests;
 
 pub(super) use order::{column_ids, write_columns};
+pub(super) use remove::affected_epics;
 
 use super::{
     command::{current_version, Mutation},

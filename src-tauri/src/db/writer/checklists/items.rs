@@ -7,33 +7,29 @@ async fn insert(
     restore: bool,
 ) -> Result<Mutation, WriteError> {
     let action = &cmd.action;
-    let snapshot = &action["item"];
     let key = if restore {
-        id(&snapshot["id"])?
+        id(&action["item"]["id"])?
     } else {
         id(&action["newItemId"])?
     };
-    let existing: Option<(bool, bool, bool)> = sqlx::query_as(
-        "SELECT checklistId=?,deletedAt IS NOT NULL,text IS ? AND done IS ?
-         FROM ChecklistItem WHERE id=?",
+    let existing: Option<(bool, bool, String, i64)> = sqlx::query_as(
+        "SELECT checklistId=?,deletedAt IS NOT NULL,text,version FROM ChecklistItem WHERE id=?",
     )
     .bind(list)
-    .bind(snapshot["text"].as_str())
-    .bind(snapshot["done"].as_bool())
     .bind(key)
     .fetch_optional(&mut *db)
     .await?;
-    match (restore, existing) {
-        (true, Some((true, true, true))) | (false, None) => {}
-        (true, Some((true, true, false))) => return Err(WriteError::Invalid),
+    let retained = match (restore || action["redo"] == true, existing) {
+        (true, Some((true, true, text, version))) => Some((text, version)),
         (true, _) => return Err(WriteError::RestoreTargetMissing),
-        (false, Some((true, false, _))) => return Ok(Mutation::noop()),
+        (false, None) => None,
+        (false, Some((true, false, ..))) => return Ok(Mutation::noop()),
         (false, _) => {
             return Err(WriteError::IdConflict(
                 current_version(db, &cmd.board_id).await?,
             ))
         }
-    }
+    };
     let mut order: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM ChecklistItem WHERE checklistId=? AND deletedAt IS NULL ORDER BY position,id"
     ).bind(list).fetch_all(&mut *db).await?;
@@ -44,24 +40,34 @@ async fn insert(
         ));
     }
     let mut result = Mutation::default();
-    if restore {
-        let pos = index(&action["index"])?.min(order.len() as u64) as usize;
-        order.insert(pos, key.to_owned());
-        // The server versions the entire live list on item restore. Only the
-        // requested tombstone is revived; siblings retain their text and state.
-        result.versions = sqlx::query_as(
-            "UPDATE ChecklistItem AS i SET position=j.key,deletedAt=NULL,version=version+1
-             FROM json_each(?) j WHERE i.checklistId=? AND i.id=j.value
-               AND (i.deletedAt IS NULL OR i.id=?)
-             RETURNING 'checklistItem:'||id,version",
+    if let Some((raw, version)) = retained {
+        let saved = deletion(db, &cmd.board_id, "DELETE_CHECKLIST_ITEM", key, version).await?;
+        order.insert(saved.index.min(order.len()), key.to_owned());
+        // Restore versions all live siblings. Redo of an add reuses the saved
+        // slot but increments only the revived item, like the initial write.
+        let rows: Vec<(String, i64)> = sqlx::query_as(
+            "UPDATE ChecklistItem AS i SET position=j.key,deletedAt=NULL,version=version+iif(?1 OR i.id=?2,1,0)
+             FROM json_each(?3) j WHERE i.checklistId=?4 AND i.id=j.value
+               AND (i.deletedAt IS NULL OR i.id=?2) AND (?1 OR i.id=?2 OR i.position<>j.key)
+             RETURNING id,version",
         )
+        .bind(restore)
+        .bind(key)
         .bind(Json(&order))
         .bind(list)
-        .bind(key)
         .fetch_all(db)
         .await?;
+        result.versions = rows
+            .into_iter()
+            .filter(|(id, _)| restore || id == key)
+            .map(|(id, version)| (format!("checklistItem:{id}"), version))
+            .collect();
         result.versions.sort_unstable();
-        result.detail = Some(json!({"detail":snapshot["text"]}));
+        result.detail = Some(if restore {
+            json!({"detail":raw})
+        } else {
+            change("checklistItem", None, Some(&raw))
+        });
     } else {
         let raw = text(&action["text"], 500)?;
         sqlx::query(
@@ -166,7 +172,7 @@ pub(super) async fn apply(
     .fetch_optional(&mut *db)
     .await?
     else {
-        return if restore {
+        return if restore || cmd.action["redo"] == true {
             Err(WriteError::RestoreTargetMissing)
         } else {
             Ok(Mutation::noop())

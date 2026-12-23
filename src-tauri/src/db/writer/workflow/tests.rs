@@ -473,12 +473,21 @@ async fn evaluates_all_conditions_on_live_data_and_rechecks_after_edits() -> Tes
 async fn recovery_uses_the_persisted_origin_and_checks_the_default_first_column() -> Test {
     let mut db = setup().await?;
     run(&mut db, "save", ordinary()).await?;
+    assert!(matches!(
+        run(
+            &mut db,
+            "forged",
+            json!({
+                "type":"ARCHIVE_CARD","cardId":"a","archivedFromColumnId":"done","inverse":true
+            })
+        )
+        .await,
+        Err(WriteError::VersionConflict(1))
+    ));
     run(
         &mut db,
         "archive",
-        json!({
-            "type":"ARCHIVE_CARD","cardId":"a","archivedFromColumnId":"done","inverse":true
-        }),
+        json!({"type":"ARCHIVE_CARD","cardId":"a"}),
     )
     .await?;
     let restore = |column: &str| json!({"type":"UNARCHIVE_CARD","columnId":column,"cardId":"a","inverse":true});
@@ -594,5 +603,97 @@ async fn done_ids_come_only_from_a_readable_schema_even_when_rules_are_disabled(
             .await?;
         assert!(configured_done(&mut db, "b").await?.is_empty());
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn undo_unarchive_proves_the_original_edge_and_preserves_transition_rules() -> Test {
+    let mut db = setup().await?;
+    let graph = workflow(json!([
+        {"id":"start","fromColumnId":"todo","toColumnId":"doing"},
+        {"id":"ship","fromColumnId":"doing","toColumnId":"done"}
+    ]));
+    run(&mut db, "wf", graph).await?;
+    run(
+        &mut db,
+        "put",
+        json!({"type":"ARCHIVE_CARD","cardId":"a","archivedAt":41}),
+    )
+    .await?;
+    run(
+        &mut db,
+        "recover",
+        json!({"type":"UNARCHIVE_CARD","cardId":"a","columnId":"doing"}),
+    )
+    .await?;
+    let mut undo = json!({"type":"ARCHIVE_CARD","cardId":"a","archivedAt":41,
+        "archivedFromColumnId":"todo","inverse":true,"cardUpdatedAt":100});
+    let mut pat = command("undo", undo.clone());
+    pat.actor.token_id = Some("pat".into());
+    assert!(matches!(
+        submit(&mut db, pat).await,
+        Err(WriteError::VersionConflict(3))
+    ));
+    undo["archivedAt"] = json!(42);
+    assert!(matches!(
+        run(&mut db, "undo", undo.clone()).await,
+        Err(WriteError::VersionConflict(3))
+    ));
+    undo["archivedAt"] = json!(41);
+    run(&mut db, "undo", undo).await?;
+    let row: (String, i64) =
+        sqlx::query_as("SELECT archivedFromColumnId,archivedAt FROM Card WHERE id='a'")
+            .fetch_one(&mut db)
+            .await?;
+    assert_eq!(row, ("todo".into(), 41));
+    let failure = rejected(
+        run(
+            &mut db,
+            "unsafe",
+            json!({"type":"UNARCHIVE_CARD","cardId":"a","columnId":"done"}),
+        )
+        .await
+        .unwrap_err(),
+    );
+    assert_eq!(failure["workflow"]["fromColumnId"], "todo");
+    assert_eq!(failure["currentVersion"], 4);
+    Ok(())
+}
+
+#[tokio::test]
+async fn undo_unarchive_into_another_column_then_restore_the_whole_archive_group() -> Test {
+    let mut db = setup().await?;
+    run(
+        &mut db,
+        "group",
+        json!({"type":"ARCHIVE_COLUMN_CARDS","columnId":"todo"}),
+    )
+    .await?;
+    run(
+        &mut db,
+        "recover",
+        json!({"type":"UNARCHIVE_CARD","cardId":"a","columnId":"doing"}),
+    )
+    .await?;
+    run(
+        &mut db,
+        "undo-one",
+        json!({"type":"ARCHIVE_CARD","cardId":"a","archivedAt":100,
+        "archivedFromColumnId":"todo","cardUpdatedAt":100}),
+    )
+    .await?;
+    let mut restore = command(
+        "undo-many",
+        json!({"type":"RESTORE_COLUMN_CARDS",
+        "columnId":"todo","cardIds":["a","b"]}),
+    );
+    restore.if_match_versions.insert("board:b".into(), 3);
+    submit(&mut db, restore).await?;
+    let active: Vec<String> = sqlx::query_scalar(
+        "SELECT id FROM Card WHERE columnId='todo' AND archivedAt IS NULL ORDER BY position,id",
+    )
+    .fetch_all(&mut db)
+    .await?;
+    assert_eq!(active, ["a", "b"]);
     Ok(())
 }

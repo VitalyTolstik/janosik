@@ -113,6 +113,26 @@ async function openDesktop({
   return server;
 }
 
+it("undoes and redoes a committed rename from the desktop header", async () => {
+  const server = await openDesktop();
+  const undo = screen.getByRole("button", { name: "Undo" });
+  const redo = screen.getByRole("button", { name: "Redo" });
+  expect(undo).toBeDisabled();
+  expect(redo).toBeDisabled();
+  fireEvent.click(screen.getByTestId("board-rename"));
+  const input = screen.getByDisplayValue("Board");
+  fireEvent.change(input, { target: { value: "Project" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => expect(server.boards.get("b-1")?.title).toBe("Project"));
+  await waitFor(() => expect(undo).toBeEnabled());
+  fireEvent.click(undo);
+  await waitFor(() => expect(server.boards.get("b-1")?.title).toBe("Board"));
+  await waitFor(() => expect(redo).toBeEnabled());
+  fireEvent.click(redo);
+  await waitFor(() => expect(server.boards.get("b-1")?.title).toBe("Project"));
+  await waitFor(() => expect(redo).toBeDisabled());
+});
+
 function submitDraft(withLabel = false) {
   fireEvent.click(document.querySelector('[data-composer-trigger="todo"]')!);
   const input = screen.getByPlaceholderText(/Enter a title/i);

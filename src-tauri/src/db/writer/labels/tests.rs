@@ -1,6 +1,9 @@
 use super::*;
-use crate::db::{writer::Actor, MIGRATIONS};
-use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions};
+use crate::db::{
+    writer::{command::apply_at, Actor, Receipt},
+    MIGRATIONS,
+};
+use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions, Connection};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -11,7 +14,9 @@ async fn setup() -> Result<SqliteConnection, Box<dyn std::error::Error>> {
         .await?;
     MIGRATIONS.run_direct(None, &mut db, false).await?;
     sqlx::raw_sql(
-        "INSERT INTO Board(id,title,updatedAt) VALUES('b','Board',1),('z','Other',1);
+        "INSERT INTO User(id,email) VALUES('owner','owner@example.invalid');
+         INSERT INTO DesktopProfile(id,ownerId) VALUES(1,'owner');
+         INSERT INTO Board(id,title,updatedAt) VALUES('b','Board',1),('z','Other',1);
          INSERT INTO [Column](id,boardId,title,position,updatedAt,deletedAt)
             VALUES('c','b','To do',0,1,NULL),('h','b','Hidden',1,1,1),('x','z','Other',0,1,NULL);
          INSERT INTO Card(id,columnId,title,position,updatedAt,archivedAt,deletedAt,acceptanceCriteria,definitionOfDone)
@@ -45,10 +50,27 @@ async fn run(db: &mut SqliteConnection, action: Value) -> Result<Mutation, Write
     apply(db, &cmd, 21).await
 }
 
+async fn submit(db: &mut SqliteConnection, id: &str, action: Value) -> Result<Receipt, WriteError> {
+    let mut cmd = command(action);
+    cmd.command_id = id.into();
+    if cmd.action["at"].is_null() {
+        cmd.action["at"] = json!(20);
+    }
+    let mut tx = db.begin().await?;
+    let result = apply_at(&mut tx, cmd, 21, None).await;
+    if result.is_ok() {
+        tx.commit().await?;
+    } else {
+        tx.rollback().await?;
+    }
+    result
+}
+
 #[test]
 fn validate_labels_and_drop_inverse_only_card_stamps() {
     for action in [
         json!({"type":"ADD_LABEL","label":{"id":"a","name":"A","color":"purple"}}),
+        json!({"type":"ADD_LABEL","label":{"id":"a","name":"A","color":"red"},"redo":"true"}),
         json!({"type":"RENAME_LABEL","labelId":"a","name":"😀".repeat(26)}),
         json!({"type":"SET_CARD_LABEL","cardId":"live","labelId":"a","on":1}),
         json!({"type":"SET_CARD_LABEL","cardId":"live","labelId":"a","on":true,"index":-1}),
@@ -126,8 +148,14 @@ async fn delete_and_restore_preserve_scope_order_and_preimage() -> Test {
     let mut db = setup().await?;
     sqlx::query("INSERT INTO CardLabel(cardId,labelId) VALUES('archive','right'),('deleted','right'),('foreign','right')")
         .execute(&mut db).await?;
-    let removed = run(&mut db, json!({"type":"DELETE_LABEL","labelId":"right"})).await?;
-    let snapshot = &removed.extras["preimage"]["labelAssignments"];
+    let removed = submit(
+        &mut db,
+        "delete",
+        json!({"type":"DELETE_LABEL","labelId":"right"}),
+    )
+    .await?
+    .response;
+    let snapshot = &removed["preimage"]["labelAssignments"];
     assert_eq!(
         *snapshot,
         json!([
@@ -136,26 +164,16 @@ async fn delete_and_restore_preserve_scope_order_and_preimage() -> Test {
         ])
     );
     assert_eq!(
-        removed.versions,
-        [
-            ("label:right".into(), 1),
-            ("card:archive".into(), 1),
-            ("card:live".into(), 1)
-        ]
+        removed["versions"],
+        json!({"board:b":1,"label:right":1,"card:archive":1,"card:live":1})
     );
     let remaining: Vec<String> =
         sqlx::query_scalar("SELECT cardId FROM CardLabel WHERE labelId='right' ORDER BY cardId")
             .fetch_all(&mut db)
             .await?;
     assert_eq!(remaining, ["deleted", "foreign"]);
-    let restore = json!({"type":"RESTORE_LABEL","label":{"id":"right","name":"Right","color":"pink","version":900},
-        "index":0,"assignments":snapshot,"inverse":true});
-    let mut foreign = restore.clone();
-    foreign["assignments"][0]["cardId"] = json!("foreign");
-    assert!(matches!(
-        run(&mut db, foreign).await,
-        Err(WriteError::RestoreTargetMissing)
-    ));
+    let restore = json!({"type":"RESTORE_LABEL","label":{"id":"right","name":"Outdated","color":"blue","version":900},
+        "index":0,"assignments":[{"cardId":"foreign","index":12,"updatedAt":500}],"inverse":true});
     let restored = run(&mut db, restore.clone()).await?;
     assert_eq!(
         restored.versions,
@@ -170,17 +188,18 @@ async fn delete_and_restore_preserve_scope_order_and_preimage() -> Test {
         Err(WriteError::RestoreTargetMissing)
     ));
     assert!(sqlx::query_scalar::<_,bool>(
-        "SELECT (SELECT count(*)=2 FROM Card WHERE id IN ('live','archive') AND updatedAt=20 AND lastActorId='owner')
+        "SELECT (SELECT updatedAt=5 AND lastActorId IS NULL FROM Card WHERE id='live')
+           AND (SELECT updatedAt=7 AND lastActorId IS NULL FROM Card WHERE id='archive')
            AND (SELECT count(*)=2 FROM Card WHERE id IN ('foreign','deleted') AND version=0 AND lastActorId IS NULL)
            AND (SELECT count(*)=4 FROM CardLabel WHERE labelId='right')
            AND (SELECT position=1 FROM CardLabel WHERE cardId='live' AND labelId='right')
-           AND (SELECT position=0 FROM Label WHERE id='right')"
+           AND (SELECT position=1 AND name='Right' AND color='pink' FROM Label WHERE id='right')"
     ).fetch_one(&mut db).await?);
     Ok(())
 }
 
 #[tokio::test]
-async fn assignment_limits_apply_to_public_restores_too() -> Test {
+async fn board_limits_and_unverified_legacy_assignments_cannot_be_bypassed() -> Test {
     let mut db = setup().await?;
     sqlx::raw_sql(
         "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<48)
@@ -205,7 +224,110 @@ async fn assignment_limits_apply_to_public_restores_too() -> Test {
         .await?;
     assert!(matches!(
         run(&mut db, restore).await,
-        Err(WriteError::Wip(_, 0))
+        Err(WriteError::RestoreTargetMissing)
     ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn undo_requires_the_original_order_and_keeps_newer_card_stamps() -> Test {
+    let mut db = setup().await?;
+    submit(
+        &mut db,
+        "delete",
+        json!({"type":"DELETE_LABEL","labelId":"right"}),
+    )
+    .await?;
+    let restore = json!({"type":"RESTORE_LABEL","label":{"id":"right","name":"Right","color":"pink"},"index":0});
+    let set = |on: bool| json!({"type":"SET_CARD_LABEL","cardId":"live","labelId":"left","on":on});
+    submit(&mut db, "detach", set(false)).await?;
+    assert!(matches!(
+        submit(&mut db, "restore", restore.clone()).await,
+        Err(WriteError::VersionConflict(2))
+    ));
+    let undone = submit(&mut db, "reattach", set(true)).await?;
+    assert_eq!(undone.response["seq"], 3);
+    let restored = submit(&mut db, "restore", restore).await?;
+    assert_eq!(restored.response["versions"]["card:live"], 4);
+    assert!(sqlx::query_scalar::<_,bool>(
+        "SELECT updatedAt=20 AND lastActorId='owner'
+           AND (SELECT group_concat(labelId,',' ORDER BY position)='left,right' FROM CardLabel WHERE cardId='live')
+         FROM Card WHERE id='live'"
+    ).fetch_one(&mut db).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn label_restore_preserves_a_subsequent_touch_without_a_version_bump() -> Test {
+    let mut db = setup().await?;
+    submit(
+        &mut db,
+        "delete",
+        json!({"type":"DELETE_LABEL","labelId":"right"}),
+    )
+    .await?;
+    let touch = submit(
+        &mut db,
+        "touch",
+        json!({"type":"TOUCH_CARD","cardId":"live","at":30}),
+    )
+    .await?;
+    assert_eq!(touch.response["versions"]["card:live"], 1);
+    submit(&mut db,"restore",json!({"type":"RESTORE_LABEL","label":{"id":"right","name":"Right","color":"pink"},"index":0})).await?;
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT version=2 AND updatedAt=30 AND lastActorId='owner' FROM Card WHERE id='live'"
+        )
+        .fetch_one(&mut db)
+        .await?
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn redo_requires_a_real_create_and_reuses_the_original_slot() -> Test {
+    let mut db = setup().await?;
+    let add = json!({"type":"ADD_LABEL","label":{"id":"tag","name":" New ","color":"teal"}});
+    submit(&mut db, "create", add.clone()).await?;
+    let mut collision = add.clone();
+    collision["label"]["name"] = json!("No-op");
+    let noop = submit(&mut db, "duplicate", collision.clone()).await?;
+    assert_eq!(noop.response["versions"], json!({}));
+    submit(
+        &mut db,
+        "delete",
+        json!({"type":"DELETE_LABEL","labelId":"tag"}),
+    )
+    .await?;
+    submit(
+        &mut db,
+        "append",
+        json!({"type":"ADD_LABEL","label":{"id":"tail","name":"Tail","color":"pink"}}),
+    )
+    .await?;
+    assert!(matches!(
+        submit(&mut db, "plain", add.clone()).await,
+        Err(WriteError::IdConflict(4))
+    ));
+    collision["redo"] = json!(true);
+    assert!(matches!(
+        submit(&mut db, "forged", collision).await,
+        Err(WriteError::IdConflict(4))
+    ));
+    let mut redo = add.clone();
+    redo["redo"] = json!(true);
+    let saved = submit(&mut db, "redo", redo.clone()).await?;
+    assert_eq!(saved.response["seq"], 5);
+    assert_eq!(saved.response["versions"]["label:tag"], 2);
+    assert!(submit(&mut db, "redo", redo).await?.replayed);
+    assert!(matches!(
+        submit(&mut db, "redo", add).await,
+        Err(WriteError::IdentityConflict)
+    ));
+    assert!(sqlx::query_scalar::<_,bool>(
+        "SELECT (SELECT name='New' AND color='teal' AND version=2 FROM Label WHERE id='tag')
+            AND (SELECT group_concat(id,',' ORDER BY position)='left,right,tag,tail' FROM Label WHERE boardId='b' AND deletedAt IS NULL)
+            AND (SELECT count(*)=5 FROM Command)"
+    ).fetch_one(&mut db).await?);
     Ok(())
 }
