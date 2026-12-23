@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 
 import { useToast } from "@/components/Toast";
@@ -11,10 +11,12 @@ export function TokenReveal({
   token,
   onDone,
   replaced = false,
+  children,
 }: {
   token: string;
   onDone: () => void;
   replaced?: boolean;
+  children?: ReactNode;
 }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -69,7 +71,14 @@ export function TokenReveal({
           )}
         </Button>
       </div>
-      <div className="flex justify-end">
+      {children}
+      <div
+        className={
+          children
+            ? "sticky bottom-0 flex justify-end border-t bg-surface py-3"
+            : "flex justify-end"
+        }
+      >
         <Button
           type="button"
           className="max-lg:min-h-11"

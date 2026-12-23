@@ -55,6 +55,27 @@ function trackBlobUrls() {
   return { createObjectURL, revokeObjectURL };
 }
 
+it("keeps a pending delete in its card when workflow covers it", async () => {
+  const user = userEvent.setup();
+  await openDesktop(fixture().handle);
+  fireEvent.click(screen.getByTestId("card-title"));
+  const card = within(await desktopPanel());
+  await user.click(await card.findByRole("button", { name: "Card actions" }));
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Delete card" }),
+  );
+  const prompt = await card.findByRole("group", { name: "Delete this card?" });
+  fireEvent.click(screen.getByTestId("board-settings-trigger"));
+  const workflow = await desktopPanel("desktop-workflow-panel");
+  const expand = screen.queryByTestId("filter-search-expand");
+  if (expand) fireEvent.click(expand);
+  fireEvent.change(await screen.findByTestId("filter-search-input"), {
+    target: { value: "Local" },
+  });
+  expect(workflow).not.toHaveTextContent("Delete this card?");
+  expect(prompt).not.toBeVisible();
+});
+
 it("replays one multipart upload, previews, downloads and deletes the file without a public URL", async () => {
   const server = fixture();
   const user = userEvent.setup();

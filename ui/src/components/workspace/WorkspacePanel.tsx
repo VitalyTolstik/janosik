@@ -383,6 +383,10 @@ export function WorkspacePanel({
           {children}
         </div>
       </div>
+      <div
+        data-panel-confirmations=""
+        className="max-h-[50dvh] shrink-0 overflow-y-auto empty:hidden"
+      />
       {footer ? (
         <section className="workspace-panel-scope">
           <footer className="workspace-panel-footer">{footer}</footer>

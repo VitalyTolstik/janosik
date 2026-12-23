@@ -153,7 +153,7 @@
     max(16px, env(safe-area-inset-right));
 }
 
-.workspace-panel-scroll:last-child {
+.workspace-panel-scroll:has(+ [data-panel-confirmations]:last-child:empty) {
   padding-bottom: env(safe-area-inset-bottom);
 }
 

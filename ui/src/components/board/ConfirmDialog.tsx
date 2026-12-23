@@ -1,4 +1,10 @@
-import { useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import {
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { TriangleAlert } from "lucide-react";
 import { createPortal } from "react-dom";
 import { localTransport } from "@/utils/transport-readiness";
@@ -79,14 +85,8 @@ export function ConfirmDialog({
       </Button>
     </div>
   );
-  const inlineHost =
-    localTransport && open && !presentation && workspace?.open
-      ? workspace.outlet?.querySelector<HTMLElement>(
-          "[data-workspace-panel]:not([hidden])",
-        )
-      : null;
-  if (workspace && (presentation === "inline" || inlineHost)) {
-    const prompt = (
+  if (workspace && presentation === "inline") {
+    return open ? (
       <InlineConfirmation
         title={title}
         description={description}
@@ -96,9 +96,20 @@ export function ConfirmDialog({
         {children}
         {actions}
       </InlineConfirmation>
+    ) : null;
+  }
+  if (workspace && localTransport && !presentation && open) {
+    return (
+      <DesktopConfirmation
+        title={title}
+        description={description}
+        onOpenChange={onOpenChange}
+        onClosed={onClosed}
+      >
+        {children}
+        {actions}
+      </DesktopConfirmation>
     );
-    if (inlineHost) return createPortal(prompt, inlineHost);
-    return open ? prompt : null;
   }
   if (workspace && (presentation === "panel" || localTransport)) {
     return (
@@ -134,6 +145,49 @@ export function ConfirmDialog({
         <DialogFooter>{actions}</DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function DesktopConfirmation({
+  title,
+  description,
+  onOpenChange,
+  onClosed,
+  children,
+}: Pick<
+  ConfirmDialogProps,
+  "title" | "description" | "onOpenChange" | "onClosed" | "children"
+>) {
+  const workspace = useOptionalWorkspacePanel();
+  // Capture the owner once. A suspended panel keeps its own prompts.
+  const [host] = useState(() =>
+    workspace?.outlet?.querySelector<HTMLElement>(
+      "[data-workspace-panel]:not([hidden]) > [data-panel-confirmations]",
+    ),
+  );
+  if (!host) {
+    return (
+      <WorkspaceDialog
+        open
+        title={title}
+        description={description}
+        onOpenChange={onOpenChange}
+        icon={TriangleAlert}
+      >
+        {children}
+      </WorkspaceDialog>
+    );
+  }
+  return createPortal(
+    <InlineConfirmation
+      title={title}
+      description={description}
+      onCancel={() => onOpenChange(false)}
+      onClosed={onClosed}
+    >
+      {children}
+    </InlineConfirmation>,
+    host,
   );
 }
 

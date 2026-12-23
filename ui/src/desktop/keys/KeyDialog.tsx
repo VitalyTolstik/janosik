@@ -97,18 +97,17 @@ export function KeyDialog({
       }}
     >
       {reveal ? (
-        <>
+        <TokenReveal
+          token={phase.secret}
+          onDone={close}
+          replaced={action.kind === "replace"}
+        >
           <McpSecret
             profile={profile}
             onChange={onProfile}
             secret={phase.secret}
           />
-          <TokenReveal
-            token={phase.secret}
-            onDone={close}
-            replaced={action.kind === "replace"}
-          />
-        </>
+        </TokenReveal>
       ) : (
         <>
           {action.kind === "create" && confirmUrl && (

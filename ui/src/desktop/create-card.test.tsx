@@ -95,7 +95,7 @@ async function openDesktop({
     }
     if (init?.method !== "POST") return response;
     const { action } = JSON.parse(String(init.body)) as CommandRequest;
-    if (action.type !== "ADD_CARD") return response;
+    if (action?.type !== "ADD_CARD") return response;
     const id = action.newCardId;
     saved.cards[id].issueKey ??=
       `JAN-${String(Object.keys(saved.cards).length).padStart(3, "0")}`;
@@ -113,6 +113,25 @@ async function openDesktop({
   await mountWorkspace();
   return server;
 }
+
+it("keeps the active key form when the board filter changes", async () => {
+  await openDesktop();
+  fireEvent.click(screen.getByTestId("desktop-agents-toggle"));
+  fireEvent.click(await screen.findByTestId("desktop-key-create"));
+  const name = await screen.findByTestId("desktop-key-name");
+  fireEvent.change(name, { target: { value: "Local agent" } });
+  const expand = screen.queryByTestId("filter-search-expand");
+  if (expand) fireEvent.click(expand);
+  const filter = await screen.findByTestId("filter-search-input");
+  fireEvent.change(filter, { target: { value: "ticket" } });
+  expect(filter).toHaveValue("ticket");
+  expect(screen.getByTestId("desktop-key-name")).toHaveValue("Local agent");
+  fireEvent.click(screen.getByTestId("desktop-key-submit"));
+  const secret = await screen.findByTestId("token-reveal");
+  fireEvent.change(filter, { target: { value: "next" } });
+  expect(screen.getByTestId("token-reveal")).toBe(secret);
+  expect(screen.getByTestId("token-done").parentElement).toHaveClass("sticky");
+});
 
 it("undoes and redoes a committed rename from the desktop header", async () => {
   const server = await openDesktop();

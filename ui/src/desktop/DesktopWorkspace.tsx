@@ -164,7 +164,6 @@ function Workspace() {
     dismissRecoveryNotice,
   } = useBoard();
   const location = useLocation();
-  const { search } = location;
   const { address, routePanel, back, workspaceSearch } =
     useWorkspaceNavigation(board);
   const navigate = useNavigate();
@@ -175,7 +174,7 @@ function Workspace() {
   const agents =
     address.screen?.kind === "agents" || address.screen?.kind === "agent";
   const inbox = address.screen?.kind === "inbox";
-  const agentBoard = new URLSearchParams(search).get("board");
+  const agentBoard = address.params.get("board");
   const agentBoardId =
     boards.find((item) => item.id === agentBoard)?.id ?? board?.id;
   const chrome = (
@@ -281,7 +280,14 @@ function Workspace() {
             {inbox ? (
               <InboxPage embedded />
             ) : (
-              <Agents key={search} boardId={agentBoardId} />
+              <Agents
+                key={JSON.stringify([
+                  agentBoardId,
+                  address.params.get("section"),
+                  address.params.get("approval"),
+                ])}
+                boardId={agentBoardId}
+              />
             )}
           </Suspense>
         </WorkspacePanel>
