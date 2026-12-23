@@ -39,8 +39,6 @@ Lite provides a local Streamable HTTP MCP endpoint while the app is running. To 
 
 Start Lite before the client and disable automatic reconnection while Lite is closed. Another process could listen on the same port. Use the exact address shown in Lite, for example `http://127.0.0.1:3847/mcp`. If Lite reports a changed address, it has revoked the previous keys. Update each client’s template and create a fresh key for it.
 
-[Work with AI agents in Lite](https://janosik.app/ru/guides/lite-agents.html) covers approvals, sessions and rollback with interactive examples in Russian.
-
 ## Move a board
 
 Open **Board files** in Lite. Transfer one board at a time.
