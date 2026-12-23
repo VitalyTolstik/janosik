@@ -16,6 +16,19 @@
       const { stream, error } = window.__jdSmoke;
       step = 10 + stream + error * 10;
       if (!AbortSignal.any) step = 40;
+      const { readers, received, bytes, summary } = window.__jdSmoke;
+      if (stream === 2) {
+        step =
+          50 +
+          Math.min(readers, 3) +
+          4 * Number(bytes) +
+          8 * Number(received) +
+          16 * Number(summary);
+        if (document.querySelector('[data-testid="card-title"]')) step += 32;
+        const counter = document.querySelector('[data-testid="column-wip"]');
+        if (!counter) step += 128;
+        else if (counter.textContent.includes("1")) step += 64;
+      }
     }
     check(false);
   };
@@ -104,7 +117,10 @@
         (el) => el.textContent === title && el.getClientRects().length > 0,
       ),
     );
+    step = 41;
     check(window.__jdSmoke.stream === 2);
+    step = 42;
+    check(window.__jdSmoke.received);
     step = 0;
   } finally {
     document.title = "JD-probe-" + step + "-" + status;
