@@ -58,7 +58,6 @@ import { useTouchDrag } from "@/hooks/use-touch-drag";
 import { cn } from "@/lib/utils";
 import { formatDateOnly, formatTime, useHour12, useI18n } from "@/i18n";
 import { useBoard, type CardSubmission } from "@/store/BoardContext";
-import { localTransport } from "@/utils/transport-readiness";
 import {
   LABEL_COLOR_DOT,
   type Card,
@@ -74,6 +73,7 @@ import {
 import { CardContextMenu } from "@/components/board/CardContextMenu";
 import { dueStatus } from "@/utils/due-date";
 import { formatTimeOfDay } from "@/utils/time";
+import { localTransport } from "@/utils/transport-readiness";
 
 /** Stable empty list, so the label resolver survives a board-less render. */
 const NO_LABELS: Label[] = [];
@@ -524,12 +524,6 @@ export function CalendarView({
   ): CardSubmission => {
     const trimmed = title.trim();
     if (!trimmed) return { ok: false };
-    // Calendar creation also needs SET_CARD_DUE_DATE. Until it is available
-    // locally, keep the draft instead of committing an undated card.
-    if (localTransport) {
-      toast.error(t("desktop.calendarUnavailable"));
-      return { ok: false };
-    }
     const column =
       board.columns.find((c) => c.id === columnId) ?? board.columns[0];
     if (!column) return { ok: false };
@@ -1273,7 +1267,11 @@ function DayComposer({
   onCancel: () => void;
 }) {
   const { t } = useI18n();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState<{
+    title: string;
+    retryDueDate?: () => CardSubmission;
+  }>({ title: "" });
+  const { title, retryDueDate } = draft;
   // Default to the first column with room — a full default column would
   // only produce a disabled submit.
   const [columnId, setColumnId] = useState(
@@ -1292,13 +1290,29 @@ function DayComposer({
   const selectedColumn = columns.find((col) => col.id === columnId);
   // The reducer refuses an add into a full column — the composer says so
   // up front instead of letting the user type into a dead submit.
-  const selectedFull = selectedColumn?.full ?? true;
+  // Setting a date does not consume another slot, even if this card filled it.
+  const selectedFull = !retryDueDate && (selectedColumn?.full ?? true);
   const submit = () => {
-    const trimmed = draft.trim();
+    const trimmed = title.trim();
     if (!trimmed || selectedFull) return;
     submitCard(
-      () => onSubmit(trimmed, selectedLabels, columnId),
-      () => setDraft(""),
+      () => {
+        if (retryDueDate) return retryDueDate();
+        const result = onSubmit(trimmed, selectedLabels, columnId);
+        if (!localTransport || !(result instanceof Promise)) return result;
+        return result.then((outcome) => {
+          if (!outcome.ok && outcome.retryDueDate) {
+            // A cancelled or edited draft must never target the previous card.
+            setDraft((current) =>
+              current === draft
+                ? { title, retryDueDate: outcome.retryDueDate }
+                : current,
+            );
+          }
+          return outcome;
+        });
+      },
+      () => setDraft({ title: "" }),
       onCreated,
     );
   };
@@ -1309,20 +1323,20 @@ function DayComposer({
         name="day-composer"
         ref={inputRef}
         aria-describedby={feedback.describedBy}
-        value={draft}
+        value={title}
         readOnly={pending}
         maxLength={LIMITS.cardTitle}
         data-testid="day-composer-input"
         aria-label={t("composer.add")}
         placeholder={t("composer.placeholder")}
         className="h-7 text-ui-body"
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => setDraft({ title: e.target.value })}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             submit();
           }
           if (e.key === "Escape") {
-            setDraft("");
+            setDraft({ title: "" });
             clearLabels();
             (e.target as HTMLElement).blur();
           }
@@ -1335,7 +1349,7 @@ function DayComposer({
             size="sm"
             className="h-7 w-full justify-start text-ui-body"
             data-testid="day-composer-column"
-            disabled={pending}
+            disabled={pending || !!retryDueDate}
           >
             {selectedColumn?.title ?? "—"}
           </Button>
@@ -1366,11 +1380,16 @@ function DayComposer({
         </DropdownMenuContent>
       </DropdownMenu>
       {feedback.alert}
+      {retryDueDate && (
+        <p role="alert" className="text-ui-meta text-destructive">
+          {t("desktop.calendarDueFailed")}
+        </p>
+      )}
       <ComposerLabelPicker
         labels={labels}
         selected={selectedLabels}
         onToggle={toggleLabel}
-        disabled={pending}
+        disabled={pending || !!retryDueDate}
         testId="day-composer-labels"
       />
       {/* Same Add/Cancel pair as the board composer — Cancel just
@@ -1379,7 +1398,7 @@ function DayComposer({
         <Button
           size="sm"
           className="h-7 flex-1 text-ui-label"
-          disabled={pending || !draft.trim() || selectedFull}
+          disabled={pending || !title.trim() || selectedFull}
           title={
             selectedFull
               ? t("limits.columnFull", { limit: LIMITS.cardsPerColumn })
@@ -1387,14 +1406,14 @@ function DayComposer({
           }
           onClick={submit}
         >
-          {t("composer.submit")}
+          {t(retryDueDate ? "sync.retry" : "composer.submit")}
         </Button>
         <Button
           size="sm"
           variant="ghost"
           className="h-7 text-ui-body text-muted-foreground hover:text-foreground"
           onClick={() => {
-            setDraft("");
+            setDraft({ title: "" });
             clearLabels();
             onCancel();
           }}

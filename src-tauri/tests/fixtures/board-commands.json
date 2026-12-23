@@ -1,0 +1,513 @@
+{
+  "board": {
+    "id": "board",
+    "title": "Draft",
+    "createdAt": 1000,
+    "updatedAt": 1000,
+    "columns": [],
+    "cards": {},
+    "labels": []
+  },
+  "steps": [
+    {
+      "action": {
+        "type": "RENAME_BOARD",
+        "at": 1001,
+        "title": "  Delivery  "
+      },
+      "expect": {
+        "/title": "Delivery"
+      }
+    },
+    {
+      "action": {
+        "type": "ADD_COLUMN",
+        "at": 1002,
+        "newColumnId": "todo",
+        "title": "  Inbox "
+      },
+      "expect": {
+        "/columns/0/title": "Inbox",
+        "/columns/0/createdAt": 1002,
+        "/columns/0/cardIds": []
+      }
+    },
+    {
+      "action": {
+        "type": "ADD_COLUMN",
+        "at": 1003,
+        "newColumnId": "work",
+        "title": "Doing"
+      },
+      "expect": {
+        "/columns/1/id": "work"
+      }
+    },
+    {
+      "action": {
+        "type": "RENAME_COLUMN",
+        "at": 1004,
+        "columnId": "work",
+        "title": " In progress "
+      },
+      "expect": {
+        "/columns/1/title": "In progress"
+      }
+    },
+    {
+      "action": {
+        "type": "MOVE_COLUMN",
+        "at": 1005,
+        "columnId": "work",
+        "fromIndex": 1,
+        "toIndex": 0
+      },
+      "expect": {
+        "/columns/0/id": "work",
+        "/columns/1/id": "todo"
+      }
+    },
+    {
+      "action": {
+        "type": "SET_COLUMN_ACCENT",
+        "at": 1006,
+        "columnId": "todo",
+        "accent": {
+          "type": "color",
+          "value": "teal"
+        }
+      },
+      "expect": {
+        "/columns/1/accent": {
+          "type": "color",
+          "value": "teal"
+        }
+      }
+    },
+    {
+      "action": {
+        "type": "SET_BOARD_COLUMN_STYLE",
+        "at": 1007,
+        "columnStyle": "rail"
+      },
+      "expect": {
+        "/columnStyle": "rail"
+      }
+    },
+    {
+      "action": {
+        "type": "ADD_CARD",
+        "at": 1008,
+        "newCardId": "a",
+        "columnId": "todo",
+        "title": "  First  ",
+        "activityIds": ["create-a"]
+      },
+      "issueKeys": {
+        "a": "JAN-001"
+      },
+      "expect": {
+        "/columns/1/cardIds": ["a"],
+        "/cards/a/title": "First",
+        "/cards/a/createdAt": 1008,
+        "/cards/a/updatedAt": 1008
+      }
+    },
+    {
+      "action": {
+        "type": "UPDATE_CARD",
+        "at": 1009,
+        "cardId": "a",
+        "title": "Bravo",
+        "description": "  План 🚀\nTwo steps  ",
+        "quiet": true,
+        "activityIds": ["rename-a", "describe-a"]
+      },
+      "expect": {
+        "/cards/a/title": "Bravo",
+        "/cards/a/description": "План 🚀\nTwo steps",
+        "/cards/a/updatedAt": 1008
+      }
+    },
+    {
+      "action": {
+        "type": "TOUCH_CARD",
+        "at": 1010,
+        "cardId": "a"
+      },
+      "expect": {
+        "/cards/a/updatedAt": 1010
+      }
+    },
+    {
+      "action": {
+        "type": "ADD_CARD",
+        "at": 1011,
+        "newCardId": "b",
+        "columnId": "todo",
+        "title": "Alpha",
+        "atIndex": 0
+      },
+      "issueKeys": {
+        "b": "JAN-002"
+      },
+      "expect": {
+        "/columns/1/cardIds": ["b", "a"]
+      }
+    },
+    {
+      "action": {
+        "type": "MOVE_CARD",
+        "at": 1012,
+        "cardId": "b",
+        "fromColumnId": "todo",
+        "fromIndex": 0,
+        "toColumnId": "todo",
+        "toIndex": 1
+      },
+      "expect": {
+        "/columns/1/cardIds": ["a", "b"],
+        "/cards/b/updatedAt": 1011
+      }
+    },
+    {
+      "action": {
+        "type": "SORT_COLUMN",
+        "at": 1013,
+        "columnId": "todo",
+        "sortBy": "title"
+      },
+      "expect": {
+        "/columns/1/cardIds": ["b", "a"]
+      }
+    },
+    {
+      "action": {
+        "type": "SET_COLUMN_CARD_ORDER",
+        "at": 1014,
+        "columnId": "todo",
+        "cardIds": ["a", "b"]
+      },
+      "expect": {
+        "/columns/1/cardIds": ["a", "b"]
+      }
+    },
+    {
+      "action": {
+        "type": "SET_CARD_DUE_DATE",
+        "at": 1015,
+        "cardId": "a",
+        "dueDate": 1700000000000
+      },
+      "expect": {
+        "/cards/a/dueDate": 1700000000000,
+        "/cards/a/updatedAt": 1015
+      }
+    },
+    {
+      "action": {
+        "type": "SET_CARD_PRIORITY",
+        "at": 1016,
+        "cardId": "a",
+        "priority": "high"
+      },
+      "expect": {
+        "/cards/a/priority": "high"
+      }
+    },
+    {
+      "action": {
+        "type": "SET_CARD_ASSIGN",
+        "at": 1017,
+        "cardId": "a",
+        "assigneeId": "owner"
+      },
+      "expect": {
+        "/cards/a/assigneeId": "owner"
+      }
+    },
+    {
+      "action": {
+        "type": "SET_CARD_COVER",
+        "at": 1018,
+        "cardId": "a",
+        "cover": {
+          "type": "gradient",
+          "value": "ocean"
+        }
+      },
+      "expect": {
+        "/cards/a/cover": {
+          "type": "gradient",
+          "value": "ocean"
+        }
+      }
+    },
+    {
+      "action": {
+        "type": "SET_CARD_TASK_SPEC",
+        "at": 1019,
+        "cardId": "a",
+        "acceptanceCriteria": ["Open offline"],
+        "definitionOfDone": ["Tested", "Reviewed"]
+      },
+      "expect": {
+        "/cards/a/acceptanceCriteria": ["Open offline"],
+        "/cards/a/definitionOfDone": ["Tested", "Reviewed"],
+        "/cards/a/updatedAt": 1019
+      }
+    },
+    {
+      "action": {
+        "type": "DUPLICATE_CARD",
+        "at": 1020,
+        "cardId": "a",
+        "newCardId": "c",
+        "title": "Charlie"
+      },
+      "issueKeys": {
+        "c": "JAN-003"
+      },
+      "expect": {
+        "/columns/1/cardIds": ["a", "c", "b"],
+        "/cards/c/title": "Charlie",
+        "/cards/c/createdAt": 1020,
+        "/cards/c/description": "План 🚀\nTwo steps",
+        "/cards/c/priority": "high",
+        "/cards/c/dueDate": 1700000000000,
+        "/cards/c/cover/value": "ocean",
+        "/cards/c/assigneeId": "owner",
+        "/cards/c/acceptanceCriteria": ["Open offline"],
+        "/cards/a/issueKey": "JAN-001"
+      }
+    },
+    {
+      "action": {
+        "type": "MOVE_CARD",
+        "at": 1021,
+        "cardId": "a",
+        "fromColumnId": "todo",
+        "fromIndex": 0,
+        "toColumnId": "work",
+        "toIndex": 0,
+        "activityIds": ["move-a"]
+      },
+      "expect": {
+        "/columns/0/cardIds": ["a"],
+        "/columns/1/cardIds": ["c", "b"],
+        "/cards/a/updatedAt": 1019
+      }
+    },
+    {
+      "action": {
+        "type": "ARCHIVE_CARD",
+        "at": 1022,
+        "cardId": "a"
+      },
+      "expect": {
+        "/columns/0/cardIds": [],
+        "/cards/a/archivedAt": 1022,
+        "/cards/a/archivedFromColumnId": "work",
+        "/cards/a/updatedAt": 1022
+      }
+    },
+    {
+      "action": {
+        "type": "UNARCHIVE_CARD",
+        "at": 1023,
+        "cardId": "a",
+        "columnId": "work"
+      },
+      "expect": {
+        "/columns/0/cardIds": ["a"],
+        "/cards/a/archivedAt": null,
+        "/cards/a/archivedFromColumnId": null,
+        "/cards/a/updatedAt": 1023,
+        "/cards/a/issueKey": "JAN-001"
+      }
+    },
+    {
+      "action": {
+        "type": "DUPLICATE_COLUMN",
+        "at": 1024,
+        "columnId": "todo",
+        "newColumnId": "copy",
+        "newCardIds": ["d", "e"],
+        "title": "Copy"
+      },
+      "issueKeys": {
+        "d": "JAN-004",
+        "e": "JAN-005"
+      },
+      "expect": {
+        "/columns/2/id": "copy",
+        "/columns/2/cardIds": ["d", "e"],
+        "/columns/2/accent/value": "teal",
+        "/cards/d/title": "Charlie",
+        "/cards/d/definitionOfDone": ["Tested", "Reviewed"],
+        "/cards/e/title": "Alpha",
+        "/cards/e/createdAt": 1024
+      }
+    },
+    {
+      "action": {
+        "type": "DELETE_COLUMN",
+        "at": 1025,
+        "columnId": "copy"
+      },
+      "expect": {
+        "/columns/2": null,
+        "/cards/d": null,
+        "/cards/e": null,
+        "/columns/1/cardIds": ["c", "b"]
+      }
+    },
+    {
+      "action": {
+        "type": "ARCHIVE_COLUMN_CARDS",
+        "at": 1026,
+        "columnId": "todo",
+        "activityIds": ["archive-c", "archive-b"]
+      },
+      "expect": {
+        "/columns/1/cardIds": [],
+        "/cards/c/archivedAt": 1026,
+        "/cards/b/archivedAt": 1026,
+        "/cards/b/archivedFromColumnId": "todo"
+      }
+    },
+    {
+      "action": {
+        "type": "UNARCHIVE_CARD",
+        "at": 1027,
+        "cardId": "b",
+        "columnId": "work",
+        "index": 0
+      },
+      "expect": {
+        "/columns/0/cardIds": ["b", "a"],
+        "/cards/b/issueKey": "JAN-002",
+        "/cards/b/archivedAt": null
+      }
+    },
+    {
+      "action": {
+        "type": "DELETE_CARD",
+        "at": 1028,
+        "cardId": "b"
+      },
+      "expect": {
+        "/columns/0/cardIds": ["a"],
+        "/cards/b": null
+      }
+    },
+    {
+      "action": {
+        "type": "UPDATE_CARD",
+        "at": 1029,
+        "cardId": "a",
+        "description": ""
+      },
+      "expect": {
+        "/cards/a/description": null,
+        "/cards/a/updatedAt": 1029,
+        "/cards/c/description": "План 🚀\nTwo steps"
+      }
+    },
+    {
+      "action": {
+        "type": "SET_CARD_PRIORITY",
+        "at": 1030,
+        "cardId": "a",
+        "priority": "medium"
+      },
+      "expect": {
+        "/cards/a/priority": null,
+        "/cards/c/priority": "high"
+      }
+    },
+    {
+      "action": {
+        "type": "SET_CARD_ASSIGN",
+        "at": 1031,
+        "cardId": "a",
+        "assigneeId": null
+      },
+      "expect": {
+        "/cards/a/assigneeId": null
+      }
+    },
+    {
+      "action": {
+        "type": "SET_CARD_DUE_DATE",
+        "at": 1032,
+        "cardId": "a"
+      },
+      "expect": {
+        "/cards/a/dueDate": null
+      }
+    },
+    {
+      "action": {
+        "type": "SET_CARD_COVER",
+        "at": 1033,
+        "cardId": "a"
+      },
+      "expect": {
+        "/cards/a/cover": null
+      }
+    },
+    {
+      "action": {
+        "type": "SET_CARD_TASK_SPEC",
+        "at": 1034,
+        "cardId": "a",
+        "acceptanceCriteria": []
+      },
+      "expect": {
+        "/cards/a/acceptanceCriteria": null,
+        "/cards/a/definitionOfDone": ["Tested", "Reviewed"]
+      }
+    },
+    {
+      "action": {
+        "type": "ADD_CARD",
+        "at": 1035,
+        "newCardId": "f",
+        "columnId": "todo",
+        "title": "Fresh key"
+      },
+      "issueKeys": {
+        "f": "JAN-006"
+      },
+      "expect": {
+        "/columns/1/cardIds": ["f"],
+        "/cards/c/issueKey": "JAN-003",
+        "/cards/c/archivedAt": 1026
+      }
+    },
+    {
+      "action": {
+        "type": "ARCHIVE_BOARD",
+        "at": 1036
+      },
+      "expect": {
+        "/archivedAt": 1036
+      }
+    },
+    {
+      "action": {
+        "type": "UNARCHIVE_BOARD",
+        "at": 1037
+      },
+      "expect": {
+        "/archivedAt": null,
+        "/title": "Delivery",
+        "/columns/0/cardIds": ["a"],
+        "/columns/1/cardIds": ["f"],
+        "/cards/a/issueKey": "JAN-001",
+        "/cards/f/issueKey": "JAN-006"
+      }
+    }
+  ]
+}

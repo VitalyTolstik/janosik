@@ -276,3 +276,183 @@ async fn incomplete_and_exhausted_namespaces_never_issue_a_new_key() -> Test {
     s.close().await;
     Ok(())
 }
+
+// The nested IDs below come from shared duplicateChecklistId with a UTF-16 surrogate pair.
+#[tokio::test]
+async fn copies_keep_nested_content_but_receive_distinct_keys_and_no_lease() -> Test {
+    let dir = tempdir()?;
+    let s = Site::new(dir.path()).await;
+    let db = &s.profile.pool;
+    let original = add(&s, 0, "original").await;
+    let col = &original["action"]["columnId"];
+    assert_eq!(s.send(with(s.owner(), &original)).await.status(), 200);
+    sqlx::raw_sql(
+        "UPDATE Card SET description='text',priority='low',claimedBy='agent',leaseUntil=9999;
+         INSERT INTO Checklist(id,cardId,title,position) VALUES ('old','original','Tasks',10),('gone','original','deleted',2);
+         UPDATE Checklist SET deletedAt=1 WHERE id='gone';
+         INSERT INTO ChecklistItem(id,checklistId,text,done,position) VALUES
+           ('item','old','First',1,5),('gone','old','Removed',0,1);
+         UPDATE ChecklistItem SET deletedAt=1 WHERE id='gone';
+         INSERT INTO Label(id,boardId,name,color,position) SELECT 'lbl',id,'Label','rose',0 FROM Board;
+         INSERT INTO CardLabel(cardId,labelId,position) VALUES('original','lbl',0);"
+    ).execute(db).await?;
+    let copy = json!({"commandId":"copy","action":{"type":"DUPLICATE_CARD","cardId":"original",
+        "newCardId":"копия-😀","title":"  New card ","at":3}});
+    let receipt = value(s.send(with(s.owner(), &copy)).await).await;
+    assert_eq!(receipt["issueKeys"], json!({"копия-😀":"JAN-002"}));
+    assert_eq!(value(s.send(with(s.owner(), &copy)).await).await, receipt);
+    let cloned:(String,String,i64,String,bool,bool)=sqlx::query_as(
+        "SELECT title,description,position,priority,claimedBy IS NULL,leaseUntil IS NULL FROM Card WHERE issueKey='JAN-002'"
+    ).fetch_one(db).await?;
+    assert_eq!(
+        cloned,
+        (
+            "New card".into(),
+            "text".into(),
+            1,
+            "low".into(),
+            true,
+            true
+        )
+    );
+    let children:Vec<(String,String,bool,String)>=sqlx::query_as(
+        "SELECT l.id,i.id,i.done,cl.labelId FROM Checklist l JOIN ChecklistItem i ON i.checklistId=l.id
+         JOIN CardLabel cl ON cl.cardId=l.cardId WHERE l.cardId='копия-😀'"
+    ).fetch_all(db).await?;
+    let list = "dup-cf907d659298ea1f10273a55399a0b86~cl~0";
+    assert_eq!(
+        children,
+        vec![(list.into(), format!("{list}~i~0"), true, "lbl".into())]
+    );
+    assert_eq!(receipt["versions"][format!("checklist:{list}")], 0);
+    let mut group = json!({"commandId":"copy-column","action":{"type":"DUPLICATE_COLUMN","columnId":col,
+        "newColumnId":"copy","newCardIds":["one","two"],"at":4}});
+    // A conflicting id or insufficient remaining key space must roll back the
+    // inserted column, any shifted neighbor and the entire reserved range.
+    group["action"]["newCardIds"][1] = json!("original");
+    assert_eq!(s.send(with(s.owner(), &group)).await.status(), 409);
+    group["action"]["newCardIds"][1] = json!("two");
+    sqlx::query("UPDATE BoardCardKeyNamespace SET lastNumber=2147483646")
+        .execute(db)
+        .await?;
+    assert_eq!(s.send(with(s.owner(), &group)).await.status(), 500);
+    let state:(i64,i64,i64)=sqlx::query_as(
+        "SELECT commandSeq,lastNumber,(SELECT count(*) FROM [Column]) FROM DesktopProfile,BoardCardKeyNamespace"
+    ).fetch_one(db).await?;
+    assert_eq!(state, (2, 2147483646, 3));
+    sqlx::query("UPDATE BoardCardKeyNamespace SET lastNumber=2")
+        .execute(db)
+        .await?;
+    let receipt = value(s.send(with(s.owner(), &group)).await).await;
+    assert_eq!(
+        receipt["issueKeys"],
+        json!({"one":"JAN-003","two":"JAN-004"})
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM ChecklistItem WHERE deletedAt IS NULL")
+            .fetch_one(db)
+            .await?,
+        4
+    );
+    s.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn archive_and_done_checks_use_authoritative_state_before_recording() -> Test {
+    let dir = tempdir()?;
+    let s = Site::new(dir.path()).await;
+    let db = &s.profile.pool;
+    let create = add(&s, 0, "task").await;
+    let done = add(&s, 2, "new").await;
+    let from = &create["action"]["columnId"];
+    let to = &done["action"]["columnId"];
+    assert_eq!(s.send(with(s.owner(), &create)).await.status(), 200);
+    sqlx::raw_sql(
+        "UPDATE Board SET workflow=NULL; UPDATE ApiToken SET scopePreset='worker',trustedCi=1;",
+    )
+    .execute(db)
+    .await?;
+    let movement = json!({"commandId":"move","action":{"type":"MOVE_CARD","cardId":"task","fromColumnId":from,
+        "toColumnId":to,"fromIndex":0,"toIndex":0,"at":2,"inverse":true,"actorId":"admin"}});
+    assert_eq!(s.send(with(s.agent(), &movement)).await.status(), 403);
+    assert_eq!(s.send(with(s.agent(), &done)).await.status(), 403);
+    let archive = json!({"commandId":"archive","action":{"type":"ARCHIVE_BOARD","at":3}});
+    assert_eq!(s.send(with(s.agent(), &archive)).await.status(), 403);
+    sqlx::query("UPDATE ApiToken SET scopePreset='reviewer',trustedCi=0")
+        .execute(db)
+        .await?;
+    assert_eq!(s.send(with(s.agent(), &movement)).await.status(), 200);
+    let remove =
+        json!({"commandId":"remove","action":{"type":"DELETE_CARD","cardId":"task","at":3}});
+    let guarded = s.send(with(s.agent(), &remove)).await;
+    assert_eq!(guarded.status(), 409);
+    assert_eq!(value(guarded).await["code"], "approval_required");
+    let r = value(s.send(with(s.owner(), &archive)).await).await;
+    assert_eq!(r["seq"], 3);
+    assert_eq!(value(s.send(with(s.owner(), &archive)).await).await, r);
+    assert_eq!(s.send(with(s.owner(), &remove)).await.status(), 409);
+    let unarchive = json!({"commandId":"restore","action":{"type":"UNARCHIVE_BOARD","at":4}});
+    assert_eq!(s.send(with(s.agent(), &unarchive)).await.status(), 403);
+    assert_eq!(s.send(with(s.owner(), &unarchive)).await.status(), 200);
+    let no_change = json!({"commandId":"again","action":{"type":"UNARCHIVE_BOARD","at":5}});
+    assert_eq!(
+        value(s.send(with(s.owner(), &no_change)).await).await,
+        json!({"seq":5,"versions":{}})
+    );
+    let state: (i64, i64, i64) =
+        sqlx::query_as("SELECT commandSeq,version,aggregateRevision FROM DesktopProfile,Board")
+            .fetch_one(db)
+            .await?;
+    assert_eq!(state, (5, 4, 4));
+    s.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn implicit_done_is_guarded_on_column_moves_copies_and_deletions() -> Test {
+    let dir = tempdir()?;
+    let s = Site::new(dir.path()).await;
+    let db = &s.profile.pool;
+    let card = add(&s, 1, "working").await;
+    let done = add(&s, 2, "done").await;
+    let work_col = &card["action"]["columnId"];
+    let done_col = &done["action"]["columnId"];
+    assert_eq!(s.send(with(s.owner(), &card)).await.status(), 200);
+    assert_eq!(s.send(with(s.owner(), &done)).await.status(), 200);
+    sqlx::raw_sql(
+        "UPDATE Board SET workflow=NULL; UPDATE ApiToken SET scopePreset='worker',trustedCi=1;",
+    )
+    .execute(db)
+    .await?;
+    let movement =
+        json!({"type":"MOVE_COLUMN","columnId":work_col,"fromIndex":1,"toIndex":2,"at":2});
+    for action in [
+        movement.clone(),
+        json!({"type":"MOVE_COLUMN","columnId":done_col,"fromIndex":2,"toIndex":0,"at":3}),
+        json!({"type":"DUPLICATE_COLUMN","columnId":done_col,"newColumnId":"copy","newCardIds":["child"],"at":4}),
+        json!({"type":"DELETE_COLUMN","columnId":done_col,"at":4}),
+    ] {
+        let body = json!({"commandId":"pending","action":action});
+        let response = s.send(with(s.agent(), &body)).await;
+        assert_eq!(response.status(), 403, "{body}");
+    }
+    let snapshot: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT commandSeq,lastNumber,(SELECT count(*) FROM [Column] WHERE deletedAt IS NULL),
+          (SELECT position FROM [Column] WHERE id=?) FROM DesktopProfile,BoardCardKeyNamespace",
+    )
+    .bind(work_col.as_str())
+    .fetch_one(db)
+    .await?;
+    assert_eq!(snapshot, (2, 2, 3, 1));
+    sqlx::raw_sql(r#"UPDATE ApiToken SET scopePreset='reviewer',trustedCi=0;
+        UPDATE Board SET agentPolicy='{"schemaVersion":1,"destructive":"approval","requireApprovalFor":["move_to_done"]}';"#)
+        .execute(db).await?;
+    let input = json!({"commandId":"pending","action":movement});
+    let approval = s.send(with(s.agent(), &input)).await;
+    assert_eq!(approval.status(), 409);
+    assert_eq!(value(approval).await["code"], "approval_required");
+    assert_eq!(s.send(with(s.owner(), &input)).await.status(), 200);
+    s.close().await;
+    Ok(())
+}

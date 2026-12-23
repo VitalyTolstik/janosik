@@ -146,11 +146,15 @@ async fn snapshot<'a>(
     Ok(Snapshot { tx, seq, revision })
 }
 
-async fn finish(snapshot: Snapshot<'_>, headers: &HeaderMap, mut data: Value) -> Read {
-    snapshot.tx.commit().await?;
+fn stamp(snapshot: &Snapshot<'_>, data: &mut Value) {
     data["seq"] = json!(snapshot.seq);
     data["atSeq"] = json!(snapshot.seq);
     data["aggregateRevision"] = json!(snapshot.revision);
+}
+
+async fn finish(snapshot: Snapshot<'_>, headers: &HeaderMap, mut data: Value) -> Read {
+    stamp(&snapshot, &mut data);
+    snapshot.tx.commit().await?;
     let bytes = serde_json::to_vec(&data).map_err(|_| WriteError::Corrupt)?;
     let tag = format!("\"{}\"", hex::encode(Sha256::digest(&bytes)));
     let matches = headers

@@ -200,15 +200,7 @@ export function CardDialog(props: CardDialogProps) {
   const { user, status } = useAuth();
   if (status === "boot") return null;
   // Local and signed-in editors cannot reuse one another's in-flight state.
-  // Keep the new desktop detail view read-only until its editing commands
-  // can commit. Optimistic autosave must never discard unsupported edits.
-  return (
-    <CardEditor
-      key={user ? `user:${user.id}` : "local"}
-      {...props}
-      readOnly={localTransport ? true : props.readOnly}
-    />
-  );
+  return <CardEditor key={user ? `user:${user.id}` : "local"} {...props} />;
 }
 
 function CardEditor({
@@ -224,8 +216,11 @@ function CardEditor({
   onOpenChange,
 }: CardDialogProps) {
   const inPanel = surface === "panel";
+  // The local API supports card edits but not label, epic, claim, link or checklist mutations yet.
+  const relatedFieldsReadOnly = readOnly || localTransport !== undefined;
   const {
     board,
+    dispatch,
     updateCard,
     updateCardAndWait,
     touchCard,
@@ -524,7 +519,7 @@ function CardEditor({
         message: string | undefined,
       ) => void,
     ) => {
-      if (!formatQuotaError) {
+      if (!formatQuotaError && !localTransport) {
         updateCard(target, patch, { quiet: true });
         if ("title" in patch) {
           // The title idle gap already debounced this edit.
@@ -554,10 +549,32 @@ function CardEditor({
       }).then((accepted) => {
         if (pendingWrites.current.get(field) !== request) return;
         pendingWrites.current.delete(field);
-        if (accepted && activeKey.current === key) scheduleTouch(target);
+        const active = activeKey.current === key;
+        if (localTransport && !accepted) {
+          retain(key, active, t("recovery.uncertainTitle"));
+        } else if (accepted && active) {
+          scheduleTouch(target);
+        } else if (localTransport && accepted) {
+          // A close or board switch can precede the local commit.
+          void dispatch({
+            type: "TOUCH_CARD",
+            boardId,
+            cardId: target,
+            at: Date.now(),
+          });
+        }
       });
     },
-    [updateCard, updateCardAndWait, draftKey, quotaMessage, formatQuotaError],
+    [
+      updateCard,
+      updateCardAndWait,
+      draftKey,
+      quotaMessage,
+      formatQuotaError,
+      boardId,
+      dispatch,
+      t,
+    ],
   );
 
   const flushStagedDescription = useCallback(
@@ -1383,7 +1400,7 @@ function CardEditor({
   const handleDuplicate = async () => {
     if (duplicateRequest.current) return;
     const title = t("card.duplicateTitle", { title: card.title });
-    if (!formatQuotaError) {
+    if (!formatQuotaError && !localTransport) {
       duplicateCard(card.id, title);
       onOpenChange(false);
       return;
@@ -1650,7 +1667,7 @@ function CardEditor({
             // While the full picker is open its buttons own the label
             // names; keep the header chips display-only so the same
             // label is not exposed as two competing controls.
-            readOnly={readOnly || labelPickerOpen}
+            readOnly={relatedFieldsReadOnly || labelPickerOpen}
             chipsOnly
             onToggle={(labelId) => toggleCardLabel(card.id, labelId)}
             onCreate={() => {}}
@@ -1658,7 +1675,7 @@ function CardEditor({
             onRecolor={() => {}}
             onDelete={() => {}}
           />
-          {!readOnly && (
+          {!relatedFieldsReadOnly && (
             <Popover open={labelPickerOpen} onOpenChange={setLabelPickerOpen}>
               <PopoverTrigger asChild>
                 <Button
@@ -1677,7 +1694,7 @@ function CardEditor({
                 <LabelPicker
                   labels={board.labels}
                   selected={card.labelIds}
-                  readOnly={readOnly}
+                  readOnly={relatedFieldsReadOnly}
                   onToggle={(labelId) => toggleCardLabel(card.id, labelId)}
                   onCreate={handleCreateLabel}
                   onRename={renameLabel}
@@ -1836,7 +1853,7 @@ function CardEditor({
           key={card.id}
           board={board}
           card={card}
-          readOnly={readOnly}
+          readOnly={relatedFieldsReadOnly}
           onNewOpenChange={onNewEpicOpenChange}
         />
 
@@ -1965,7 +1982,7 @@ function CardEditor({
           leaseUntil={card.leaseUntil}
           role={role}
           userId={user?.id}
-          readOnly={readOnly}
+          readOnly={relatedFieldsReadOnly}
           onReleased={focusTaskSpecControl}
         />
 
@@ -1982,7 +1999,7 @@ function CardEditor({
         <CardLinks
           cardId={card.id}
           board={board}
-          readOnly={readOnly}
+          readOnly={relatedFieldsReadOnly}
           showEmpty={linkEditorCardId === card.id}
           onCancel={() => setLinkEditorCardId(null)}
           onAdd={() => {
@@ -2016,7 +2033,7 @@ function CardEditor({
           key={`checklists:${card.id}`}
           cardId={card.id}
           checklists={card.checklists ?? []}
-          readOnly={readOnly}
+          readOnly={relatedFieldsReadOnly}
         />
 
         {/* Last on purpose: the thread is the part that grows and

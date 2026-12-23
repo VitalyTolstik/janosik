@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
-import type { BoardReadSummaryDto } from "@janosik/shared";
+import type { BoardReadSummaryDto, CommandRequest } from "@janosik/shared";
 
 import { api } from "@/api/client";
 import { ThemeProvider } from "@/hooks/use-theme";
@@ -51,7 +51,12 @@ async function mountWorkspace() {
   await screen.findByText("Todo");
 }
 
-async function openDesktop({ loseReplies = false } = {}) {
+async function openDesktop({
+  loseReplies = false,
+  twoColumns = false,
+  rejectFirstDate = false,
+  wipLimit = 0,
+} = {}) {
   vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
   const board = emptyBoard("b-1", "Board");
   board.columns.push({
@@ -60,6 +65,15 @@ async function openDesktop({ loseReplies = false } = {}) {
     cardIds: [],
     createdAt: 1,
   });
+  if (wipLimit) board.columns[0].wipLimit = wipLimit;
+  if (twoColumns) {
+    board.columns.push({
+      id: "doing",
+      title: "Doing",
+      cardIds: [],
+      createdAt: 2,
+    });
+  }
   board.labels.push({ id: "design", name: "Design", color: "brand" });
   const server = new FakeServer([board]);
 
@@ -79,8 +93,15 @@ async function openDesktop({ loseReplies = false } = {}) {
       return Response.json(summary, { headers: response.headers });
     }
     if (init?.method !== "POST") return response;
-    const [id] = saved.columns[0].cardIds;
-    saved.cards[id].issueKey ??= "JAN-001";
+    const { action } = JSON.parse(String(init.body)) as CommandRequest;
+    if (action.type !== "ADD_CARD") return response;
+    const id = action.newCardId;
+    saved.cards[id].issueKey ??=
+      `JAN-${String(Object.keys(saved.cards).length).padStart(3, "0")}`;
+    if (rejectFirstDate) {
+      rejectFirstDate = false;
+      server.failNextCommand(400, { code: "unsupported_command" });
+    }
     if (loseReplies) throw new TypeError("Connection lost after commit");
     return Response.json({
       ...(await response.json()),
@@ -150,24 +171,102 @@ it.each([
   },
 );
 
-it("keeps a dated draft without posting a partial card when due dates are unavailable", async () => {
-  const server = await openDesktop();
+async function submitDatedDraft() {
   fireEvent.click(screen.getByRole("button", { name: "Calendar" }));
   const days = await screen.findAllByTestId(
     "calendar-day",
     {},
     { timeout: 15_000 },
   );
+  const [year, month, day] = days[0].dataset.date!.split("-").map(Number);
+  const dueDate = new Date(year, month, day, 12).getTime();
   fireEvent.click(days[0]);
   const input = screen.getByTestId("day-composer-input");
   fireEvent.change(input, { target: { value: "Dated task" } });
   fireEvent.keyDown(input, { key: "Enter" });
+  return { input, dueDate };
+}
 
-  expect(await screen.findByTestId("toast")).toHaveTextContent(
-    /cannot create dated cards/i,
-  );
+async function expectDatedEditor(title: string) {
+  // The day panel itself has role="dialog" until both commands settle.
+  await waitFor(() => {
+    const editor = within(screen.getByRole("dialog"));
+    expect(editor.getByLabelText("Title")).toHaveValue(title);
+  });
+}
+
+it("keeps a dated draft on rejection and sets the selected day after a successful retry", async () => {
+  const server = await openDesktop();
+  server.failNextCommand(400, { code: "unsupported_command" });
+  const { input, dueDate } = await submitDatedDraft();
+
+  expect(await screen.findByTestId("toast")).toHaveTextContent(/rejected/i);
   expect(screen.getByTestId("day-composer-input")).toHaveValue("Dated task");
-  expect(server.requests.some(({ method }) => method === "POST")).toBe(false);
+  expect(server.seqOf("b-1")).toBe(0);
+  fireEvent.keyDown(input, { key: "Enter" });
+
+  await waitFor(() => expect(server.seqOf("b-1")).toBe(2));
+  const saved = server.boards.get("b-1")!;
+  const [cardId] = saved.columns[0].cardIds;
+  expect(saved.cards[cardId]).toMatchObject({ title: "Dated task", dueDate });
+  expect(
+    server.requests.filter(({ method }) => method === "POST"),
+  ).toMatchObject([
+    { body: { action: { type: "ADD_CARD" } } },
+    { body: { action: { type: "ADD_CARD", newCardId: cardId } } },
+    { body: { action: { type: "SET_CARD_DUE_DATE", cardId, dueDate } } },
+  ]);
+  await expectDatedEditor("Dated task");
+});
+
+it("retries only the due date after creating the last card allowed by WIP", async () => {
+  const server = await openDesktop({ rejectFirstDate: true, wipLimit: 1 });
+  const { input, dueDate } = await submitDatedDraft();
+  const panel = within(screen.getByTestId("day-panel"));
+  expect(await panel.findByRole("alert")).toHaveTextContent(
+    /card was created/i,
+  );
+  expect(input).toHaveValue("Dated task");
+  const [cardId] = server.boards.get("b-1")!.columns[0].cardIds;
+  expect(server.boards.get("b-1")!.cards[cardId].dueDate).toBeUndefined();
+  expect(server.seqOf("b-1")).toBe(1);
+
+  fireEvent.click(panel.getByRole("button", { name: "Retry" }));
+  await expectDatedEditor("Dated task");
+  const saved = server.boards.get("b-1")!;
+  expect(saved.columns[0].cardIds).toEqual([cardId]);
+  expect(saved.cards[cardId].dueDate).toBe(dueDate);
+  const date = {
+    body: { action: { type: "SET_CARD_DUE_DATE", cardId, dueDate } },
+  };
+  expect(
+    server.requests.filter(({ method }) => method === "POST"),
+  ).toMatchObject([
+    { body: { action: { type: "ADD_CARD", newCardId: cardId } } },
+    date,
+    date,
+  ]);
+});
+
+it("starts a separate calendar card when the title changes after a date refusal", async () => {
+  const server = await openDesktop({ rejectFirstDate: true });
+  const { input, dueDate } = await submitDatedDraft();
+  const panel = within(screen.getByTestId("day-panel"));
+  await panel.findByRole("alert");
+  const [originalId] = server.boards.get("b-1")!.columns[0].cardIds;
+  fireEvent.change(input, { target: { value: "Second task" } });
+  expect(panel.queryByRole("alert")).toBeNull();
+  fireEvent.keyDown(input, { key: "Enter" });
+  await expectDatedEditor("Second task");
+  const saved = server.boards.get("b-1")!;
+  expect(saved.cards[originalId].dueDate).toBeUndefined();
+  expect(Object.values(saved.cards)).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ title: "Dated task", id: originalId }),
+      expect.objectContaining({ title: "Second task", dueDate }),
+    ]),
+  );
+  expect(server.seqOf("b-1")).toBe(3);
 });
 
 it("warns and reloads a single committed card when both POST replies are lost", async () => {
@@ -265,8 +364,7 @@ it("opens the saved card in a fresh desktop workspace offline without replaying 
   expect(dialog.getByText("JAN-001")).toBeVisible();
   await user.click(title);
   expect(title).toHaveFocus();
-  await user.keyboard("unsupported edit");
-  expect(title).toHaveValue("First task");
+  expect(title).not.toHaveAttribute("readonly");
   expect(
     document.querySelector('[data-testid="toast"][data-variant="error"]'),
   ).toBeNull();
@@ -287,4 +385,122 @@ it("opens the saved card in a fresh desktop workspace offline without replaying 
   );
   expect(reads.some(({ method }) => method === "POST")).toBe(false);
   expect(server.seqOf("b-1")).toBe(1);
+});
+
+it("keeps the editor read-only when the board is reopened by a viewer", async () => {
+  const user = userEvent.setup();
+  const server = await openDesktop();
+  submitDraft();
+  await screen.findByText("JAN-001");
+  cleanup();
+  api.clearAccessToken();
+
+  server.role = "VIEWER";
+  const before = server.requests.length;
+  await mountWorkspace();
+  await user.click(screen.getByTestId("card-title"));
+  const title = await screen.findByLabelText("Title");
+  expect(title).toHaveAttribute("readonly");
+  await user.click(title);
+  await user.keyboard("unsupported edit");
+  await user.tab();
+  expect(title).toHaveValue("First task");
+  expect(
+    server.requests.slice(before).some(({ method }) => method === "POST"),
+  ).toBe(false);
+  expect(server.seqOf("b-1")).toBe(1);
+});
+
+it("autosaves a title offline and reloads the edited card in its new column", async () => {
+  const user = userEvent.setup();
+  const server = await openDesktop({ twoColumns: true });
+  submitDraft();
+  await screen.findByText("JAN-001");
+  await user.click(screen.getByTestId("card-title"));
+  const title = await screen.findByLabelText("Title");
+  await user.clear(title);
+  await user.type(title, "Revised task");
+  // Idle autosave must commit without a blur, explicit save or dialog close.
+  await waitFor(() => expect(server.seqOf("b-1")).toBe(3));
+  expect(title).toHaveFocus();
+  const dialog = within(screen.getByRole("dialog"));
+  await user.click(dialog.getByRole("button", { name: "Todo" }));
+  await user.click(await screen.findByTestId("card-dialog-move-doing"));
+  await waitFor(() => expect(server.seqOf("b-1")).toBe(4));
+
+  const [id] = server.boards.get("b-1")!.columns[1].cardIds;
+  expect(
+    server.requests.filter(({ method }) => method === "POST"),
+  ).toMatchObject([
+    { body: { action: { type: "ADD_CARD", newCardId: id } } },
+    {
+      body: {
+        action: {
+          type: "UPDATE_CARD",
+          quiet: true,
+          cardId: id,
+          title: "Revised task",
+        },
+      },
+    },
+    { body: { action: { type: "TOUCH_CARD", cardId: id } } },
+    {
+      body: {
+        action: {
+          type: "MOVE_CARD",
+          cardId: id,
+          fromColumnId: "todo",
+          toColumnId: "doing",
+        },
+      },
+    },
+  ]);
+
+  cleanup();
+  api.clearAccessToken();
+  await mountWorkspace();
+  expect(screen.getByTestId("card-title")).toHaveTextContent("Revised task");
+  await user.click(screen.getByTestId("card-title"));
+  expect(await screen.findByLabelText("Title")).toHaveValue("Revised task");
+  expect(
+    within(screen.getByRole("dialog")).getByRole("button", { name: "Doing" }),
+  ).toBeVisible();
+  expect(server.seqOf("b-1")).toBe(4);
+});
+
+it("retains a rejected edit without stamping the card as saved", async () => {
+  const user = userEvent.setup();
+  const server = await openDesktop();
+  submitDraft();
+  await screen.findByText("JAN-001");
+  server.failNextCommand(400, { code: "unsupported_command" });
+  await user.click(screen.getByTestId("card-title"));
+  const title = await screen.findByLabelText("Title");
+  await user.clear(title);
+  await user.type(title, "Hold my edit");
+  await user.tab();
+  expect(await screen.findByTestId("card-title-conflict")).toBeVisible();
+  expect(title).toHaveValue("Hold my edit");
+  expect(server.seqOf("b-1")).toBe(1);
+  await user.click(screen.getByTestId("card-title-conflict-keep"));
+  await waitFor(() => expect(server.seqOf("b-1")).toBe(3));
+  expect(screen.queryByTestId("card-title-conflict")).toBeNull();
+  expect(screen.getByTestId("card-title")).toHaveTextContent("Hold my edit");
+});
+
+it("clips the localized copy title without splitting a surrogate pair", async () => {
+  const server = await openDesktop();
+  const user = userEvent.setup();
+  const prefix = "A".repeat(291);
+  fireEvent.click(document.querySelector('[data-composer-trigger="todo"]')!);
+  const input = screen.getByPlaceholderText(/Enter a title/i);
+  fireEvent.change(input, { target: { value: prefix + "😀" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  await screen.findByText("JAN-001");
+  await user.click(screen.getByRole("button", { name: "Duplicate card" }));
+  await waitFor(() => expect(server.seqOf("b-1")).toBe(2));
+  const posts = server.requests.filter(({ method }) => method === "POST");
+  expect(posts[1].body).toMatchObject({
+    action: { type: "DUPLICATE_CARD", title: "Copy of " + prefix },
+  });
 });

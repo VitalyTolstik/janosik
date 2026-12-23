@@ -10,6 +10,8 @@ pub enum Operation {
     Edit,
     EnterDone,
     ChangeWorkflow,
+    ArchiveBoard,
+    UnarchiveBoard,
     DeleteBoard,
     DeleteCard,
     DeleteColumn,
@@ -85,6 +87,8 @@ impl Operation {
             Self::DeleteAttachment
             | Self::CreateBoard
             | Self::ImportBoard
+            | Self::ArchiveBoard
+            | Self::UnarchiveBoard
             | Self::ChangeWorkflow
             | Self::DeleteBoard => Scope::Admin,
         })
@@ -207,12 +211,11 @@ impl PolicyGate {
             None
         };
         if let Some(id) = board {
-            let (paused, raw): (bool, Option<Json<serde_json::Value>>) = sqlx::query_as(
-                "SELECT agentsPausedAt IS NOT NULL, agentPolicy FROM Board
-                 WHERE id=? AND deletedAt IS NULL AND (archivedAt IS NULL OR ?)",
+            let (paused, raw, archived): (bool, Option<Json<serde_json::Value>>, bool) = sqlx::query_as(
+                "SELECT agentsPausedAt IS NOT NULL, agentPolicy, archivedAt IS NOT NULL FROM Board
+                 WHERE id=? AND deletedAt IS NULL",
             )
             .bind(id)
-            .bind(op.read())
             .fetch_optional(&mut *db)
             .await?
             .ok_or(WriteError::NotFound)?;
@@ -225,6 +228,13 @@ impl PolicyGate {
                     .transpose()
                     .map_err(|_| WriteError::Forbidden)?;
                 op.evaluate(policy.as_ref(), grant.trusted)?;
+            }
+            // An archive retry must still be able to read its own receipt.
+            if archived
+                && !op.read()
+                && !matches!(op, Operation::ArchiveBoard | Operation::UnarchiveBoard)
+            {
+                return Err(WriteError::Archived);
             }
         }
         Ok(())

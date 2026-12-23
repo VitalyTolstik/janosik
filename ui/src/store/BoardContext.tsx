@@ -302,9 +302,15 @@ interface DispatchOptions {
 
 export type CardCreationResult =
   | { ok: true; cardId: string }
-  | { ok: false; unavailableLabelId?: string; quota?: QuotaDetailsV1 };
+  | {
+      ok: false;
+      unavailableLabelId?: string;
+      quota?: QuotaDetailsV1;
+      /** Desktop created the card. Only the due date needs another attempt. */
+      retryDueDate?: () => CardSubmission;
+    };
 
-/** Local creation is synchronous. Server creation settles after the ADD_CARD response. */
+/** Local creation is synchronous. Desktop also awaits an optional due date. */
 export type CardSubmission = CardCreationResult | Promise<CardCreationResult>;
 
 function unavailableLabelIndex(failure: SendFailure): number | undefined {
@@ -3778,6 +3784,14 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// The localized copy prefix can push a valid source title over the wire limit.
+// Clip before optimistic reduction so the editor and local API see the same text.
+function duplicateTitle(title: string | undefined, max: number) {
+  if (!localTransport || !title || title.length <= max) return title;
+  const last = title.charCodeAt(max - 1);
+  return title.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
+}
+
 /**
  * Map raw dispatches to naming, typed convenience actions.
  *
@@ -3905,15 +3919,23 @@ function createBoardActions(
           },
         },
       );
-      const finish = (ok: boolean): CardCreationResult => {
+      const finish = (ok: boolean): CardSubmission => {
         if (!ok)
           return quota
             ? { ok: false, quota }
             : { ok: false, unavailableLabelId };
         // A calendar create can settle after navigation or a concurrent insert.
         // Only the confirmed card on the original board receives the due date.
-        if (dueDate !== undefined) setCardDueDate(cardId, dueDate, boardId);
-        return { ok: true, cardId };
+        const created = { ok: true, cardId } as const;
+        if (dueDate === undefined) return created;
+        const saveDate = (): CardSubmission => {
+          const saved = setCardDueDate(cardId, dueDate, boardId);
+          if (!localTransport || saved === undefined) return created;
+          return saved.then((accepted): CardCreationResult =>
+            accepted ? created : { ok: false, retryDueDate: saveDate },
+          );
+        };
+        return saveDate();
       };
       return result === undefined
         ? finish(getBoard()?.cards[cardId] !== undefined)
@@ -4186,7 +4208,7 @@ function createBoardActions(
           type: "DUPLICATE_CARD",
           cardId,
           newCardId: createId(),
-          title,
+          title: duplicateTitle(title, LIMITS.cardTitle),
           activityIds: ids(1),
           at: Date.now(),
         },
@@ -4206,7 +4228,7 @@ function createBoardActions(
           newColumnId: createId(),
           // One id per source card, positionally matched by the reducer.
           newCardIds: ids(count),
-          title,
+          title: duplicateTitle(title, LIMITS.columnTitle),
           activityIds: ids(count),
           at: Date.now(),
         },

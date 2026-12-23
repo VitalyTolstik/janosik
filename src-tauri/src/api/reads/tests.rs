@@ -218,6 +218,34 @@ async fn visible_cards_have_bounded_pages_and_scoped_cursors_with_ties() -> Test
     )
     .await;
     assert_eq!(source["card"]["links"][0]["targetCardId"], "k01");
+    let batch = value(
+        site.send(get(
+            site.agent(),
+            &format!("{root}/cards?ids=k02%2Ck01%2Ck02&detail=full"),
+        ))
+        .await,
+    )
+    .await;
+    assert_eq!(batch["cards"], json!([source, detail]));
+    assert_eq!(batch["seq"], data["seq"]);
+    assert_eq!(batch["aggregateRevision"], data["aggregateRevision"]);
+    for (query, status) in [
+        ("ids=k01&detail=summary".to_owned(), 400),
+        ("ids=k01&detail=full&archived=1".to_owned(), 400),
+        ("ids=k01,,k02&detail=full".to_owned(), 400),
+        ("ids=k01,k14&detail=full".to_owned(), 404),
+        (
+            format!("ids={}&detail=full", vec!["k01"; 51].join(",")),
+            400,
+        ),
+    ] {
+        assert_eq!(
+            site.send(get(site.owner(), &format!("{root}/cards?{query}")))
+                .await
+                .status(),
+            status
+        );
+    }
     assert_eq!(
         site.send(get(site.owner(), &format!("{root}/cards/k14")))
             .await

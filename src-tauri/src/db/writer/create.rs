@@ -2,50 +2,22 @@
 
 use super::{
     command::{current_version, Mutation},
+    input::{self, id, text, trim},
     Command, WriteError,
 };
-use serde_json::{json, Value};
+use serde_json::json;
 use sqlx::SqliteConnection;
 
 // Keep these in sync with shared/src/store/validate.ts and types/kanban.ts.
 const CARDS_PER_COLUMN: usize = 1_000;
 const LABELS_PER_CARD: usize = 20;
 
-fn trim(value: &str) -> &str {
-    // ECMAScript trims the byte order mark but keeps the next-line character.
-    value.trim_matches(|c: char| c == '\u{feff}' || (c != '\u{85}' && c.is_whitespace()))
-}
-
-fn text(value: &Value, max: usize) -> Result<&str, WriteError> {
-    value
-        .as_str()
-        .filter(|s| !trim(s).is_empty() && s.encode_utf16().count() <= max)
-        .ok_or(WriteError::Invalid)
-}
-
-fn id(value: &Value) -> Result<&str, WriteError> {
-    let id = text(value, 128)?;
-    if id == "__proto__" {
-        return Err(WriteError::Invalid);
-    }
-    Ok(id)
-}
-
 pub(super) fn prepare(cmd: &mut Command, at: i64) -> Result<(), WriteError> {
     let input = &cmd.action;
-    let card = id(&input["newCardId"])?;
-    // The full card is fetched through one URL path segment.
-    if matches!(card, "." | "..") || card.contains(['/', '\\', '\0']) {
-        return Err(WriteError::Invalid);
-    }
-    let mut action = json!({
-        "type":"ADD_CARD", "boardId":cmd.board_id, "at":at,
-        "newCardId":card, "columnId":id(&input["columnId"])?,
-        "title":text(&input["title"], 300)?
-    });
-    if !input["commandId"].is_null() {
-        action["commandId"] = json!(id(&input["commandId"])?);
-    }
+    let mut action = input::base(cmd, at)?;
+    action["newCardId"] = json!(input::new_card_id(&input["newCardId"])?);
+    action["columnId"] = json!(id(&input["columnId"])?);
+    action["title"] = json!(text(&input["title"], 300)?);
     if let Some(epic) = input.get("epicId") {
         if !epic.is_null() {
             id(epic)?;
@@ -53,26 +25,21 @@ pub(super) fn prepare(cmd: &mut Command, at: i64) -> Result<(), WriteError> {
         action["epicId"] = epic.clone();
     }
     if !input["atIndex"].is_null() {
-        let index = input["atIndex"].as_u64().ok_or(WriteError::Invalid)?;
+        let index = input::index(&input["atIndex"])?;
         action["atIndex"] = json!(index);
     }
-    for (field, max) in [
-        ("labelIds", LABELS_PER_CARD),
-        ("activityIds", CARDS_PER_COLUMN),
-    ] {
-        if let Some(value) = input.get(field) {
-            let ids = value
-                .as_array()
-                .filter(|v| v.len() <= max)
-                .ok_or(WriteError::Invalid)?;
-            for (index, item) in ids.iter().enumerate() {
-                id(item)?;
-                if field == "labelIds" && ids[..index].contains(item) {
-                    return Err(WriteError::Invalid);
-                }
+    if let Some(value) = input.get("labelIds") {
+        let ids = value
+            .as_array()
+            .filter(|v| v.len() <= LABELS_PER_CARD)
+            .ok_or(WriteError::Invalid)?;
+        for (index, item) in ids.iter().enumerate() {
+            id(item)?;
+            if ids[..index].contains(item) {
+                return Err(WriteError::Invalid);
             }
-            action[field] = value.clone();
         }
+        action["labelIds"] = value.clone();
     }
     // A redo needs a retained row and its original key. Never treat it as a new card.
     if !input["redo"].is_null() {
@@ -85,7 +52,7 @@ pub(super) fn prepare(cmd: &mut Command, at: i64) -> Result<(), WriteError> {
     Ok(())
 }
 
-async fn make_room(
+pub(super) async fn make_room(
     db: &mut SqliteConnection,
     board: &str,
     column: &str,
@@ -131,6 +98,56 @@ async fn make_room(
     Ok(position)
 }
 
+pub(super) async fn allocate_key(
+    db: &mut SqliteConnection,
+    board: &str,
+    now: i64,
+) -> Result<String, WriteError> {
+    let (prefix, number) = allocate_range(db, board, now, 1).await?;
+    Ok(format!("{prefix}-{number:03}"))
+}
+
+/// Reserve a contiguous range in the same transaction as the new cards.
+/// A failed copy also rolls back the namespace. Return its first number.
+pub(super) async fn allocate_range(
+    db: &mut SqliteConnection,
+    board: &str,
+    now: i64,
+    count: i64,
+) -> Result<(String, i64), WriteError> {
+    if !(1..=CARDS_PER_COLUMN as i64).contains(&count) {
+        return Err(WriteError::Invalid);
+    }
+    let ceiling = i64::from(i32::MAX) - count + 1;
+    let Some((prefix, number)) = sqlx::query_as::<_, (String, i64)>(
+        "UPDATE BoardCardKeyNamespace SET lastNumber=lastNumber+?,updatedAt=?
+         WHERE boardId=? AND backfillCompletedAt IS NOT NULL AND lastNumber<?
+         RETURNING prefix,lastNumber",
+    )
+    .bind(count)
+    .bind(now)
+    .bind(board)
+    .bind(ceiling)
+    .fetch_optional(&mut *db)
+    .await?
+    else {
+        let backfilling: bool = sqlx::query_scalar(
+            "SELECT backfillCompletedAt IS NULL AND lastNumber<? FROM BoardCardKeyNamespace WHERE boardId=?",
+        )
+        .bind(ceiling)
+        .bind(board)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(WriteError::Corrupt)?;
+        return Err(if backfilling {
+            WriteError::CardKeysBackfilling
+        } else {
+            WriteError::Exhausted
+        });
+    };
+    Ok((prefix, number - count + 1))
+}
+
 pub(super) async fn apply(
     db: &mut SqliteConnection,
     cmd: &Command,
@@ -171,32 +188,7 @@ pub(super) async fn apply(
             "detail":title, "changes":[{"field":"epic","from":null,"to":epic_title}]
         }));
     }
-    let Some((prefix, number)) = sqlx::query_as::<_, (String, i64)>(
-        "UPDATE BoardCardKeyNamespace SET lastNumber=lastNumber+1,updatedAt=?
-         WHERE boardId=? AND backfillCompletedAt IS NOT NULL AND lastNumber<?
-         RETURNING prefix,lastNumber",
-    )
-    .bind(now)
-    .bind(&cmd.board_id)
-    .bind(i32::MAX)
-    .fetch_optional(&mut *db)
-    .await?
-    else {
-        let backfilling: bool = sqlx::query_scalar(
-            "SELECT backfillCompletedAt IS NULL AND lastNumber<? FROM BoardCardKeyNamespace WHERE boardId=?",
-        )
-        .bind(i32::MAX)
-        .bind(&cmd.board_id)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or(WriteError::Corrupt)?;
-        return Err(if backfilling {
-            WriteError::CardKeysBackfilling
-        } else {
-            WriteError::Exhausted
-        });
-    };
-    let key = format!("{prefix}-{number:03}");
+    let key = allocate_key(db, &cmd.board_id, now).await?;
     sqlx::query(
         "INSERT INTO Card(id,columnId,epicId,title,position,issueKey,lastActorId,createdAt,updatedAt,
                           version,acceptanceCriteria,definitionOfDone)
@@ -240,6 +232,7 @@ pub(super) async fn apply(
 mod tests {
     use super::*;
     use crate::db::writer::Actor;
+    use serde_json::Value;
 
     fn command() -> Command {
         Command {
@@ -287,6 +280,7 @@ mod tests {
             ("title", json!(format!(" {}", "😀".repeat(150)))),
             ("newCardId", json!("😀".repeat(65))),
             ("newCardId", json!(".")),
+            ("newCardId", json!("a,b")),
             ("newCardId", json!("..")),
             ("newCardId", json!("x/y")),
             ("newCardId", json!("x\\y")),

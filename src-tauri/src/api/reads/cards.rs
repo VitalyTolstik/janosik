@@ -101,6 +101,8 @@ fn cursor_accepts_the_full_unicode_id_limit() {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Params {
+    ids: Option<String>,
+    detail: Option<String>,
     column_id: Option<String>,
     archived: Option<u8>,
     cursor: Option<String>,
@@ -117,6 +119,34 @@ pub(super) async fn page(
     let Ok(Query(params)) = query else {
         return Ok(invalid());
     };
+    if let Some(raw) = params.ids {
+        if params.detail.as_deref() != Some("full")
+            || params.column_id.is_some()
+            || params.archived.is_some()
+        {
+            return Ok(invalid());
+        }
+        let mut keys = Vec::new();
+        for (index, key) in raw.split(',').enumerate() {
+            if index >= 50 || key.is_empty() || key.encode_utf16().count() > 200 {
+                return Ok(invalid());
+            }
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        let mut snap = snapshot(&state, &principal, &id).await?;
+        let mut details = detail::load(&mut snap.tx, &id, &keys).await?;
+        for item in &mut details {
+            stamp(&snap, item);
+        }
+        let mut dto = json!({"boardId":id});
+        dto["cards"] = Value::Array(details);
+        return finish(snap, &headers, dto).await;
+    }
+    if !matches!(params.detail.as_deref(), None | Some("summary")) {
+        return Ok(invalid());
+    }
     let column = match (params.column_id.as_deref(), params.archived) {
         (Some(c), None | Some(0)) if !c.is_empty() => Some(c),
         (None, Some(1)) => None,

@@ -4,7 +4,16 @@ use sqlx::{types::Json, SqliteConnection};
 
 use crate::policy::{Operation, PolicyGate};
 
-fn prepare(cmd: &mut Command, now: i64) -> Result<(), WriteError> {
+#[derive(Clone, Copy)]
+enum Family {
+    Rename,
+    Create,
+    Card,
+    Column,
+    Duplicate,
+}
+
+fn prepare(cmd: &mut Command, now: i64) -> Result<Family, WriteError> {
     if cmd.command_id.is_empty()
         || cmd.command_id.encode_utf16().count() > 64
         || cmd
@@ -18,18 +27,40 @@ fn prepare(cmd: &mut Command, now: i64) -> Result<(), WriteError> {
         return Err(WriteError::Invalid);
     }
     let at = if now.abs_diff(at) > 300_000 { now } else { at };
-    match cmd.action["type"].as_str() {
-        Some("ADD_CARD") => return super::create::prepare(cmd, at),
-        Some("RENAME_BOARD") => {}
-        Some(_) => return Err(WriteError::Unsupported),
-        None => return Err(WriteError::Invalid),
+    // Only public actions are dispatched. Never trust a client-supplied
+    // "inverse" flag to authorize an internal restore or bypass limits.
+    let family = match cmd.action["type"].as_str().ok_or(WriteError::Invalid)? {
+        "ADD_CARD" => Family::Create,
+        "RENAME_BOARD" => Family::Rename,
+        "ADD_COLUMN"
+        | "RENAME_COLUMN"
+        | "DELETE_COLUMN"
+        | "ARCHIVE_COLUMN_CARDS"
+        | "ARCHIVE_BOARD"
+        | "UNARCHIVE_BOARD"
+        | "MOVE_COLUMN"
+        | "SORT_COLUMN"
+        | "SET_COLUMN_CARD_ORDER"
+        | "SET_COLUMN_ACCENT"
+        | "SET_BOARD_COLUMN_STYLE" => Family::Column,
+        "UPDATE_CARD" | "TOUCH_CARD" | "DELETE_CARD" | "ARCHIVE_CARD" | "UNARCHIVE_CARD"
+        | "SET_CARD_DUE_DATE" | "SET_CARD_PRIORITY" | "SET_CARD_ASSIGN" | "SET_CARD_TASK_SPEC"
+        | "SET_CARD_COVER" | "MOVE_CARD" => Family::Card,
+        "DUPLICATE_COLUMN" | "DUPLICATE_CARD" => Family::Duplicate,
+        _ => return Err(WriteError::Unsupported),
+    };
+    match family {
+        Family::Create => super::create::prepare(cmd, at)?,
+        Family::Column => super::columns::prepare(cmd, at)?,
+        Family::Card => super::cards::prepare(cmd, at)?,
+        Family::Duplicate => super::duplicate::prepare(cmd, at)?,
+        Family::Rename => {
+            let mut action = super::input::base(cmd, at)?;
+            action["title"] = json!(super::input::text(&cmd.action["title"], 100)?);
+            cmd.action = action;
+        }
     }
-    let title = cmd.action["title"].as_str().ok_or(WriteError::Invalid)?;
-    if title.trim().is_empty() || title.encode_utf16().count() > 100 {
-        return Err(WriteError::Invalid);
-    }
-    cmd.action = json!({"type":"RENAME_BOARD", "title":title, "boardId":cmd.board_id, "at":at});
-    Ok(())
+    Ok(family)
 }
 
 /// Compare parsed JSON so object order is immaterial. The server stamps the
@@ -41,6 +72,8 @@ fn same_action(mut stored: Value, mut incoming: Value) -> bool {
         };
         object.remove("at");
         object.remove("boardId");
+        // The local sort result is journal metadata, never a request field.
+        object.remove("resolvedCardIds");
     }
     stored == incoming
 }
@@ -100,6 +133,22 @@ async fn replay(db: &mut SqliteConnection, cmd: &Command) -> Result<Option<Recei
     }))
 }
 
+async fn entity_versions(
+    db: &mut SqliteConnection,
+    board: &str,
+    wanted: &[(&str, &str)],
+) -> Result<Vec<Option<i64>>, WriteError> {
+    let rows = sqlx::query_scalar(include_str!("../../../queries/check_versions.sql"))
+        .bind(board)
+        .bind(Json(wanted))
+        .fetch_all(db)
+        .await?;
+    if rows.len() != wanted.len() {
+        return Err(WriteError::Corrupt);
+    }
+    Ok(rows)
+}
+
 async fn check_version(db: &mut SqliteConnection, cmd: &Command) -> Result<(), WriteError> {
     if let Some(expected) = cmd.if_match {
         let latest = current_version(db, &cmd.board_id).await?;
@@ -123,14 +172,14 @@ async fn check_version(db: &mut SqliteConnection, cmd: &Command) -> Result<(), W
         {
             return Err(WriteError::Invalid);
         }
-        wanted.push((kind, id, expected));
+        wanted.push((kind, id));
     }
-    let matched: bool = sqlx::query_scalar(include_str!("../../../queries/check_versions.sql"))
-        .bind(&cmd.board_id)
-        .bind(Json(wanted))
-        .fetch_one(&mut *db)
-        .await?;
-    if !matched {
+    let current = entity_versions(db, &cmd.board_id, &wanted).await?;
+    if current
+        .iter()
+        .zip(cmd.if_match_versions.values())
+        .any(|(actual, expected)| actual.as_ref() != Some(expected))
+    {
         return Err(WriteError::VersionConflict(
             current_version(db, &cmd.board_id).await?,
         ));
@@ -140,9 +189,21 @@ async fn check_version(db: &mut SqliteConnection, cmd: &Command) -> Result<(), W
 
 #[derive(Default)]
 pub(super) struct Mutation {
+    pub(super) resolved_order: Option<Vec<String>>,
+    pub(super) noop: bool,
+    pub(super) touches: Vec<String>,
     pub(super) versions: Vec<(String, i64)>,
     pub(super) detail: Option<Value>,
     pub(super) extras: serde_json::Map<String, Value>,
+}
+
+impl Mutation {
+    pub(super) fn noop() -> Self {
+        Self {
+            noop: true,
+            ..Self::default()
+        }
+    }
 }
 
 async fn rename(db: &mut SqliteConnection, cmd: &Command) -> Result<Mutation, WriteError> {
@@ -150,10 +211,10 @@ async fn rename(db: &mut SqliteConnection, cmd: &Command) -> Result<Mutation, Wr
         .bind(&cmd.board_id)
         .fetch_one(&mut *db)
         .await?;
-    let title = cmd.action["title"]
-        .as_str()
-        .ok_or(WriteError::Invalid)?
-        .trim();
+    let title = super::input::trim(cmd.action["title"].as_str().ok_or(WriteError::Invalid)?);
+    if title == previous {
+        return Ok(Mutation::noop());
+    }
     sqlx::query("UPDATE Board SET title=? WHERE id=?")
         .bind(title)
         .bind(&cmd.board_id)
@@ -169,27 +230,50 @@ async fn rename(db: &mut SqliteConnection, cmd: &Command) -> Result<Mutation, Wr
 /// single commit. Queue retries are answered directly from the stored result.
 async fn record(
     db: &mut SqliteConnection,
-    cmd: &Command,
+    mut cmd: Command,
     seq: i64,
     now: i64,
     change: Mutation,
 ) -> Reply {
-    let version: i64 = sqlx::query_scalar(
-        "UPDATE Board SET updatedAt=?, version=version+1, aggregateRevision=aggregateRevision+1
-         WHERE id=? RETURNING version",
-    )
-    .bind(now)
-    .bind(&cmd.board_id)
-    .fetch_one(&mut *db)
-    .await?;
-    let mut touches = Vec::with_capacity(change.versions.len() + 1);
+    let mut touches = Vec::new();
     let mut versions = serde_json::Map::new();
-    let board = (format!("board:{}", cmd.board_id), version);
-    for (key, n) in std::iter::once(board).chain(change.versions) {
-        touches.push(key.clone());
-        versions.insert(key, json!(n));
+    if !change.noop {
+        let version: i64 = sqlx::query_scalar(
+            "UPDATE Board SET updatedAt=?, version=version+1, aggregateRevision=aggregateRevision+1
+         WHERE id=? RETURNING version",
+        )
+        .bind(cmd.action["at"].as_i64().ok_or(WriteError::Invalid)?)
+        .bind(&cmd.board_id)
+        .fetch_one(&mut *db)
+        .await?;
+        let board = (format!("board:{}", cmd.board_id), version);
+        for (key, n) in std::iter::once(board).chain(change.versions) {
+            if !versions.contains_key(&key) {
+                touches.push(key.clone());
+            }
+            versions.insert(key, json!(n));
+        }
+        if !change.touches.is_empty() {
+            // A sort or column move can touch rows without bumping their
+            // versions. Clients still need those versions to guard an undo.
+            let ids = change
+                .touches
+                .iter()
+                .map(|key| key.split_once(':').ok_or(WriteError::Corrupt))
+                .collect::<Result<Vec<_>, _>>()?;
+            let current = entity_versions(db, &cmd.board_id, &ids).await?;
+            for (key, n) in change.touches.into_iter().zip(current) {
+                if !versions.contains_key(&key) {
+                    touches.push(key.clone());
+                    versions.insert(key, json!(n.ok_or(WriteError::Corrupt)?));
+                }
+            }
+        }
     }
     let mut response = Value::Object(change.extras);
+    if let Some(ids) = change.resolved_order {
+        cmd.action["resolvedCardIds"] = json!(ids);
+    }
     response["seq"] = json!(seq);
     response["versions"] = Value::Object(versions);
     let kind = cmd.action["type"].as_str().ok_or(WriteError::Invalid)?;
@@ -215,43 +299,132 @@ async fn record(
     })
 }
 
+// Order and membership changes can promote a whole column even when no
+// MOVE_CARD was requested. In the absence of a configured, live Done column,
+// shared treats the last live column as Done.
+pub(super) async fn done_columns(
+    db: &mut SqliteConnection,
+    board: &str,
+    populated_only: bool,
+) -> Result<Vec<String>, WriteError> {
+    Ok(sqlx::query_scalar(
+        "WITH configured AS (
+            SELECT c.id FROM Board b, json_each(b.workflow,'$.doneColumnIds') d
+            JOIN [Column] c ON c.boardId=b.id AND c.id=d.value AND c.deletedAt IS NULL
+            WHERE b.id=?1
+         ), done AS (
+            SELECT id FROM configured
+            UNION ALL
+            SELECT (SELECT id FROM [Column] WHERE boardId=?1 AND deletedAt IS NULL
+                    ORDER BY position DESC,id DESC LIMIT 1) WHERE NOT EXISTS(SELECT 1 FROM configured)
+         )
+         SELECT DISTINCT d.id FROM done d WHERE d.id IS NOT NULL AND
+           (NOT ?2 OR EXISTS(SELECT 1 FROM Card k WHERE k.columnId=d.id AND k.deletedAt IS NULL AND k.archivedAt IS NULL))"
+    ).bind(board).bind(populated_only).fetch_all(db).await?)
+}
+
 async fn operation(db: &mut SqliteConnection, cmd: &Command) -> Result<Operation, WriteError> {
-    // Resolve the destination from the board's live policy, even if its
-    // workflow is disabled. Clients cannot label a Done creation as an edit.
-    if cmd.action["type"] == "ADD_CARD" && cmd.actor.token_id.is_some() {
-        let done: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM Board b, json_each(b.workflow,'$.doneColumnIds') cols
-              WHERE b.id=? AND cols.value=?)",
-        )
-        .bind(&cmd.board_id)
-        .bind(cmd.action["columnId"].as_str())
-        .fetch_one(db)
-        .await?;
-        if done {
+    let a = &cmd.action;
+    let kind = a["type"].as_str().ok_or(WriteError::Invalid)?;
+    let dest = match kind {
+        "ARCHIVE_BOARD" => return Ok(Operation::ArchiveBoard),
+        "UNARCHIVE_BOARD" => return Ok(Operation::UnarchiveBoard),
+        "DELETE_CARD" => return Ok(Operation::DeleteCard),
+        "DELETE_COLUMN" => return Ok(Operation::DeleteColumn),
+        "ARCHIVE_COLUMN_CARDS" => return Ok(Operation::ArchiveColumn),
+        _ if cmd.actor.token_id.is_none() => return Ok(Operation::Edit),
+        "ADD_CARD" => a["columnId"].as_str().map(str::to_owned),
+        "MOVE_CARD" if a["fromColumnId"] != a["toColumnId"] => a["toColumnId"].as_str().map(str::to_owned),
+        "UNARCHIVE_CARD" if a["columnId"].is_null() => sqlx::query_scalar(
+            "SELECT id FROM [Column] WHERE boardId=? AND deletedAt IS NULL ORDER BY position,id LIMIT 1"
+        ).bind(&cmd.board_id).fetch_optional(&mut *db).await?,
+        "UNARCHIVE_CARD" => a["columnId"].as_str().map(str::to_owned),
+        "DUPLICATE_CARD" => sqlx::query_scalar(
+            "SELECT c.id FROM Card k JOIN [Column] c ON k.columnId=c.id
+             WHERE c.boardId=? AND k.id=? AND c.deletedAt IS NULL AND k.deletedAt IS NULL AND k.archivedAt IS NULL"
+        ).bind(&cmd.board_id).bind(a["cardId"].as_str()).fetch_optional(&mut *db).await?,
+        _ => None,
+    };
+    if let Some(column) = dest {
+        if done_columns(db, &cmd.board_id, false)
+            .await?
+            .contains(&column)
+        {
             return Ok(Operation::EnterDone);
         }
     }
     Ok(Operation::Edit)
 }
 
-pub(super) async fn apply(db: &mut SqliteConnection, mut cmd: Command) -> Reply {
+pub(super) async fn apply(db: &mut SqliteConnection, cmd: Command) -> Reply {
     let now: i64 = sqlx::query_scalar("SELECT CAST(unixepoch('subsec')*1000 AS INTEGER)")
         .fetch_one(&mut *db)
         .await?;
-    prepare(&mut cmd, now)?;
+    apply_at(db, cmd, now, None).await
+}
+
+/// Only a replay of a locally persisted command supplies a resolved order.
+/// Public input is canonicalized first, stripping any client-supplied override.
+pub(super) async fn apply_at(
+    db: &mut SqliteConnection,
+    mut cmd: Command,
+    now: i64,
+    stored_order: Option<Value>,
+) -> Reply {
+    let family = prepare(&mut cmd, now)?;
+    if let Some(ids) = stored_order {
+        if cmd.action["type"] != "SORT_COLUMN" || cmd.action["sortBy"] != "title" {
+            return Err(WriteError::Corrupt);
+        }
+        cmd.action["resolvedCardIds"] = ids;
+    }
     let op = operation(db, &cmd).await?;
     PolicyGate::check(db, &cmd.actor, Some(&cmd.board_id), op, now).await?;
     if let Some(receipt) = replay(db, &cmd).await? {
         return Ok(receipt);
     }
+    if op == Operation::ArchiveBoard
+        && sqlx::query_scalar::<_, bool>("SELECT archivedAt IS NOT NULL FROM Board WHERE id=?")
+            .bind(&cmd.board_id)
+            .fetch_one(&mut *db)
+            .await?
+    {
+        return Err(WriteError::Archived);
+    }
     check_version(db, &cmd).await?;
     let seq: i64 = sqlx::query_scalar(
         "UPDATE DesktopProfile SET commandSeq=commandSeq+1 WHERE id=1 AND commandSeq<? RETURNING commandSeq"
     ).bind(MAX_SAFE_INT).fetch_optional(&mut *db).await?.ok_or(WriteError::Exhausted)?;
-    let change = match cmd.action["type"].as_str() {
-        Some("RENAME_BOARD") => rename(db, &cmd).await?,
-        Some("ADD_CARD") => super::create::apply(db, &cmd, now).await?,
-        _ => return Err(WriteError::Unsupported),
+    let before = if cmd.actor.token_id.is_some()
+        && matches!(
+            cmd.action["type"].as_str(),
+            Some("MOVE_COLUMN" | "DUPLICATE_COLUMN" | "DELETE_COLUMN" | "ADD_COLUMN")
+        ) {
+        Some(done_columns(db, &cmd.board_id, true).await?)
+    } else {
+        None
     };
-    record(db, &cmd, seq, now, change).await
+    let change = match family {
+        Family::Rename => rename(db, &cmd).await?,
+        Family::Create => super::create::apply(db, &cmd, now).await?,
+        Family::Column => super::columns::apply(db, &cmd, now).await?,
+        Family::Card => super::cards::apply(db, &cmd, now).await?,
+        Family::Duplicate => super::duplicate::apply(db, &cmd, now).await?,
+    };
+    if let Some(previous) = before {
+        let current = done_columns(db, &cmd.board_id, true).await?;
+        if current.iter().any(|id| !previous.contains(id)) {
+            // Still inside BEGIN IMMEDIATE. Denial rolls back even a reserved
+            // key range, a column copy or a cascading soft delete.
+            PolicyGate::check(
+                db,
+                &cmd.actor,
+                Some(&cmd.board_id),
+                Operation::EnterDone,
+                now,
+            )
+            .await?;
+        }
+    }
+    record(db, cmd, seq, now, change).await
 }
