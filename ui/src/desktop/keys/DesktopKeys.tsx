@@ -47,7 +47,11 @@ export function DesktopKeys() {
   const [tokens, setTokens] = useState<UserTokenDto[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(true);
-  const [action, setAction] = useState<KeyAction | null>(null);
+  const [dialog, setDialog] = useState<{
+    id: number;
+    action: KeyAction;
+  } | null>(null);
+  const lastDialog = useRef(0);
   const [now, setNow] = useState(Date.now);
   const heading = useRef<HTMLHeadingElement>(null);
   const request = useRef(0);
@@ -89,6 +93,12 @@ export function DesktopKeys() {
     );
     return () => window.clearTimeout(timer);
   }, [tokens, now]);
+
+  function openDialog(action: KeyAction) {
+    // Radix returns focus asynchronously. A new action can already be open
+    // when the previous dialog's close callback runs.
+    setDialog({ id: ++lastDialog.current, action });
+  }
 
   async function togglePause(token?: UserTokenDto, resumeGroup = false) {
     if (busy) return;
@@ -134,7 +144,7 @@ export function DesktopKeys() {
             data-testid="desktop-key-create"
             disabled={busy || failed || !boards.length}
             className="max-lg:min-h-11"
-            onClick={() => setAction({ kind: "create" })}
+            onClick={() => openDialog({ kind: "create" })}
           >
             <Plus aria-hidden />
             {t("account.tokens.create")}
@@ -225,7 +235,7 @@ export function DesktopKeys() {
                         : (titles.get(token.boardId) ??
                           t("desktop.keys.unavailableBoard"))
                     }
-                    onOpen={setAction}
+                    onOpen={openDialog}
                     onPause={() => void togglePause(token)}
                   />
                 ))}
@@ -234,14 +244,17 @@ export function DesktopKeys() {
           )}
         </section>
       </div>
-      {action && (
+      {dialog && (
         <KeyDialog
-          action={action}
+          key={dialog.id}
+          action={dialog.action}
           groupPaused={groupPaused}
           refresh={refresh}
           onDismiss={(restoreFocus) => {
-            setAction(null);
+            if (dialog.id !== lastDialog.current) return false;
+            setDialog(null);
             if (restoreFocus) heading.current?.focus();
+            return true;
           }}
         />
       )}

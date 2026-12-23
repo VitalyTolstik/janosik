@@ -30,7 +30,7 @@ export function KeyDialog({
   action: KeyAction;
   groupPaused: boolean;
   refresh: () => void;
-  onDismiss: (restoreFocus: boolean) => void;
+  onDismiss: (restoreFocus: boolean) => boolean;
 }) {
   const { t } = useI18n();
   const [phase, setPhase] = useState<Phase>({ kind: "ready" });
@@ -98,8 +98,7 @@ export function KeyDialog({
         onCloseAutoFocus={(event) => {
           const fallback =
             !opener.current?.isConnected || opener.current.matches(":disabled");
-          if (fallback) event.preventDefault();
-          onDismiss(fallback);
+          if (!onDismiss(fallback) || fallback) event.preventDefault();
         }}
         onPointerDownOutside={(event) => {
           if (phase.kind === "reveal" || busy) event.preventDefault();

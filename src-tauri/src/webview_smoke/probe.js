@@ -173,11 +173,18 @@
     );
     step = 45;
     await click("desktop-key-revoke");
+    step = 46;
     await click("desktop-key-confirm");
+    step = 47;
     await rendered(
       () => !find("desktop-key-confirm") && !find("desktop-key-revoke"),
     );
-    check((await read()).status === 401);
+    step = 48;
+    const retired = await read();
+    if (retired.status !== 401) {
+      status = retired.status;
+      check(false);
+    }
     step = 0;
   } finally {
     document.title = "JD-probe-" + step + "-" + status;

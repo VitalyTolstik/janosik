@@ -284,6 +284,23 @@ it("distinguishes individual and group pauses and warns that a new key starts ac
   expect(server.apiTokens.every((entry) => !entry.paused)).toBe(true);
 });
 
+it("keeps a prompt opened immediately after dismissing a one-time secret", async () => {
+  const { server, user } = start();
+  await screen.findByText("No API keys yet");
+  await user.click(byId("desktop-key-create"));
+  await user.type(byId("desktop-key-name"), "Reader");
+  await user.click(byId("desktop-key-submit"));
+  const done = await screen.findByTestId("token-done");
+  await waitFor(() => expect(byId("desktop-key-revoke")).toBeEnabled());
+  // The dialog has unmounted, but Radix defers returning focus by one task.
+  fireEvent.click(done);
+  expect(screen.queryByTestId("token-reveal")).toBeNull();
+  fireEvent.click(byId("desktop-key-revoke"));
+  await user.click(await screen.findByTestId("desktop-key-confirm"));
+  await screen.findByText("Revoked");
+  expect(server.apiTokens[0].revokedAt).not.toBeNull();
+});
+
 it("confirms replacement and revocation and keeps inactive rows inert", async () => {
   const { server, user } = start(
     token(),
