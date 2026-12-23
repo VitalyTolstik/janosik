@@ -28,13 +28,14 @@ async fn window(
     column: Option<&str>,
     rows: &Keys,
     limit: usize,
+    done: &[String],
 ) -> Result<(Vec<Value>, Option<String>), WriteError> {
     let keys = rows
         .iter()
         .take(limit)
         .map(|(key, _)| key.as_str())
         .collect::<Vec<_>>();
-    let data = cards::hydrate(conn, board, &keys).await?;
+    let data = cards::hydrate(conn, board, &keys, done).await?;
     let cursor = if rows.len() > limit {
         let (key, order) = &rows[limit - 1];
         Some(cards::cursor(board, column, key, *order))
@@ -57,7 +58,7 @@ pub(super) async fn summary(
     let limit = params.limit.unwrap_or(50).clamp(1, 100) as usize;
     let mut snap = snapshot(&state, &principal, &id).await?;
     let conn = &mut *snap.tx;
-    let SqlJson(board) = sqlx::query_scalar::<_, SqlJson<Value>>(
+    let SqlJson(mut board) = sqlx::query_scalar::<_, SqlJson<Value>>(
         "SELECT json_object('id',b.id,'title',b.title,'createdAt',b.createdAt,'updatedAt',b.updatedAt,
             'archivedAt',b.archivedAt,'columnStyle',b.columnStyle,'cardKeyPrefix',n.prefix,'role','ADMIN',
             'workflow',json(b.workflow),'agentPolicy',json(b.agentPolicy),'agentsPausedAt',b.agentsPausedAt,
@@ -67,6 +68,8 @@ pub(super) async fn summary(
     .bind(&id)
     .fetch_one(&mut *conn)
     .await?;
+    crate::db::writer::workflow::normalize_board(&mut board);
+    let done = done_columns(conn, &id, false).await?;
     let columns = sqlx::query_as::<_, Column>(
         "SELECT id,title,wipLimit,accentType,accentValue,createdAt FROM [Column]
          WHERE boardId=? AND deletedAt IS NULL ORDER BY position,id",
@@ -107,7 +110,7 @@ pub(super) async fn summary(
     let mut views = Vec::with_capacity(columns.len());
     for col in columns {
         let rows = by_column.remove(&col.id).unwrap_or_default();
-        let (cards, next) = window(conn, &id, Some(&col.id), &rows, limit).await?;
+        let (cards, next) = window(conn, &id, Some(&col.id), &rows, limit, &done).await?;
         let mut view = json!({"id":col.id,"title":col.title,"createdAt":col.created_at,"wipLimit":col.wip_limit,
           "count":rows.len(),"archivedCount":counts.get(&col.id).copied().unwrap_or_default(),
           "cardIds":rows.into_iter().map(|(key,_)|key).collect::<Vec<_>>(),
@@ -117,7 +120,7 @@ pub(super) async fn summary(
         }
         views.push(view);
     }
-    let (past, next) = window(conn, &id, None, &archived, limit).await?;
+    let (past, next) = window(conn, &id, None, &archived, limit, &done).await?;
     let labels = sqlx::query_scalar::<_, SqlJson<Value>>(
         "SELECT json_object('id',id,'name',name,'color',color)
          FROM Label WHERE boardId=? AND deletedAt IS NULL ORDER BY position,id",
@@ -125,26 +128,7 @@ pub(super) async fn summary(
     .bind(&id)
     .fetch_all(&mut *conn)
     .await?;
-    let epics = sqlx::query_scalar::<_, SqlJson<Value>>(
-        "WITH progress AS (
-          SELECT k.epicId AS id,count(*) AS total,
-            sum(EXISTS(SELECT 1 FROM json_each(b.workflow,'$.doneColumnIds') WHERE value=k.columnId)) AS done
-          FROM Card k JOIN [Column] c ON c.id=k.columnId JOIN Board b ON b.id=c.boardId
-          WHERE b.id=?1 AND k.epicId IS NOT NULL AND k.archivedAt IS NULL AND k.deletedAt IS NULL
-            AND c.deletedAt IS NULL GROUP BY k.epicId)
-         SELECT json_object('id',e.id,'issueNumber',e.issueNumber,'title',e.title,'color',e.color,'status',e.status,
-            'ownerId',e.ownerId,'startDate',e.startDate,'dueDate',e.dueDate,'completedAt',e.completedAt,
-            'position',e.position,'createdAt',e.createdAt,'updatedAt',e.updatedAt,
-            'progress',json_object('total',coalesce(p.total,0),'done',coalesce(p.done,0),'open',coalesce(p.total-p.done,0)))
-         FROM Epic e LEFT JOIN progress p ON p.id=e.id WHERE e.boardId=?1 AND e.deletedAt IS NULL
-         ORDER BY e.position,e.id",
-    )
-    .bind(&id)
-    .fetch_all(&mut *conn)
-    .await?
-    .into_iter()
-    .map(|SqlJson(v)| omit_nulls(v))
-    .collect::<Vec<_>>();
+    let epics = epics::load(conn, &id, None, &done).await?;
     finish(
         snap,
         &headers,

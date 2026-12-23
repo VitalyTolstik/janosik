@@ -9,6 +9,8 @@ mod reads;
 #[cfg(test)]
 mod restart_tests;
 #[cfg(test)]
+mod rules_tests;
+#[cfg(test)]
 mod tests;
 
 use crate::{

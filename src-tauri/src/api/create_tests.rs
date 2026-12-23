@@ -4,12 +4,12 @@ use serde_json::{json, Value};
 use tempfile::tempdir;
 type Test = Result<(), Box<dyn std::error::Error>>;
 
-fn with(mut req: Request<Body>, body: &Value) -> Request<Body> {
+pub(super) fn with(mut req: Request<Body>, body: &Value) -> Request<Body> {
     *req.body_mut() = Body::from(body.to_string());
     req
 }
 
-async fn add(s: &Site, pos: i64, id: &str) -> Value {
+pub(super) async fn add(s: &Site, pos: i64, id: &str) -> Value {
     let col: String = sqlx::query_scalar("SELECT id FROM [Column] WHERE boardId=? AND position=?")
         .bind(&s.board)
         .bind(pos)

@@ -5,14 +5,14 @@ use super::{input::trim, Card, Mutation, WriteError};
 use serde_json::{json, Value};
 use sqlx::{types::Json, SqliteConnection};
 
-struct Change<'a> {
-    field: &'static str,
-    from: Option<&'a str>,
-    to: Option<&'a str>,
+pub(in crate::db::writer) struct Change<'a> {
+    pub(in crate::db::writer) field: &'static str,
+    pub(in crate::db::writer) from: Option<&'a str>,
+    pub(in crate::db::writer) to: Option<&'a str>,
 }
 
 impl Change<'_> {
-    fn snapshot(&self, limit: usize) -> Value {
+    pub(in crate::db::writer) fn snapshot(&self, limit: usize) -> Value {
         let prefix = self.from.zip(self.to).map(|(from, to)| {
             from.encode_utf16()
                 .zip(to.encode_utf16())
@@ -86,7 +86,7 @@ fn display(kind: Option<&str>, value: Option<&str>) -> Option<String> {
         .map(|(kind, value)| format!("{kind}:{value}"))
 }
 
-async fn dates(
+pub(in crate::db::writer) async fn dates(
     db: &mut SqliteConnection,
     from: Option<i64>,
     to: Option<i64>,

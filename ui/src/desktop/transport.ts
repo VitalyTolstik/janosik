@@ -50,9 +50,8 @@ function permitted(method: string, path: string) {
   if (method === "POST")
     return /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/commands$/u.test(path);
   if (method !== "GET") return false;
-  const detail = /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/cards\/([^/]+)$/u.exec(
-    path,
-  );
+  const detail =
+    /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/(?:cards|epics)\/([^/]+)$/u.exec(path);
   if (detail) {
     try {
       const id = decodeURIComponent(detail[1]);
@@ -69,6 +68,9 @@ function permitted(method: string, path: string) {
     path === "/api/v1/auth/config" ||
     path === "/api/v1/auth/me" ||
     path === "/api/v1/boards" ||
+    /^\/api\/v1\/boards\/[A-Za-z0-9_-]+\/cards\/by-key\/[A-Za-z0-9]{1,12}-\d{1,16}$/u.test(
+      path,
+    ) ||
     /^\/api\/v1\/boards\/[A-Za-z0-9_-]+(?:\/(?:summary|cards))?$/u.test(path)
   );
 }

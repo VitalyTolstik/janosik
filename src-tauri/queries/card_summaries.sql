@@ -1,15 +1,6 @@
 -- Hydrate just the selected page keys. Do not copy descriptions or attachment bodies.
--- Match detail::links and workflowDoneColumnIds even when the configured columns are gone.
-WITH configured AS (
-  SELECT col.id FROM Board board CROSS JOIN json_each(board.workflow,'$.doneColumnIds') d
-  CROSS JOIN [Column] col ON col.id=d.value AND col.boardId=board.id AND col.deletedAt IS NULL
-  WHERE board.id=?1
-), done_columns AS (
-  SELECT id FROM configured
-  UNION ALL
-  SELECT (SELECT id FROM [Column] WHERE boardId=?1 AND deletedAt IS NULL
-          ORDER BY position DESC,id DESC LIMIT 1) WHERE NOT EXISTS(SELECT 1 FROM configured)
-)
+-- The caller resolves the effective Done set once for the complete snapshot.
+WITH done_columns(id) AS (SELECT value FROM json_each(?3))
 SELECT json_object(
   'id',k.id,'columnId',k.columnId,'title',k.title,'position',k.position,
   'version',k.version,'createdAt',k.createdAt,'updatedAt',k.updatedAt,
