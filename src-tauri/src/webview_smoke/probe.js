@@ -7,10 +7,15 @@
   const check = (ok) => {
     if (!ok) throw new Error("WebView check failed");
   };
-  const rendered = async (label) => {
+  const rendered = async (matches) => {
     for (let i = 0; i < 200; i++) {
-      if (document.body.innerText.includes(label)) return;
+      if (matches()) return;
       await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    if (step === 10) {
+      const { stream, error } = window.__jdSmoke;
+      step = 10 + stream + error * 10;
+      if (!AbortSignal.any) step = 40;
     }
     check(false);
   };
@@ -46,7 +51,7 @@
     );
     const { columns } = await first.json();
     step = 4;
-    await rendered(columns[0].title);
+    await rendered(() => document.body.innerText.includes(columns[0].title));
     step = 5;
     const title = "WebView live card";
     const receipt = await (
@@ -94,7 +99,12 @@
     );
     await reader.cancel();
     step = 10;
-    await rendered(title);
+    await rendered(() =>
+      Array.from(document.querySelectorAll('[data-testid="card-title"]')).some(
+        (el) => el.textContent === title && el.getClientRects().length > 0,
+      ),
+    );
+    check(window.__jdSmoke.stream === 2);
     step = 0;
   } finally {
     document.title = "JD-probe-" + step + "-" + status;

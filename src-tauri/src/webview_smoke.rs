@@ -61,6 +61,7 @@ pub fn run(path: std::path::PathBuf) {
             });
             app.manage(server);
             window::main_builder(app.handle())?
+                .initialization_script(include_str!("webview_smoke/observe.js"))
                 .on_document_title_changed(result)
                 .build()?;
             Ok(())
