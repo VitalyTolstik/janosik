@@ -158,3 +158,11 @@ it("keeps local appearance, language and tray preferences without reconnecting t
     });
   }
 });
+
+it("uses the animated site feather on the board home link", async () => {
+  await openDesktop(fixture().handle);
+  const home = screen.getByRole("link", { name: "Janosik" });
+  expect(home).toHaveClass("group");
+  expect(home.querySelector(".janosik-feather")).toHaveAttribute("width", "20");
+  expect(home.querySelector(".janosik-sparkle")).toBeInTheDocument();
+});
