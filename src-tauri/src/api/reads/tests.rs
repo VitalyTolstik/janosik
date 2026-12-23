@@ -45,7 +45,7 @@ async fn card_summary_plan_starts_from_the_page_and_probes_related_rows_by_card(
     Ok(())
 }
 
-fn get(mut request: Request<Body>, route: &str) -> Request<Body> {
+pub(super) fn get(mut request: Request<Body>, route: &str) -> Request<Body> {
     *request.uri_mut() = format!("/api/v1/{route}").parse().unwrap();
     *request.method_mut() = Method::GET;
     *request.body_mut() = Body::empty();

@@ -58,9 +58,25 @@ function validId(encoded: string) {
   }
 }
 
+function activityPage(params: URLSearchParams) {
+  for (const [key, value] of params) {
+    if (params.getAll(key).length !== 1) return false;
+    if (key === "limit") {
+      if (!/^(?:[1-9]\d?|100)$/u.test(value)) return false;
+    } else if (key === "cursor") {
+      if (/^\d{1,16}:c:[1-9]\d{0,18}$/u.test(value)) continue;
+      // Only the first two colons delimit fields. The id is bounded in UTF-16 units.
+      const activity = /^\d{1,16}:a:([^\p{Cc}/\\]+)$/u.exec(value);
+      if (!activity || activity[1].length > 128) return false;
+    } else return false;
+  }
+  return true;
+}
+
 // Only expose operations supported by the local service. Extend this list
 // alongside each implemented endpoint. All web-only features fail locally.
-function permitted(method: string, path: string, hasQuery: boolean) {
+function permitted(method: string, url: URL, hasQuery: boolean) {
+  const path = url.pathname;
   if (
     method === "POST" &&
     !hasQuery &&
@@ -86,6 +102,8 @@ function permitted(method: string, path: string, hasQuery: boolean) {
       validId(detail[2])
     );
   if (method !== "GET") return false;
+  const activity = /^\/api\/v1\/cards\/([^/]+)\/activity$/u.exec(path);
+  if (activity) return validId(activity[1]) && activityPage(url.searchParams);
   return (
     path === "/api/v1/auth/config" ||
     path === "/api/v1/auth/me" ||
@@ -107,7 +125,7 @@ export async function clientFetch(input: string, init: RequestInit = {}) {
     url.origin !== origin ||
     input.split("?", 1)[0] !== url.pathname ||
     input.includes("#") ||
-    !permitted(init.method ?? "GET", url.pathname, input.includes("?"))
+    !permitted(init.method ?? "GET", url, input.includes("?"))
   )
     throw new Error("Unavailable local route");
 

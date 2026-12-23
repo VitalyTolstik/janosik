@@ -32,6 +32,7 @@ tauri = { version = "2", features = [] }
 tauri-plugin-single-instance = "2"
 tempfile = "3"
 thiserror = "2"
+time = { version = "0.3", default-features = false, features = ["parsing"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "net"] }
 
 [target.'cfg(unix)'.dependencies]

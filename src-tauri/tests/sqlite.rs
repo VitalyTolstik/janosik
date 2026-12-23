@@ -124,13 +124,15 @@ async fn reopens_without_reapplying_or_copying_and_rejects_drift() -> Result {
             .await?,
         "owner"
     );
+    let applied = sqlx::query_scalar::<_, i64>(
+        "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version",
+    )
+    .fetch_all(&pool)
+    .await?;
+    let bundled = sqlx::migrate!("./migrations");
     assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM _sqlx_migrations WHERE version=1 AND success"
-        )
-        .fetch_one(&pool)
-        .await?,
-        1
+        applied,
+        bundled.iter().map(|m| m.version).collect::<Vec<_>>()
     );
     sqlx::query("UPDATE _sqlx_migrations SET checksum=x'00'")
         .execute(&pool)

@@ -45,6 +45,7 @@ import { routes } from "@/routes";
 import { useBoard } from "@/store/BoardContext";
 import { LIMITS, type BoardAction, type Card } from "@janosik/shared";
 import { createId } from "@/utils/id";
+import { localTransport } from "@/utils/transport-readiness";
 import { restoreTargetBlockReason } from "@/utils/workflow";
 
 interface ArchiveDialogProps {
@@ -167,6 +168,8 @@ function ArchiveContent({
     boards,
     roleOf,
     dispatch,
+    readModelPartial,
+    retryReadModel,
     archiveBatch,
     startArchiveBatch,
   } = useBoard();
@@ -215,10 +218,17 @@ function ArchiveContent({
   const busy = archiveBatch !== null;
   const currentBatch = archiveBatch?.boardId === board.id ? archiveBatch : null;
   const pendingIds = new Set(currentBatch?.cardIds ?? []);
-  const archived = Object.values(board.cards)
+  // The desktop summary lists every archived id in cursor order. Preserve
+  // that order for equal timestamps, even for integer-looking object keys.
+  const orderedIds = localTransport && board.archivedCardIds;
+  const rows = orderedIds
+    ? orderedIds.map((id) => board.cards[id])
+    : Object.values(board.cards);
+  const incomplete = orderedIds && rows.some((card) => card === undefined);
+  const archived = rows
     .filter(
       (card): card is Card =>
-        card.archivedAt !== undefined && !pendingIds.has(card.id),
+        card?.archivedAt !== undefined && !pendingIds.has(card.id),
     )
     .sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
   const needle = query.trim().toLowerCase();
@@ -276,7 +286,7 @@ function ArchiveContent({
 
   const openCard = (cardId: string) => {
     onOpenChange(false);
-    navigate(`${routes.board(board.id)}?card=${cardId}`);
+    navigate(`${routes.board(board.id)}?card=${encodeURIComponent(cardId)}`);
   };
 
   return (
@@ -321,6 +331,19 @@ function ArchiveContent({
         />
       ) : null}
 
+      {incomplete && (
+        <div
+          role="status"
+          className="flex items-center gap-2 text-ui-label text-muted-foreground"
+        >
+          {t(readModelPartial ? "board.partialRead" : "common.loading")}
+          {readModelPartial && (
+            <Button size="sm" variant="outline" onClick={retryReadModel}>
+              {t("board.retryRead")}
+            </Button>
+          )}
+        </div>
+      )}
       {archived.length > 0 ? (
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -351,7 +374,7 @@ function ArchiveContent({
                     (selected.length > hiddenSelectedCount ? "mixed" : false)
                   }
                   touchTarget
-                  disabled={busy || visible.length === 0}
+                  disabled={busy || incomplete || visible.length === 0}
                   aria-label={t("archive.selectVisible")}
                   onCheckedChange={(checked) =>
                     setSelectedIds((current) => {

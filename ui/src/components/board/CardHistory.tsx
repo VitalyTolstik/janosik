@@ -28,6 +28,7 @@ import { cn } from "@/lib/utils";
 import { formatDate, formatRelative, useHour12, useI18n } from "@/i18n";
 import { useBoardLive, useBoardMember } from "@/store/board-live";
 import {
+  activityEntryKey,
   FIELD_KEYS,
   isStaleDeletedCommentEntry,
   reconcileRestoredComments,
@@ -37,6 +38,7 @@ import { AgentAttribution } from "@/components/agents/AgentAttribution";
 import { userLabel } from "@/utils/avatar";
 import { diffSides, type DiffSegment } from "@/utils/diff-words";
 import { foldHistory } from "@/utils/history-fold";
+import { localTransport } from "@/utils/transport-readiness";
 
 const PAGE_SIZE = CARD_ACTIVITY_PAGE_SIZE;
 
@@ -104,11 +106,13 @@ export function CardHistory({
       ),
     [],
   );
-  /** Fresh page rows win on an id collision (a restore changes the projection). */
+  /** Refresh the same source and id only (a restore changes the projection). */
   const replacePageRows = useCallback(
     (items: ActivityFeedEntry[], pageItems: ActivityFeedEntry[]) => {
-      const fresh = new Map(pageItems.map((entry) => [entry.id, entry]));
-      return items.map((entry) => fresh.get(entry.id) ?? entry);
+      const fresh = new Map(
+        pageItems.map((entry) => [activityEntryKey(entry), entry]),
+      );
+      return items.map((entry) => fresh.get(activityEntryKey(entry)) ?? entry);
     },
     [],
   );
@@ -147,7 +151,9 @@ export function CardHistory({
       if (!aliveRef.current) return;
       reconcileFreshPage(page.items, generation);
       setFeed((current) => {
-        const merged = current ? mergeNewestActivity(current, page) : page;
+        const merged = current
+          ? mergeNewestActivity(current, page, undefined, activityEntryKey)
+          : page;
         return {
           ...merged,
           items: withoutStaleDeleted(
@@ -228,10 +234,16 @@ export function CardHistory({
     setLoadingOlder(true);
     try {
       const page = await api.cardActivity(cardId, nextCursor, PAGE_SIZE);
+      if (!aliveRef.current) return;
       reconcileFreshPage(page.items, generation);
       setFeed((current) => {
         if (!current) return current;
-        const merged = appendOlderActivity(current, page, nextCursor);
+        const merged = appendOlderActivity(
+          current,
+          page,
+          nextCursor,
+          activityEntryKey,
+        );
         return {
           ...merged,
           items: withoutStaleDeleted(
@@ -241,9 +253,9 @@ export function CardHistory({
         };
       });
     } catch {
-      toast.error(t("history.loadError"));
+      if (aliveRef.current) toast.error(t("history.loadError"));
     } finally {
-      setLoadingOlder(false);
+      if (aliveRef.current) setLoadingOlder(false);
     }
   };
 
@@ -290,12 +302,16 @@ export function CardHistory({
       ) : visible.length > 0 ? (
         <ol className="space-y-3" data-testid="history-list">
           {visible.map((entry) => (
-            <HistoryRow boardId={boardId} entry={entry} key={entry.id} />
+            <HistoryRow
+              boardId={boardId}
+              entry={entry}
+              key={activityEntryKey(entry)}
+            />
           ))}
         </ol>
       ) : null}
       {nextCursor !== null ? (
-        <div className="pl-[36px]">
+        <div className={localTransport ? undefined : "pl-[36px]"}>
           <Button
             variant="ghost"
             size="sm"
@@ -396,7 +412,7 @@ function HistoryRow({ boardId, entry }: HistoryRowProps) {
       className="flex items-start gap-2.5 text-ui-body"
       data-testid="history-entry"
     >
-      {entry.actorId && entry.actorType !== "admin" ? (
+      {localTransport ? null : entry.actorId && entry.actorType !== "admin" ? (
         <button
           type="button"
           aria-label={t("profile.open", { name })}
@@ -421,8 +437,8 @@ function HistoryRow({ boardId, entry }: HistoryRowProps) {
           <p className="min-w-0 flex-1 text-foreground/90">
             {name ? (
               <>
-                {entry.actorType === "admin" ? (
-                  <span className="font-medium">{name}</span>
+                {localTransport || entry.actorType === "admin" ? (
+                  <span className="font-medium wrap-anywhere">{name}</span>
                 ) : (
                   <button
                     type="button"
