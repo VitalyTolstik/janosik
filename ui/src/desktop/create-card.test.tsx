@@ -504,3 +504,130 @@ it("clips the localized copy title without splitting a surrogate pair", async ()
     action: { type: "DUPLICATE_CARD", title: "Copy of " + prefix },
   });
 });
+
+function linkedBoard(second: "relates_to" | "blocks") {
+  const board = emptyBoard("b-1", "Board");
+  board.columns = [
+    { id: "todo", title: "Todo", cardIds: ["a", "b", "c"], createdAt: 1 },
+    { id: "done", title: "Done", cardIds: [], createdAt: 1 },
+  ];
+  for (const [id, title, next] of [
+    ["a", "Alpha", "b"],
+    ["b", "Beta", "c"],
+    ["c", "Gamma", ""],
+  ] as const) {
+    board.cards[id] = {
+      id,
+      title,
+      createdAt: 1,
+      updatedAt: 1,
+      labelIds: [],
+      ...(next
+        ? {
+            links: [
+              {
+                id: id + next,
+                type: id === "b" ? second : "blocks",
+                targetCardId: next,
+              },
+            ],
+          }
+        : {}),
+    };
+  }
+  return board;
+}
+
+it("removes the blocked badge even when the summary target keeps a non-blocking link", async () => {
+  const board = linkedBoard("relates_to");
+  const server = new FakeServer([board]);
+  vi.stubGlobal("fetch", server.handle.bind(server));
+  await mountWorkspace();
+  expect(await screen.findByTestId("card-blocked-badge")).toBeInTheDocument();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Alpha"));
+  const dialog = within(await screen.findByRole("dialog"));
+  const remove = await dialog.findByTestId("card-link-remove");
+  fireEvent.click(remove);
+  fireEvent.click(remove);
+  await waitFor(() => expect(server.seqOf(board.id)).toBe(1));
+  await waitFor(() =>
+    expect(screen.queryByTestId("card-blocked-badge")).toBeNull(),
+  );
+  expect(server.boards.get(board.id)?.cards.b.links).toHaveLength(1);
+  expect(
+    server.requests.filter((request) => request.method === "POST"),
+  ).toHaveLength(1);
+});
+
+it("discards a circular dependency hidden behind unloaded summaries", async () => {
+  const board = linkedBoard("blocks");
+  const server = new FakeServer([board]);
+  let sent = 0;
+  const request: typeof fetch = async (input, init) => {
+    const response = await server.handle(input, init);
+    if (init?.method !== "POST") return response;
+    const { action } = JSON.parse(String(init.body)) as CommandRequest;
+    if (action.type !== "ADD_CARD_LINK") return response;
+    sent += 1;
+    // The local writer records a sequence without touching any entity when
+    // a cycle is discovered on the complete graph.
+    return Response.json({ seq: server.seqOf(board.id), versions: {} });
+  };
+  vi.stubGlobal("fetch", request);
+  await mountWorkspace();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Gamma"));
+  const dialog = within(await screen.findByRole("dialog"));
+  await user.click(await dialog.findByRole("button", { name: "Link card" }));
+  await user.click(await dialog.findByTestId("card-links-type"));
+  await user.click(await screen.findByTestId("card-links-type-blocks"));
+  await user.type(dialog.getByTestId("card-links-input"), "Alpha");
+  fireEvent.click(await dialog.findByTestId("card-links-suggestion"));
+  await waitFor(() => expect(sent).toBe(1));
+  expect(server.boards.get(board.id)?.cards.c.links).toBeUndefined();
+  expect(
+    await screen.findByText(
+      "Link not saved. Check for an existing link or a circular dependency.",
+    ),
+  ).toBeVisible();
+  await waitFor(() =>
+    expect(dialog.queryAllByTestId("card-link-row")).toHaveLength(1),
+  );
+  expect(dialog.getByTestId("card-link-row")).toHaveTextContent("Beta");
+  expect(
+    server.requests.filter((r) => r.path.endsWith("/summary")).length,
+  ).toBeGreaterThan(1);
+});
+
+it("keeps the second blocker when a refreshed summary superseded cached reverse links", async () => {
+  const board = linkedBoard("relates_to");
+  delete board.cards.b.links;
+  const server = new FakeServer([board]);
+  vi.stubGlobal("fetch", server.handle);
+  await mountWorkspace();
+  const user = userEvent.setup();
+  await user.click(screen.getByText("Beta"));
+  const beta = within(await screen.findByRole("dialog"));
+  expect(await beta.findByTestId("card-link-row")).toHaveTextContent("Alpha");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  server.publishCommand(board.id, {
+    type: "ADD_CARD_LINK",
+    cardId: "c",
+    targetCardId: "b",
+    linkId: "cb",
+    linkType: "blocks",
+    at: 2,
+  });
+  fireEvent.focus(window);
+  await waitFor(() =>
+    expect(screen.getAllByTestId("card-links-badge")).toHaveLength(3),
+  );
+  await user.click(screen.getByText("Alpha"));
+  const alpha = within(await screen.findByRole("dialog"));
+  fireEvent.click(await alpha.findByTestId("card-link-remove"));
+  await waitFor(() => expect(server.seqOf(board.id)).toBe(2));
+  await waitFor(() => expect(alpha.queryByTestId("card-link-row")).toBeNull());
+  expect(screen.getByTestId("card-blocked-badge")).toBeInTheDocument();
+});

@@ -1388,6 +1388,7 @@
   "desktop.starting": "Opening your local workspace…",
   "desktop.unavailable": "Couldn’t open the local workspace. Try again.",
   "desktop.empty": "No local boards yet.",
+  "desktop.linkRejected": "Link not saved. Check for an existing link or a circular dependency.",
   "desktop.calendarDueFailed": "The card was created. Its due date wasn’t confirmed. Retry to set the date.",
   "dueDate.hoursLabel": "Hours",
   "dueDate.label": "Due date",

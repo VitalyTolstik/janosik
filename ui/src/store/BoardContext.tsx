@@ -169,9 +169,19 @@ function preimageCardIds(
     case "DELETE_CHECKLIST":
     case "DELETE_CHECKLIST_ITEM":
     case "ADD_CARD_LINK":
-    case "REMOVE_CARD_LINK":
     case "SET_CARD_TASK_SPEC":
       return [action.cardId];
+    case "REMOVE_CARD_LINK": {
+      // A summary only knows the degree. If other links remain, read the
+      // reverse rows so removing a blocker can clear the target's badge.
+      const target = cardById(board.cards, action.targetCardId)?.readModel;
+      return localTransport &&
+        action.linkType === "blocks" &&
+        target?.blocked &&
+        target.linkCount > 1
+        ? [action.cardId, action.targetCardId]
+        : [action.cardId];
+    }
     case "ARCHIVE_CARD":
     case "UNARCHIVE_CARD":
       // Rows are needed to update the targets' blocked facts; a card with
@@ -190,6 +200,16 @@ function preimageCardIds(
     default:
       return [];
   }
+}
+
+function needsPreimage(
+  card: Card | undefined,
+  reverseTarget?: string,
+): boolean {
+  return (
+    !hasCardDetail(card) ||
+    (card?.id === reverseTarget && card?.readModel?.reverseLinksStale === true)
+  );
 }
 
 interface ArchiveBatch {
@@ -1370,12 +1390,16 @@ export function BoardProvider({ children }: { children: ReactNode }) {
    * Chunks stay under the server's batch cap.
    */
   const loadCardDetails = useCallback(
-    async (boardId: string, ids: readonly string[]): Promise<boolean> => {
+    async (
+      boardId: string,
+      ids: readonly string[],
+      reverseTarget?: string,
+    ): Promise<boolean> => {
       const cardMap = stateRef.current.find(
         (board) => board.id === boardId,
       )?.cards;
-      const missing = [...new Set(ids)].filter(
-        (id) => !hasCardDetail(cardById(cardMap, id)),
+      const missing = [...new Set(ids)].filter((id) =>
+        needsPreimage(cardById(cardMap, id), reverseTarget),
       );
       for (
         let index = 0;
@@ -1390,7 +1414,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
             async () => (await api.getBoardCardDetails(boardId, chunk)).cards,
           );
           if (!aliveRef.current) return false;
-          chunk = chunk.filter((id) => !hasCardDetail(cardById(cards, id)));
+          chunk = chunk.filter((id) =>
+            needsPreimage(cardById(cards, id), reverseTarget),
+          );
         }
         if (chunk.length > 0) throw new Error("Incomplete card preimages");
       }
@@ -1439,7 +1465,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           break;
         }
         case "version":
-          if (actionType === "MOVE_CARD") {
+          if (localTransport && actionType === "ADD_CARD_LINK") {
+            toast.error(t("desktop.linkRejected"));
+          } else if (actionType === "MOVE_CARD") {
             toast.error(t("sync.moveVersionConflict"), {
               title: t("sync.moveVersionConflictTitle"),
               key: "card-move-version-conflict",
@@ -2906,6 +2934,17 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         commandId: (action as { commandId?: string }).commandId ?? createId(),
       } as BoardAction;
       const before = stateRef.current.find((b) => b.id === boardId);
+      // Two clicks may await the same preimage. After the first removal,
+      // skip the second one before it can lower the degree or enter undo.
+      if (
+        localTransport &&
+        scoped.type === "REMOVE_CARD_LINK" &&
+        !cardById(before?.cards, scoped.cardId)?.links?.some(
+          (link) => link.id === scoped.linkId,
+        )
+      ) {
+        return Promise.resolve(false);
+      }
       apply(scoped);
       const touchedIds = cardIdsTouchedBy(scoped);
       const author = userIdRef.current;
@@ -3063,7 +3102,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
               showFailure(outcome.failure, scoped.type);
           }
           if (
-            (scoped.type === "UNARCHIVE_CARD" &&
+            ((scoped.type === "UNARCHIVE_CARD" ||
+              (localTransport && scoped.type === "ADD_CARD_LINK")) &&
               outcome.failure.kind === "version") ||
             (scoped.type === "ADD_CARD" &&
               unavailableLabelIndex(outcome.failure) !== undefined)
@@ -3153,6 +3193,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       // for the label step instead of popping an unrelated older one.
       if (serverMode && action.type === "DELETE_LABEL") {
         const release = beginHistoryGate(boardId);
+        // The bundled writer always returns the assignments captured in
+        // the transaction. An older deployment cannot serve this window.
+        if (localTransport) return runDispatch(action, opts, release);
         const commandId = createId();
         return api.getLabelAssignments(boardId, action.labelId).then(
           (assignments) => {
@@ -3171,15 +3214,21 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         );
       }
       const board = stateRef.current.find((entry) => entry.id === boardId);
-      const needed = preimageCardIds(action, board).filter(
-        (id) => !hasCardDetail(cardById(board?.cards, id)),
+      const reverseTarget =
+        localTransport &&
+        action.type === "REMOVE_CARD_LINK" &&
+        action.linkType === "blocks"
+          ? action.targetCardId
+          : undefined;
+      const needed = preimageCardIds(action, board).filter((id) =>
+        needsPreimage(cardById(board?.cards, id), reverseTarget),
       );
       if (!serverMode || needed.length === 0) {
         // Local dispatch must stay synchronous: callers/tests rely on the
         // optimistic state being visible when the handler returns.
         return runDispatch(action, opts);
       }
-      return loadCardDetails(boardId, needed)
+      return loadCardDetails(boardId, needed, reverseTarget)
         .then((ok) => (ok ? finish(action) : false))
         .catch(fail);
     },

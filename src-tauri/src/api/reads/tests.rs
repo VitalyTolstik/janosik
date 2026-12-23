@@ -19,6 +19,7 @@ async fn card_summary_plan_starts_from_the_page_and_probes_related_rows_by_card(
     ))
     .bind(&site.board)
     .bind("[\"first\",\"second\"]")
+    .bind("[]")
     .fetch_all(&site.profile.pool)
     .await?;
     let plan = rows

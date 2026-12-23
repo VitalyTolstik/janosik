@@ -174,9 +174,8 @@ pub(super) async fn apply(
     result.versions.push((format!("card:{card}"), 1));
     if let Some(epic_id) = epic {
         let (epic_title, version): (String, i64) = sqlx::query_as(
-            "UPDATE Epic SET version=version+1
-             WHERE id=? AND boardId=? AND deletedAt IS NULL AND status='active'
-             RETURNING title,version",
+            "SELECT title,version FROM Epic
+             WHERE id=? AND boardId=? AND deletedAt IS NULL AND status='active'",
         )
         .bind(epic_id)
         .bind(&cmd.board_id)

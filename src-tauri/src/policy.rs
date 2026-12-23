@@ -14,6 +14,9 @@ pub enum Operation {
     UnarchiveBoard,
     DeleteBoard,
     DeleteCard,
+    DeleteCardMetadata,
+    DeleteEpic,
+    Restore,
     DeleteColumn,
     ArchiveColumn,
     DeleteAttachment,
@@ -78,13 +81,18 @@ impl Operation {
     }
     fn scope(self) -> Result<Scope, WriteError> {
         Ok(match self {
-            Self::OwnerOnly | Self::ApplyRevert => return Err(WriteError::ScopeDenied),
-            Self::ReadBoard | Self::PreviewRevert => Scope::Observer,
-            Self::Edit | Self::DeleteCard | Self::DeleteColumn | Self::ArchiveColumn => {
-                Scope::Worker
+            Self::OwnerOnly | Self::Restore | Self::ApplyRevert => {
+                return Err(WriteError::ScopeDenied)
             }
+            Self::ReadBoard | Self::PreviewRevert => Scope::Observer,
+            Self::Edit
+            | Self::DeleteCard
+            | Self::DeleteCardMetadata
+            | Self::DeleteColumn
+            | Self::ArchiveColumn => Scope::Worker,
             Self::EnterDone => Scope::Reviewer,
-            Self::DeleteAttachment
+            Self::DeleteEpic
+            | Self::DeleteAttachment
             | Self::CreateBoard
             | Self::ImportBoard
             | Self::ArchiveBoard
@@ -108,6 +116,8 @@ impl Operation {
         let approval = match self {
             Self::DeleteBoard
             | Self::DeleteCard
+            | Self::DeleteEpic
+            | Self::DeleteCardMetadata
             | Self::DeleteColumn
             | Self::ArchiveColumn
             | Self::DeleteAttachment => {

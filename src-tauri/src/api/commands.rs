@@ -30,6 +30,7 @@ impl IntoResponse for WriteError {
         let status =
             StatusCode::from_u16(self.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         let mut response = match self {
+            Self::Workflow(ref body) | Self::InvalidWorkflow(ref body) => (status,Json(body)).into_response(),
             Self::Wip(ref column, current) => {
                 let mut body = json!({"conflict":"wip","code":"wip_limit","currentVersion":current});
                 if !column.is_empty() { body["columnId"] = json!(column); }

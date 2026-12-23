@@ -33,6 +33,7 @@ pub(super) async fn hydrate(
     conn: &mut SqliteConnection,
     board: &str,
     ids: &[&str],
+    done: &[String],
 ) -> Result<Vec<Value>, WriteError> {
     if ids.is_empty() {
         return Ok(vec![]);
@@ -42,6 +43,7 @@ pub(super) async fn hydrate(
     ))
     .bind(board)
     .bind(SqlJson(ids))
+    .bind(SqlJson(done))
     .fetch_all(conn)
     .await?;
     if rows.len() != ids.len() {
@@ -217,7 +219,8 @@ pub(super) async fn page(
         .filter(|_| more)
         .map(|(key, n)| cursor(&id, column, key, *n));
     let keys = rows.iter().map(|(key, _)| key.as_str()).collect::<Vec<_>>();
-    let cards = hydrate(conn, &id, &keys).await?;
+    let done = done_columns(conn, &id, false).await?;
+    let cards = hydrate(conn, &id, &keys, &done).await?;
     finish(
         snap,
         &headers,

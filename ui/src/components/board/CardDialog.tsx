@@ -216,8 +216,6 @@ function CardEditor({
   onOpenChange,
 }: CardDialogProps) {
   const inPanel = surface === "panel";
-  // The local API supports card edits but not label, epic, claim, link or checklist mutations yet.
-  const relatedFieldsReadOnly = readOnly || localTransport !== undefined;
   const {
     board,
     dispatch,
@@ -1667,7 +1665,7 @@ function CardEditor({
             // While the full picker is open its buttons own the label
             // names; keep the header chips display-only so the same
             // label is not exposed as two competing controls.
-            readOnly={relatedFieldsReadOnly || labelPickerOpen}
+            readOnly={readOnly || labelPickerOpen}
             chipsOnly
             onToggle={(labelId) => toggleCardLabel(card.id, labelId)}
             onCreate={() => {}}
@@ -1675,7 +1673,7 @@ function CardEditor({
             onRecolor={() => {}}
             onDelete={() => {}}
           />
-          {!relatedFieldsReadOnly && (
+          {!readOnly && (
             <Popover open={labelPickerOpen} onOpenChange={setLabelPickerOpen}>
               <PopoverTrigger asChild>
                 <Button
@@ -1694,7 +1692,7 @@ function CardEditor({
                 <LabelPicker
                   labels={board.labels}
                   selected={card.labelIds}
-                  readOnly={relatedFieldsReadOnly}
+                  readOnly={readOnly}
                   onToggle={(labelId) => toggleCardLabel(card.id, labelId)}
                   onCreate={handleCreateLabel}
                   onRename={renameLabel}
@@ -1853,7 +1851,7 @@ function CardEditor({
           key={card.id}
           board={board}
           card={card}
-          readOnly={relatedFieldsReadOnly}
+          readOnly={readOnly}
           onNewOpenChange={onNewEpicOpenChange}
         />
 
@@ -1982,7 +1980,7 @@ function CardEditor({
           leaseUntil={card.leaseUntil}
           role={role}
           userId={user?.id}
-          readOnly={relatedFieldsReadOnly}
+          readOnly={readOnly || localTransport !== undefined}
           onReleased={focusTaskSpecControl}
         />
 
@@ -1999,7 +1997,7 @@ function CardEditor({
         <CardLinks
           cardId={card.id}
           board={board}
-          readOnly={relatedFieldsReadOnly}
+          readOnly={readOnly}
           showEmpty={linkEditorCardId === card.id}
           onCancel={() => setLinkEditorCardId(null)}
           onAdd={() => {
@@ -2033,7 +2031,7 @@ function CardEditor({
           key={`checklists:${card.id}`}
           cardId={card.id}
           checklists={card.checklists ?? []}
-          readOnly={relatedFieldsReadOnly}
+          readOnly={readOnly}
         />
 
         {/* Last on purpose: the thread is the part that grows and

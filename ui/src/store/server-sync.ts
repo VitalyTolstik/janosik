@@ -357,6 +357,16 @@ export class ServerSync {
         if (typeof response?.seq !== "number" || !response.versions) {
           throw new ApiError(200, null, "Invalid command response");
         }
+        // A summary can hide part of a dependency chain. SQLite may reject
+        // that edge as a reducer no-op while still recording the receipt.
+        // Roll back the optimistic link, including on redo.
+        if (
+          localTransport &&
+          action.type === "ADD_CARD_LINK" &&
+          Object.keys(response.versions).length === 0
+        ) {
+          return this.recordFailure({ kind: "version" });
+        }
         return {
           ok: true,
           versions: response.versions,

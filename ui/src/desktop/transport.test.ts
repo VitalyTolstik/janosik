@@ -124,6 +124,10 @@ it("blocks server-only and external paths at the final network boundary", async 
       "/api/v1/boards/b/cards/id%5Ccomments",
       "/api/v1/boards/b/cards/id/comments",
       "/api/v1/boards/b/cards/%FF",
+      "/api/v1/boards/b/epics/x%2Fy",
+      "/api/v1/boards/b/epics/x/report",
+      "/api/v1/boards/b/cards/by-key/ABC-123%2Fdetail",
+      "/api/v1/boards/b/cards/by-key/ABC-123/comments",
     ])
       await expect(clientFetch(input)).rejects.toThrow();
     await expect(
@@ -135,13 +139,31 @@ it("blocks server-only and external paths at the final network boundary", async 
   }
 });
 
-it("reads exactly one URL-encoded card id on the active port", async () => {
+it.each(["cards", "epics"])(
+  "reads one URL-encoded id from %s on the active port",
+  async (resource) => {
+    const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
+    vi.stubGlobal("fetch", request);
+    const close = bindSession(session);
+    try {
+      const path =
+        `/api/v1/boards/board-1/${resource}/` + encodeURIComponent("план 14");
+      await clientFetch(path);
+      await expect(clientFetch(path, { method: "POST" })).rejects.toThrow();
+      expect(request).toHaveBeenCalledOnce();
+      expect(request.mock.calls[0][0]).toBe("http://127.0.0.1:3848" + path);
+    } finally {
+      close();
+    }
+  },
+);
+
+it("limits issue-key lookup to a local read", async () => {
   const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("{}"));
   vi.stubGlobal("fetch", request);
   const close = bindSession(session);
   try {
-    const path =
-      "/api/v1/boards/board-1/cards/" + encodeURIComponent("план 14");
+    const path = "/api/v1/boards/b/cards/by-key/JAN-013";
     await clientFetch(path);
     await expect(clientFetch(path, { method: "POST" })).rejects.toThrow();
     expect(request).toHaveBeenCalledOnce();

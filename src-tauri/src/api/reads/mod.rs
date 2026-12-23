@@ -1,13 +1,14 @@
 //! Small, board-scoped snapshots consumed by the existing React read model.
 mod cards;
 mod detail;
+mod epics;
 mod summary;
 #[cfg(test)]
 mod tests;
 
 use super::{access::Principal, problem, AppState};
 use crate::{
-    db::writer::WriteError,
+    db::writer::{done_columns, WriteError},
     policy::{Operation, PolicyGate},
 };
 use axum::{
@@ -31,7 +32,12 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/boards", get(boards))
         .route("/api/v1/boards/{id}/summary", get(summary::summary))
+        .route("/api/v1/boards/{id}/epics/{epic_id}", get(epics::detail))
         .route("/api/v1/boards/{id}/cards", get(cards::page))
+        .route(
+            "/api/v1/boards/{id}/cards/by-key/{key}",
+            get(detail::by_key),
+        )
         .route("/api/v1/boards/{id}/cards/{card_id}", get(detail::detail))
 }
 

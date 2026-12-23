@@ -2,7 +2,7 @@
 //! Read the target through its own column in the writer's transaction. Only
 //! archived cards survive deletion of their old column.
 
-mod edit;
+pub(super) mod edit;
 mod placement;
 #[cfg(test)]
 mod tests;

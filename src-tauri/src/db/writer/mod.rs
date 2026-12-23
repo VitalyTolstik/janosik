@@ -1,15 +1,21 @@
 //! Sole write queue for one open profile. No HTTP or IPC types reach the worker.
 
 mod cards;
+mod checklists;
 mod columns;
 mod command;
+pub(crate) use command::done_columns;
 mod create;
 mod duplicate;
+mod epics;
 mod input;
+mod labels;
+mod links;
 #[cfg(test)]
 mod replay_tests;
 #[cfg(test)]
 mod tests;
+pub(crate) mod workflow;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -72,6 +78,10 @@ pub enum WriteError {
     Invalid,
     #[error("unsupported_command")]
     Unsupported,
+    #[error("workflow_conflict")]
+    Workflow(Value),
+    #[error("validation_failed")]
+    InvalidWorkflow(Value),
     #[error("wip_limit")]
     Wip(String, i64),
     #[error("card_keys_backfilling")]
@@ -115,13 +125,16 @@ impl WriteError {
         match self {
             Self::TooLarge => 413,
             Self::Busy | Self::Closed => 503,
-            Self::Invalid | Self::Unsupported | Self::InvalidLabel(_) => 400,
+            Self::InvalidWorkflow(_)
+            | Self::Invalid
+            | Self::Unsupported
+            | Self::InvalidLabel(_) => 400,
             Self::Forbidden
             | Self::ScopeDenied
             | Self::DestructiveDenied
             | Self::Paused
             | Self::InvalidSession => 403,
-            Self::ApprovalRequired | Self::Archived => 409,
+            Self::Workflow(_) | Self::ApprovalRequired | Self::Archived => 409,
             Self::NotFound | Self::RestoreTargetMissing => 404,
             Self::IdConflict(_)
             | Self::IdentityConflict

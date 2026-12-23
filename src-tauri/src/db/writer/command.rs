@@ -10,6 +10,11 @@ enum Family {
     Create,
     Card,
     Column,
+    Label,
+    Checklist,
+    Epic,
+    Link,
+    Workflow,
     Duplicate,
 }
 
@@ -47,12 +52,32 @@ fn prepare(cmd: &mut Command, now: i64) -> Result<Family, WriteError> {
         | "SET_CARD_DUE_DATE" | "SET_CARD_PRIORITY" | "SET_CARD_ASSIGN" | "SET_CARD_TASK_SPEC"
         | "SET_CARD_COVER" | "MOVE_CARD" => Family::Card,
         "DUPLICATE_COLUMN" | "DUPLICATE_CARD" => Family::Duplicate,
+        "SET_CARD_LABEL" | "ADD_LABEL" | "RENAME_LABEL" | "SET_LABEL_COLOR" | "DELETE_LABEL"
+        | "RESTORE_LABEL" => Family::Label,
+        "ADD_CHECKLIST"
+        | "RENAME_CHECKLIST"
+        | "DELETE_CHECKLIST"
+        | "RESTORE_CHECKLIST"
+        | "ADD_CHECKLIST_ITEM"
+        | "RENAME_CHECKLIST_ITEM"
+        | "SET_CHECKLIST_ITEM_DONE"
+        | "DELETE_CHECKLIST_ITEM"
+        | "RESTORE_CHECKLIST_ITEM" => Family::Checklist,
+        "ADD_EPIC" | "UPDATE_EPIC" | "SET_EPIC_STATUS" | "SET_CARD_EPIC" | "DELETE_EPIC"
+        | "RESTORE_EPIC" => Family::Epic,
+        "ADD_CARD_LINK" | "REMOVE_CARD_LINK" => Family::Link,
+        "SET_COLUMN_WIP_LIMIT" | "SET_BOARD_WORKFLOW" => Family::Workflow,
         _ => return Err(WriteError::Unsupported),
     };
     match family {
         Family::Create => super::create::prepare(cmd, at)?,
         Family::Column => super::columns::prepare(cmd, at)?,
         Family::Card => super::cards::prepare(cmd, at)?,
+        Family::Label => super::labels::prepare(cmd, at)?,
+        Family::Checklist => super::checklists::prepare(cmd, at)?,
+        Family::Epic => super::epics::prepare(cmd, at)?,
+        Family::Link => super::links::prepare(cmd, at)?,
+        Family::Workflow => super::workflow::prepare(cmd, at)?,
         Family::Duplicate => super::duplicate::prepare(cmd, at)?,
         Family::Rename => {
             let mut action = super::input::base(cmd, at)?;
@@ -302,16 +327,16 @@ async fn record(
 // Order and membership changes can promote a whole column even when no
 // MOVE_CARD was requested. In the absence of a configured, live Done column,
 // shared treats the last live column as Done.
-pub(super) async fn done_columns(
+pub(crate) async fn done_columns(
     db: &mut SqliteConnection,
     board: &str,
     populated_only: bool,
 ) -> Result<Vec<String>, WriteError> {
+    let configured = super::workflow::configured_done(db, board).await?;
     Ok(sqlx::query_scalar(
         "WITH configured AS (
-            SELECT c.id FROM Board b, json_each(b.workflow,'$.doneColumnIds') d
-            JOIN [Column] c ON c.boardId=b.id AND c.id=d.value AND c.deletedAt IS NULL
-            WHERE b.id=?1
+            SELECT c.id FROM json_each(?3) d
+            JOIN [Column] c ON c.boardId=?1 AND c.id=d.value AND c.deletedAt IS NULL
          ), done AS (
             SELECT id FROM configured
             UNION ALL
@@ -320,7 +345,7 @@ pub(super) async fn done_columns(
          )
          SELECT DISTINCT d.id FROM done d WHERE d.id IS NOT NULL AND
            (NOT ?2 OR EXISTS(SELECT 1 FROM Card k WHERE k.columnId=d.id AND k.deletedAt IS NULL AND k.archivedAt IS NULL))"
-    ).bind(board).bind(populated_only).fetch_all(db).await?)
+    ).bind(board).bind(populated_only).bind(Json(configured)).fetch_all(db).await?)
 }
 
 async fn operation(db: &mut SqliteConnection, cmd: &Command) -> Result<Operation, WriteError> {
@@ -329,6 +354,10 @@ async fn operation(db: &mut SqliteConnection, cmd: &Command) -> Result<Operation
     let dest = match kind {
         "ARCHIVE_BOARD" => return Ok(Operation::ArchiveBoard),
         "UNARCHIVE_BOARD" => return Ok(Operation::UnarchiveBoard),
+        "SET_BOARD_WORKFLOW" => return Ok(Operation::ChangeWorkflow),
+        "DELETE_EPIC" => return Ok(Operation::DeleteEpic),
+        "DELETE_LABEL" | "DELETE_CHECKLIST" | "DELETE_CHECKLIST_ITEM" => return Ok(Operation::DeleteCardMetadata),
+        kind if kind.starts_with("RESTORE_") => return Ok(Operation::Restore),
         "DELETE_CARD" => return Ok(Operation::DeleteCard),
         "DELETE_COLUMN" => return Ok(Operation::DeleteColumn),
         "ARCHIVE_COLUMN_CARDS" => return Ok(Operation::ArchiveColumn),
@@ -392,13 +421,20 @@ pub(super) async fn apply_at(
         return Err(WriteError::Archived);
     }
     check_version(db, &cmd).await?;
+    super::workflow::check(db, &cmd).await?;
     let seq: i64 = sqlx::query_scalar(
         "UPDATE DesktopProfile SET commandSeq=commandSeq+1 WHERE id=1 AND commandSeq<? RETURNING commandSeq"
     ).bind(MAX_SAFE_INT).fetch_optional(&mut *db).await?.ok_or(WriteError::Exhausted)?;
     let before = if cmd.actor.token_id.is_some()
         && matches!(
             cmd.action["type"].as_str(),
-            Some("MOVE_COLUMN" | "DUPLICATE_COLUMN" | "DELETE_COLUMN" | "ADD_COLUMN")
+            Some(
+                "MOVE_COLUMN"
+                    | "DUPLICATE_COLUMN"
+                    | "DELETE_COLUMN"
+                    | "ADD_COLUMN"
+                    | "SET_BOARD_WORKFLOW"
+            )
         ) {
         Some(done_columns(db, &cmd.board_id, true).await?)
     } else {
@@ -409,6 +445,11 @@ pub(super) async fn apply_at(
         Family::Create => super::create::apply(db, &cmd, now).await?,
         Family::Column => super::columns::apply(db, &cmd, now).await?,
         Family::Card => super::cards::apply(db, &cmd, now).await?,
+        Family::Label => super::labels::apply(db, &cmd, now).await?,
+        Family::Checklist => super::checklists::apply(db, &cmd, now).await?,
+        Family::Epic => super::epics::apply(db, &cmd, now).await?,
+        Family::Link => super::links::apply(db, &cmd, now).await?,
+        Family::Workflow => super::workflow::apply(db, &cmd, now).await?,
         Family::Duplicate => super::duplicate::apply(db, &cmd, now).await?,
     };
     if let Some(previous) = before {

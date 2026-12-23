@@ -2,6 +2,36 @@ use super::*;
 use axum::extract::Path;
 use sqlx::SqliteConnection;
 
+/// Resolve a link target even when it is outside the visible card page.
+pub(super) async fn by_key(
+    State(state): State<Arc<AppState>>,
+    Extension(principal): Extension<Principal>,
+    Path((id, key)): Path<(String, String)>,
+) -> Read {
+    let mut snap = snapshot(&state, &principal, &id).await?;
+    let key = key.trim().to_ascii_uppercase();
+    let (prefix, digits) = key.split_once('-').ok_or(WriteError::NotFound)?;
+    if !(1..=12).contains(&prefix.len())
+        || !prefix.bytes().all(|c| c.is_ascii_alphanumeric())
+        || !digits.bytes().all(|c| c.is_ascii_digit())
+        || !matches!(digits.parse::<u64>(), Ok(1..=9_007_199_254_740_991))
+    {
+        return Err(WriteError::NotFound);
+    }
+    let card: String = sqlx::query_scalar(
+        "SELECT k.id FROM Card k JOIN [Column] c ON c.id=k.columnId
+         WHERE k.issueKey=? AND c.boardId=? AND k.deletedAt IS NULL
+           AND (k.archivedAt IS NOT NULL OR c.deletedAt IS NULL)",
+    )
+    .bind(key)
+    .bind(id)
+    .fetch_optional(&mut *snap.tx)
+    .await?
+    .ok_or(WriteError::NotFound)?;
+    snap.tx.commit().await?;
+    Ok(Json(json!({"cardId":card})).into_response())
+}
+
 pub(super) async fn detail(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
@@ -16,7 +46,7 @@ pub(super) async fn detail(
     finish(snap, &headers, data).await
 }
 
-/// Hydrate a single card or an ordered preimage batch in three bounded queries.
+/// Hydrate a single card or an ordered preimage batch in bounded queries.
 /// A missing, deleted or foreign card invalidates the entire preimage.
 pub(super) async fn load(
     conn: &mut SqliteConnection,
@@ -53,9 +83,10 @@ pub(super) async fn load(
     if full.len() != ids.len() {
         return Err(WriteError::NotFound);
     }
-    let summaries = cards::hydrate(conn, board, ids).await?;
+    let done = done_columns(conn, board, false).await?;
+    let summaries = cards::hydrate(conn, board, ids, &done).await?;
     let mut groups: Vec<Vec<Link>> = (0..ids.len()).map(|_| Vec::new()).collect();
-    for row in links(conn, board, ids).await? {
+    for row in links(conn, board, ids, &done).await? {
         groups
             .get_mut(row.idx as usize)
             .ok_or(WriteError::Corrupt)?
@@ -107,9 +138,12 @@ fn assemble(
     let mut count = 0;
     let mut blocked = false;
     for link in links {
-        // Keep outgoing rows to soft-deleted targets for undo, without counting them.
-        if !link.deleted {
+        // A dangling outgoing row survives for undo. Unreadable sources must
+        // never appear in the reverse list or block a card.
+        if link.visible {
             count += 1;
+        } else if !link.outgoing {
+            continue;
         }
         if link.outgoing {
             outgoing.push(json!({"id":link.id,"type":link.kind,"targetCardId":link.peer}));
@@ -141,7 +175,7 @@ struct Link {
     peer: String,
     outgoing: bool,
     archived: bool,
-    deleted: bool,
+    visible: bool,
     done: bool,
 }
 
@@ -149,34 +183,34 @@ async fn links(
     conn: &mut SqliteConnection,
     board: &str,
     ids: &[&str],
+    done: &[String],
 ) -> Result<Vec<Link>, WriteError> {
-    // Check both endpoints even when the link row itself claims this board.
-    // As in workflowDoneColumnIds, fall back to the last live column.
+    // Each direction probes the selected card's own index. An OR between
+    // endpoints otherwise scans all links on this board for each requested id.
     let rows = sqlx::query_as::<_, Link>(
-        "WITH configured AS (
-           SELECT c.id FROM Board b, json_each(b.workflow,'$.doneColumnIds') d
-           JOIN [Column] c ON c.id=d.value AND c.boardId=b.id AND c.deletedAt IS NULL
-           WHERE b.id=?1
-         ), done_columns AS (
-           SELECT id FROM configured
-           UNION ALL
-           SELECT (SELECT id FROM [Column] WHERE boardId=?1 AND deletedAt IS NULL
-                   ORDER BY position DESC,id DESC LIMIT 1) WHERE NOT EXISTS(SELECT 1 FROM configured)
+        "WITH done_columns(id) AS (SELECT value FROM json_each(?3)),
+         edges AS (
+            SELECT selected.key AS idx,l.id,l.type AS kind,l.toCardId AS peer,1 AS outgoing,l.position
+            FROM json_each(?2) selected
+            CROSS JOIN CardLink l INDEXED BY CardLink_fromCardId_position_idx ON l.fromCardId=selected.value
+            WHERE l.boardId=?1 AND l.deletedAt IS NULL
+            UNION ALL
+            SELECT selected.key,l.id,l.type,l.fromCardId,0,l.position
+            FROM json_each(?2) selected
+            CROSS JOIN CardLink l INDEXED BY CardLink_toCardId_idx ON l.toCardId=selected.value
+            WHERE l.boardId=?1 AND l.deletedAt IS NULL AND l.fromCardId<>selected.value
          )
-         SELECT selected.key AS idx,l.id,l.type AS kind,k.id AS peer,l.fromCardId=selected.value AS outgoing,
-           k.archivedAt IS NOT NULL AS archived,k.deletedAt IS NOT NULL AS deleted,
+         SELECT e.idx,e.id,e.kind,e.peer,e.outgoing,k.archivedAt IS NOT NULL AS archived,
+           k.deletedAt IS NULL AND (c.deletedAt IS NULL OR k.archivedAt IS NOT NULL) AS visible,
            EXISTS(SELECT 1 FROM done_columns WHERE id=c.id) AS done
-         FROM json_each(?2) selected
-         CROSS JOIN CardLink l ON (l.fromCardId=selected.value OR l.toCardId=selected.value)
-         CROSS JOIN Card k ON k.id=iif(l.fromCardId=selected.value,l.toCardId,l.fromCardId)
+         FROM edges e CROSS JOIN Card k ON k.id=e.peer
          CROSS JOIN [Column] c ON c.id=k.columnId AND c.boardId=?1
-         WHERE l.boardId=?1 AND l.deletedAt IS NULL
-           AND l.type IN ('blocks','relates_to','duplicates')
-           AND (l.fromCardId=selected.value OR k.deletedAt IS NULL)
-         ORDER BY l.position,l.id",
+         WHERE e.kind IN ('blocks','relates_to','duplicates')
+         ORDER BY e.position,e.id",
     )
     .bind(board)
     .bind(SqlJson(ids))
+    .bind(SqlJson(done))
     .fetch_all(conn)
     .await?;
     Ok(rows)
