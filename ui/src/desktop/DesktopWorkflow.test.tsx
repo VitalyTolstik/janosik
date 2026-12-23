@@ -71,6 +71,16 @@ function editWorkflow() {
   fireEvent.click(screen.getByTestId("workflow-allow-doing"));
 }
 
+it("keeps the matrix scrollable independently of the save bar", async () => {
+  await openDesktop();
+  fireEvent.click(screen.getByTestId("board-settings-trigger"));
+  fireEvent.click(screen.getByTestId("workflow-tab-matrix"));
+  const body = screen.getByTestId("workflow-body");
+  expect(body).toHaveClass("overflow-y-auto");
+  expect(body).toContainElement(screen.getByTestId("workflow-matrix-grid"));
+  expect(body).not.toContainElement(screen.getByTestId("workflow-save"));
+});
+
 it("saves through the desktop command route and waits for acknowledgement", async () => {
   const server = await openDesktop();
   const before = server.requests.length;
@@ -191,7 +201,15 @@ it("guards unsaved changes on Escape and discards only after confirmation", asyn
   fireEvent.keyDown(await desktopPanel("desktop-workflow-panel"), {
     key: "Escape",
   });
-  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(screen.getByTestId("workflow-save")).toBeDisabled();
+  const resume = screen.getByRole("button", { name: "Keep editing" });
+  expect(resume).toHaveFocus();
+  const animate = vi.fn(() => ({ cancel: vi.fn() }));
+  const notice = screen.getByTestId("workflow-leave-notice");
+  Object.defineProperty(notice, "animate", { value: animate });
+  fireEvent.pointerDown(screen.getByTestId("workflow-body"));
+  expect(animate).toHaveBeenCalledOnce();
+  fireEvent.click(resume);
   expect(screen.getByTestId("workflow-save")).toBeEnabled();
   fireEvent.click(screen.getByTestId("workflow-close"));
   fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));

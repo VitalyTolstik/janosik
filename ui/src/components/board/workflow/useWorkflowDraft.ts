@@ -245,14 +245,20 @@ export function useWorkflowDraft({
   const previewFrom = previewCard
     ? columns.find((column) => column.cardIds.includes(previewCard.id))
     : undefined;
-  const outsideProcess = columns.filter(
-    (column) =>
-      !draft.transitions.some(
-        (transition) =>
-          transition.fromColumnId === column.id ||
-          transition.toColumnId === column.id,
-      ),
-  );
+  // Start and done describe board semantics. Only live rules connect columns.
+  const outsideProcess =
+    !cleanDraft.enabled || enabledCount === 0
+      ? []
+      : columns.filter(
+          (column) =>
+            !cleanDraft.transitions.some(
+              (transition) =>
+                transition.enabled !== false &&
+                (transition.fromColumnId === null ||
+                  transition.fromColumnId === column.id ||
+                  transition.toColumnId === column.id),
+            ),
+        );
 
   // A column may be deleted while the editor is open; keep the rail on a
   // column that still exists rather than rendering a blank panel.
@@ -310,7 +316,7 @@ export function useWorkflowDraft({
       setActiveColumnId(id);
       setSelectedId(firstTransitionFrom(columns, draft, id));
     },
-    [draft],
+    [columns, draft],
   );
 
   const toggleCell = useCallback(
@@ -336,6 +342,7 @@ export function useWorkflowDraft({
         ...current,
         transitions: [...current.transitions, transition],
       }));
+      setActiveColumnId(from);
       setSelectedId(transition.id);
     },
     [canEdit, mutateDraft, selectTransition, transitionFor, updateTransition],

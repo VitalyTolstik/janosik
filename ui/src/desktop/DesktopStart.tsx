@@ -8,7 +8,7 @@ export function DesktopStart({ onRetry }: { onRetry?: () => void }) {
     <main className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background px-6 text-center text-foreground">
       <BrandMark size="large" />
       <h1 className="font-display text-3xl font-bold tracking-tight">
-        Janosik Desktop
+        Janosik Lite
       </h1>
       <p className="max-w-sm text-sm text-muted-foreground" role="status">
         {t(onRetry ? "desktop.unavailable" : "desktop.starting")}

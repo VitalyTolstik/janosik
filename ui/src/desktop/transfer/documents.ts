@@ -1,12 +1,8 @@
 import {
-  boardTemplatePlan,
   EXPORT_APP,
   EXPORT_SCHEMA_VERSION,
   parseExport,
-  serializeExport,
   type Board,
-  type BoardStarterLocale,
-  type BoardTemplateId,
 } from "@janosik/shared";
 import { createId } from "@/utils/id";
 import { downloadBlob, timestampedFilename } from "@/utils/download";
@@ -19,37 +15,6 @@ export const ARCHIVE_LIMIT = 512 * 1024 * 1024;
 export interface Submission {
   key: string;
   body: string | File;
-}
-
-export function template(
-  title: string,
-  type?: BoardTemplateId,
-  language: BoardStarterLocale = "en",
-  date?: string,
-  offset?: number,
-): Submission {
-  const now = Date.now();
-  const plan = type
-    ? boardTemplatePlan(type, language, createId, now, date, offset)
-    : undefined;
-  const board: Board = {
-    id: createId(),
-    title,
-    labels: plan?.labels ?? [],
-    columns: (plan?.columns ?? []).map((column) => ({
-      ...column,
-      createdAt: now,
-    })),
-    cards: Object.fromEntries(
-      (plan?.cards ?? []).map(({ columnId: _column, ...card }) => [
-        card.id,
-        { ...card, createdAt: now, updatedAt: now },
-      ]),
-    ),
-    createdAt: now,
-    updatedAt: now,
-  };
-  return { key: createId(), body: serializeExport([board]) };
 }
 
 export class TransferError extends Error {

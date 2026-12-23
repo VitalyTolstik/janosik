@@ -1297,6 +1297,29 @@ body > .mdxeditor-popup-container [role="option"][data-state="checked"] {
   border-radius: 0;
   color: var(--foreground);
 }
+/* Fit the description controls on one row in the standard card panel.
+ * Smaller panels and larger text wrap whole button groups. */
+[data-workspace-panel] .mdxeditor.janosik-mdx .janosik-mdx-toolbar {
+  flex-wrap: wrap;
+  padding-inline: 4px;
+  row-gap: 4px;
+}
+[data-workspace-panel] .mdxeditor.janosik-mdx .janosik-mdx-toolbar > div {
+  margin-inline: 0;
+}
+[data-workspace-panel]
+  .mdxeditor.janosik-mdx
+  .janosik-mdx-toolbar
+  div[role="separator"] {
+  margin-inline: 1px;
+}
+[data-workspace-panel]
+  .mdxeditor.janosik-mdx
+  .janosik-mdx-toolbar
+  [role="combobox"] {
+  width: 6.75rem;
+  padding-inline: 5px;
+}
 /* JC-128 nit: the nowrap toolbar scrolls sideways on narrow surfaces; fade
  * the clipped edge(s) as a scroll affordance. The data attributes are set by
  * DescriptionEditor from the toolbar's live scroll state, so a toolbar that

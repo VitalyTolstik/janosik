@@ -157,10 +157,9 @@ it("keeps cancelled uploads reachable after restart and never deletes a file tha
   await openDesktop(handle);
   await waitFor(() => expect(server.hasEventStream("b")).toBe(true));
   fireEvent.click(screen.getByTestId("card-title"));
-  fireEvent.click(await screen.findByTestId("activity-toggle"));
-  const composer = within(await screen.findByTestId("comment-input")).getByRole(
-    "textbox",
-  );
+  const input = await screen.findByTestId("comment-input");
+  expect(input).toBeVisible();
+  const composer = within(input).getByRole("textbox");
   fireEvent.paste(composer, {
     clipboardData: {
       files: [new File(["note"], "draft.txt", { type: "text/plain" })],
@@ -250,7 +249,10 @@ it.each([
     fireEvent.click(screen.getByTestId("card-title"));
     const dialog = within(await desktopPanel());
     const file = new File(["sample"], "sample.cmd", { type: mimeType });
-    const description = await dialog.findByTestId("mock-mdx-input");
+    const section = dialog
+      .getByTestId("card-description-toggle")
+      .closest("section")!;
+    const description = await within(section).findByTestId("mock-mdx-input");
     await act(async () => {
       fireEvent.paste(description, { clipboardData: { files: [file] } });
     });
@@ -260,7 +262,6 @@ it.each([
         label + "(/api/v1/attachments/file-1/content)",
       ),
     );
-    fireEvent.click(await dialog.findByTestId("activity-toggle"));
     const composer = within(
       await dialog.findByTestId("comment-input"),
     ).getByRole("textbox");
@@ -339,7 +340,7 @@ it("retries the same mention after a lost response and reads the saved edit and 
   fireEvent.click(screen.getByTestId("card-title"));
   const dialog = within(await desktopPanel());
   const toggle = await dialog.findByTestId("activity-toggle");
-  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
   const input = within(await dialog.findByTestId("comment-input")).getByRole(
     "textbox",
   );
@@ -459,7 +460,6 @@ it.each(["delayed", "lost"])(
     });
     await waitFor(() => expect(server.hasEventStream("b")).toBe(true));
     fireEvent.click(screen.getByTestId("card-title"));
-    fireEvent.click(await screen.findByTestId("activity-toggle"));
     const input = within(await screen.findByTestId("comment-input")).getByRole(
       "textbox",
     );
@@ -515,7 +515,6 @@ it.each(["activity", "reconnect"])(
     });
     await waitFor(() => expect(server.hasEventStream("b")).toBe(true));
     fireEvent.click(screen.getByTestId("card-title"));
-    fireEvent.click(await screen.findByTestId("activity-toggle"));
     const filter = await screen.findByTestId("comment-filter-blocker");
     fireEvent.click(filter);
     await waitFor(() => expect(reads).toBe(1));
@@ -580,7 +579,6 @@ it("refreshes remote edits and deletions in both tabs without overwriting a draf
     return pending;
   });
   fireEvent.click(screen.getByTestId("card-title"));
-  fireEvent.click(await screen.findByTestId("activity-toggle"));
   const input = within(await screen.findByTestId("comment-input")).getByRole(
     "textbox",
   );

@@ -76,7 +76,7 @@ async fn supported() -> bool {
     true
 }
 
-pub(crate) async fn install<R: Runtime>(app: &AppHandle<R>, port: u16) -> bool {
+pub(crate) async fn install<R: Runtime>(app: &AppHandle<R>) -> bool {
     let Some(icon) = app.default_window_icon().cloned() else {
         return false;
     };
@@ -99,7 +99,7 @@ pub(crate) async fn install<R: Runtime>(app: &AppHandle<R>, port: u16) -> bool {
     };
     TrayIconBuilder::with_id("janosik")
         .icon(icon)
-        .tooltip(format!("Janosik · API 127.0.0.1:{port}"))
+        .tooltip("Janosik Lite")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {

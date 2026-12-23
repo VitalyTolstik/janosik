@@ -31,9 +31,7 @@ it.each([
         <DesktopStart />
       </I18nProvider>,
     );
-    expect(
-      screen.getByRole("heading", { name: "Janosik Desktop" }),
-    ).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Janosik Lite" })).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent(text);
     expect(fetch).not.toHaveBeenCalled();
   },

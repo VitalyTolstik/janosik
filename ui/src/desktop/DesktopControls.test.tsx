@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
 
 import { api } from "@/api/client";
+import { defaultI18n } from "@/i18n/i18n";
 import { localTransport } from "@/utils/transport-readiness";
 import { desktopPanel, fixture, openDesktop } from "./card-test-fixture";
 import type { NativeEvent } from "./lifecycle";
@@ -62,14 +63,16 @@ it("offers recovery in main, minimizes without a tray and requests private alert
   expect(await screen.findByText("Recovered drafts")).toBeVisible();
   const panel = await desktopPanel("desktop-controls-panel");
   expect(screen.getByDisplayValue("Unsent private text")).toBeVisible();
-  expect(screen.getByText(/127.0.0.1:3848/u)).toBeVisible();
+  expect(within(panel).queryByText(/127.0.0.1:3848/u)).toBeNull();
   expect(screen.getByRole("button", { name: "Minimize" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Hide in tray" })).toBeNull();
   expect(ipc.mock.calls.map(([name]) => name)).toEqual([
     "desktop_listen",
     "desktop_drafts",
   ]);
-  const optIn = screen.getByRole("checkbox");
+  const optIn = within(panel).getByRole("switch", {
+    name: /system notifications/i,
+  });
   expect(optIn).not.toBeChecked();
   await user.click(optIn);
   expect(await within(panel).findByRole("status")).toHaveTextContent(
@@ -99,4 +102,59 @@ it("offers recovery in main, minimizes without a tray and requests private alert
   expect(localTransport?.streamsReady()).toBe(true);
   expect(server.requests.some(({ method }) => method === "POST")).toBe(false);
   expect(JSON.stringify(localStorage)).not.toContain("Unsent private text");
+});
+
+it("keeps local appearance, language and tray preferences without reconnecting the native session", async () => {
+  const server = fixture();
+  const user = userEvent.setup();
+  vi.stubGlobal("__TAURI_INTERNALS__", {});
+  ipc.mockImplementation(async (name) => {
+    if (name === "desktop_listen") {
+      return { port: 3848, tray: true, background: true, notifications: false };
+    }
+    if (name === "desktop_drafts") return [];
+  });
+  localStorage.setItem("janosik-desktop-keep-in-tray", "false");
+  try {
+    await openDesktop(server.handle);
+    await user.click(await screen.findByTestId("desktop-controls"));
+    const panel = await desktopPanel("desktop-controls-panel");
+    const tray = within(panel).getByRole("switch", { name: /keep Janosik/i });
+    expect(tray).not.toBeChecked();
+    expect(ipc).toHaveBeenCalledWith("desktop_action", {
+      action: { type: "background", enabled: false },
+    });
+    await user.click(tray);
+    expect(tray).toBeChecked();
+    expect(localStorage.getItem("janosik-desktop-keep-in-tray")).toBe("true");
+
+    await user.click(within(panel).getByTestId("board-appearance-action"));
+    expect(await screen.findByRole("menu")).toBeVisible();
+    await user.keyboard("{Escape}");
+    await user.click(within(panel).getByTestId("pref-theme-light"));
+    expect(document.documentElement).toHaveClass("light");
+    await user.click(within(panel).getByTestId("pref-theme-dark"));
+    expect(document.documentElement).toHaveClass("dark");
+    await user.click(within(panel).getByTestId("pref-theme-system"));
+    expect(localStorage.getItem("janosik-desktop-system-theme")).toBe("true");
+    await user.click(within(panel).getByTestId("pref-background"));
+    await user.click(await screen.findByText("Dots"));
+    expect(localStorage.getItem("janosik-board-bg")).toBe("dots");
+    await user.click(within(panel).getByTestId("pref-time-format"));
+    await user.click(await screen.findByText("24-hour"));
+    expect(localStorage.getItem("janosik-time-format")).toBe("24h");
+    await user.click(within(panel).getByRole("button", { name: "Русский" }));
+    expect(await within(panel).findByText("Светлая")).toBeVisible();
+    expect(localStorage.getItem("janosik-lang")).toBe("ru");
+    expect(
+      ipc.mock.calls.filter(([name]) => name === "desktop_listen"),
+    ).toHaveLength(1);
+    expect(server.requests.filter(({ method }) => method === "PATCH")).toEqual(
+      [],
+    );
+  } finally {
+    await act(async () => {
+      await defaultI18n.changeLanguage("en");
+    });
+  }
 });

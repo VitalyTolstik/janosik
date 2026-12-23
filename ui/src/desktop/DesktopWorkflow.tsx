@@ -1,6 +1,6 @@
 import type { Board, BoardWorkflow } from "@janosik/shared";
 import { GitBranch } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useToast } from "@/components/Toast";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
@@ -20,6 +20,39 @@ export function DesktopWorkflow({ board }: { board: Board }) {
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [pending, setPending] = useState<PanelLeaveDecision | null>(null);
+
+  const notice = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const element = notice.current;
+    if (!pending || !element) return;
+    let animation: Animation | undefined;
+    function pulse(event?: PointerEvent) {
+      if (!element || (event && event.composedPath().includes(element))) return;
+      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+        return;
+      animation?.cancel();
+      animation = element.animate?.(
+        [
+          { boxShadow: "0 0 0 0 transparent" },
+          { boxShadow: "0 0 0 3px var(--ring)" },
+          { boxShadow: "0 0 0 0 transparent" },
+        ],
+        { duration: 680, iterations: 2, easing: "ease-in-out" },
+      );
+    }
+    pulse();
+    document.addEventListener("pointerdown", pulse, true);
+    return () => {
+      animation?.cancel();
+      document.removeEventListener("pointerdown", pulse, true);
+    };
+  }, [pending]);
+
+  function cancelLeave() {
+    pending?.cancel();
+    setPending(null);
+  }
 
   function beforeLeave(decision: PanelLeaveDecision) {
     if (saving) decision.cancel();
@@ -69,25 +102,40 @@ export function DesktopWorkflow({ board }: { board: Board }) {
         testId="desktop-workflow-panel"
         closeTestId="workflow-close"
         onBeforeLeave={beforeLeave}
+        dismissOnOutside={!dirty}
+        onEscape={() => {
+          if (!pending) return false;
+          cancelLeave();
+          return true;
+        }}
         fill
-        contentClassName="flex min-h-0 flex-1 flex-col overflow-y-auto"
+        contentClassName="flex min-h-0 flex-1 flex-col overflow-hidden"
       >
-        <ConfirmDialog
-          presentation="inline"
-          open={pending !== null}
-          onOpenChange={(next) => {
-            if (!next) {
-              pending?.cancel();
-              setPending(null);
-            }
-          }}
-          title={t("workflow.discardTitle")}
-          description={t("workflow.discardDescription")}
-          confirmLabel={t("workflow.discard")}
-          destructive
-          onConfirm={() => pending?.proceed()}
-        />
-        <fieldset disabled={saving || pending !== null} className="min-w-0">
+        {pending && (
+          <div
+            ref={notice}
+            data-testid="workflow-leave-notice"
+            className="mx-3 my-2 max-h-[50dvh] shrink-0 overflow-y-auto rounded-lg border border-ring bg-popover [&>div]:my-0 [&>div]:border-0"
+          >
+            <ConfirmDialog
+              presentation="inline"
+              open
+              onOpenChange={(next) => {
+                if (!next) cancelLeave();
+              }}
+              title={t("workflow.leaveTitle")}
+              description={t("workflow.leaveHint")}
+              cancelLabel={t("workflow.keepEditing")}
+              confirmLabel={t("workflow.leaveDiscard")}
+              destructive
+              onConfirm={() => pending.proceed()}
+            />
+          </div>
+        )}
+        <fieldset
+          disabled={saving || pending !== null}
+          className="flex min-h-0 min-w-0 flex-1 flex-col"
+        >
           <WorkflowSettings
             variant="embedded"
             insideSettingsShell

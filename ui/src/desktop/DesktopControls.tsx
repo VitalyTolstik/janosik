@@ -1,4 +1,4 @@
-import { MonitorCog } from "lucide-react";
+import { CircleUserRound, MonitorCog } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useLocation } from "react-router-dom";
@@ -6,10 +6,17 @@ import { routes } from "@/routes";
 import { useBoard } from "@/store/BoardContext";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useI18n } from "@/i18n";
 import { localTransport } from "@/utils/transport-readiness";
 import { controlCopy } from "./control-copy";
+import { DesktopPreferences } from "./DesktopPreferences";
+import {
+  readTrayPreference,
+  saveTrayPreference,
+  useDesktopTheme,
+} from "./use-desktop-theme";
 import {
   lifecycle,
   Recovery,
@@ -29,6 +36,11 @@ interface Host {
 export function DesktopControls() {
   const { lang } = useI18n();
   const copy = controlCopy[lang];
+  const display = useDesktopTheme();
+  const messages = useRef(copy);
+  useEffect(() => {
+    messages.current = copy;
+  }, [copy]);
   const toast = useToast();
   const { pathname } = useLocation();
   const { boards } = useBoard();
@@ -53,7 +65,7 @@ export function DesktopControls() {
       const { invoke, Channel } = await import("@tauri-apps/api/core");
       if (!active) return;
       const recovery = new Recovery(invoke, () => {
-        if (active) toast.error(copy.failure);
+        if (active) toast.error(messages.current.failure);
       });
       const connection = lifecycle(
         local,
@@ -65,8 +77,8 @@ export function DesktopControls() {
           setOpen(true);
         },
         (ok) => {
-          if (ok) toast.success(copy.paused);
-          else toast.error(copy.pauseFailed);
+          if (ok) toast.success(messages.current.paused);
+          else toast.error(messages.current.pauseFailed);
         },
       );
       disconnect = connection.dispose;
@@ -76,6 +88,18 @@ export function DesktopControls() {
       };
       const status = await invoke<DesktopStatus>("desktop_listen", { events });
       if (!active) return;
+      const saved = readTrayPreference();
+      if (status.tray && saved !== null && saved !== status.background) {
+        try {
+          await invoke("desktop_action", {
+            action: { type: "background", enabled: saved },
+          });
+          status.background = saved;
+        } catch {
+          if (active) toast.error(messages.current.failure);
+        }
+        if (!active) return;
+      }
       setHost({ invoke, recovery, status });
       const prior = await recovery.load();
       if (active && prior.length) {
@@ -84,13 +108,13 @@ export function DesktopControls() {
       }
     }
     void attach().catch(() => {
-      if (active) toast.error(copy.failure);
+      if (active) toast.error(messages.current.failure);
     });
     return () => {
       active = false;
       disconnect?.();
     };
-  }, [copy, toast]);
+  }, [toast]);
 
   if (!host) return null;
   const { invoke, recovery, status } = host;
@@ -106,6 +130,7 @@ export function DesktopControls() {
         await invoke("desktop_action", {
           action: { type: "background", enabled },
         });
+        saveTrayPreference(enabled);
       }
       setHost({ invoke, recovery, status: { ...status, [key]: enabled } });
     } catch {
@@ -140,20 +165,17 @@ export function DesktopControls() {
         aria-label={copy.settings}
         data-testid="desktop-controls"
       >
-        <MonitorCog aria-hidden />
+        <CircleUserRound aria-hidden className="!size-5" />
       </Button>
       <WorkspaceDialog
         open={open && !redirecting}
         onOpenChange={setOpen}
         title={copy.settings}
         testId="desktop-controls-panel"
-        icon={MonitorCog}
+        icon={CircleUserRound}
         returnFocusRef={trigger}
-        contentClassName="grid min-w-0 gap-4"
+        contentClassName="flex min-w-0 flex-col gap-5"
       >
-        <p className="text-sm text-muted-foreground">
-          {copy.connected} · 127.0.0.1:{status.port}
-        </p>
         {failed && (
           <div role="alert" className="rounded-md border p-3 text-sm">
             <p>{copy.failure}</p>
@@ -167,32 +189,6 @@ export function DesktopControls() {
             </Button>
           </div>
         )}
-        <fieldset disabled={saving} className="space-y-3 text-sm">
-          {status.tray ? (
-            <label className="flex items-start gap-2">
-              <input
-                type="checkbox"
-                className="mt-1"
-                checked={status.background}
-                onChange={(e) => void toggle("background", e.target.checked)}
-              />
-              {copy.background}
-            </label>
-          ) : (
-            <p>{copy.fallback}</p>
-          )}
-          <label className="flex items-start gap-2">
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={status.notifications}
-              onChange={(e) => void toggle("notifications", e.target.checked)}
-            />
-            {copy.notifications}
-          </label>
-          <p className="text-muted-foreground">{copy.private}</p>
-          {denied && <p role="status">{copy.denied}</p>}
-        </fieldset>
         {drafts.length > 0 && (
           <section className="space-y-2 border-t pt-3 text-sm">
             <h3 className="font-medium">{copy.recovery}</h3>
@@ -229,6 +225,51 @@ export function DesktopControls() {
             ))}
           </section>
         )}
+        <DesktopPreferences {...display} />
+        <section className="space-y-3">
+          <h3 className="flex items-center gap-2 text-ui-heading font-semibold">
+            <MonitorCog className="size-4 text-primary" aria-hidden />
+            {copy.window}
+          </h3>
+          <div className="divide-y rounded-lg border bg-muted/30 px-4 text-ui-body">
+            {status.tray ? (
+              <label className="flex cursor-pointer items-center justify-between gap-4 py-3">
+                {copy.background}
+                <Switch
+                  aria-label={copy.background}
+                  checked={status.background}
+                  disabled={saving}
+                  onCheckedChange={(enabled) =>
+                    void toggle("background", enabled)
+                  }
+                />
+              </label>
+            ) : (
+              <p className="py-3 text-muted-foreground">{copy.fallback}</p>
+            )}
+            <label className="flex cursor-pointer items-center justify-between gap-4 py-3">
+              <span>
+                {copy.notifications}
+                <span className="mt-0.5 block text-ui-label text-muted-foreground">
+                  {copy.private}
+                </span>
+              </span>
+              <Switch
+                aria-label={copy.notifications}
+                checked={status.notifications}
+                disabled={saving}
+                onCheckedChange={(enabled) =>
+                  void toggle("notifications", enabled)
+                }
+              />
+            </label>
+            {denied && (
+              <p role="status" className="py-3">
+                {copy.denied}
+              </p>
+            )}
+          </div>
+        </section>
         <div className="flex flex-wrap justify-end gap-2 border-t pt-3">
           <Button
             type="button"

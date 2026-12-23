@@ -140,7 +140,7 @@ export function ColumnStyleOptions({
           value={style}
           data-testid={`column-style-menu-${style}`}
           onSelect={(event) => event.preventDefault()}
-          className="items-start gap-2 py-1.5 pl-2 pr-7"
+          className="items-start gap-2 px-2 py-1.5 data-[state=checked]:bg-primary/15 data-[state=checked]:focus:bg-primary/20 [&>span:first-child]:hidden"
         >
           <StyleGlyph style={style} />
           <span className="min-w-0">

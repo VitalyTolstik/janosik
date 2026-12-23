@@ -1,31 +1,23 @@
-import { FolderInput, LayoutTemplate, Download, FileJson } from "lucide-react";
-import { lazy, Suspense, useRef, useState } from "react";
+import { FolderInput, Download, FileJson } from "lucide-react";
+import { useRef, useState } from "react";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useI18n } from "@/i18n";
-import { useBoard, useBoardActions } from "@/store/BoardContext";
+import { useBoardActions } from "@/store/BoardContext";
 import {
   download,
   selectedFile,
   submit,
-  template,
   TransferError,
   type Submission,
 } from "./documents";
 
-const Picker = lazy(() =>
-  import("@/components/board/TemplatePickerDialog").then(
-    ({ TemplatePickerDialog }) => ({ default: TemplatePickerDialog }),
-  ),
-);
-
 const copy = {
   en: {
-    title: "Templates and board files",
+    title: "Board files",
     intro:
-      "Create a separate board from a template or file. Your existing boards stay in place.",
-    examples: "Choose a template",
+      "Create a separate board from a file. Your existing boards stay in place.",
     local: "Download a local copy",
     json: "Download JSON",
     hint: "A .janosik copy includes attachments and current comments. JSON contains the board only. Both omit history, keys and active approvals.",
@@ -46,10 +38,9 @@ const copy = {
       " MiB.",
   },
   ru: {
-    title: "Шаблоны и файлы доски",
+    title: "Файлы доски",
     intro:
-      "Создайте отдельную доску по шаблону или из файла. Существующие доски останутся на месте.",
-    examples: "Выбрать шаблон",
+      "Создайте отдельную доску из файла. Существующие доски останутся на месте.",
     local: "Скачать локальную копию",
     json: "Скачать JSON",
     hint: "Копия .janosik включает вложения и текущие комментарии. В JSON сохраняется только доска. Оба формата исключают историю, ключи и незавершённые согласования.",
@@ -75,17 +66,16 @@ interface Props {
 export function BoardTransfer({ boardId, onImported }: Props) {
   const { lang } = useI18n();
   const text = copy[lang.startsWith("ru") ? "ru" : "en"];
-  const { boards } = useBoard();
   const { refreshBoards } = useBoardActions();
   const toast = useToast();
   const trigger = useRef<HTMLButtonElement>(null);
-  const [dialog, setDialog] = useState<"transfer" | "templates" | null>(null);
+  const [dialog, setDialog] = useState(false);
   const [selected, setSelected] = useState<File>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const draft = useRef<
-    { identity: File | string; request: Submission } | undefined
-  >(undefined);
+  const draft = useRef<{ identity: File; request: Submission } | undefined>(
+    undefined,
+  );
 
   function message(error: unknown) {
     if (!(error instanceof TransferError)) return text.unavailable;
@@ -106,7 +96,7 @@ export function BoardTransfer({ boardId, onImported }: Props) {
   }
 
   async function open(id: string) {
-    setDialog(null);
+    setDialog(false);
     draft.current = undefined;
     // Once the writer has committed, refresh failure must not invite the
     // user to submit the same file under a different idempotency key.
@@ -115,18 +105,6 @@ export function BoardTransfer({ boardId, onImported }: Props) {
       onImported(id);
     } catch {
       toast.error(text.refresh);
-    }
-  }
-
-  async function create(...args: Parameters<typeof template>) {
-    const identity = JSON.stringify(args);
-    try {
-      if (draft.current?.identity !== identity)
-        draft.current = { identity, request: template(...args) };
-      return await submit(draft.current.request);
-    } catch (reason) {
-      toast.error(message(reason));
-      return null;
     }
   }
 
@@ -158,8 +136,8 @@ export function BoardTransfer({ boardId, onImported }: Props) {
         type="button"
         ref={trigger}
         aria-haspopup="dialog"
-        aria-expanded={dialog !== null}
-        onClick={() => show("transfer")}
+        aria-expanded={dialog}
+        onClick={() => show(true)}
         size="icon"
         variant="ghost"
         className="size-8"
@@ -170,8 +148,8 @@ export function BoardTransfer({ boardId, onImported }: Props) {
         <FolderInput aria-hidden size={16} />
       </Button>
       <WorkspaceDialog
-        open={dialog === "transfer"}
-        onOpenChange={(next) => show(next ? "transfer" : null)}
+        open={dialog}
+        onOpenChange={show}
         title={text.title}
         description={text.intro}
         icon={FolderInput}
@@ -181,15 +159,6 @@ export function BoardTransfer({ boardId, onImported }: Props) {
         onBeforeLeave={busy ? (decision) => decision.cancel() : undefined}
       >
         <fieldset disabled={busy} className="grid min-w-0 gap-4">
-          <Button
-            type="button"
-            variant="outline"
-            className="justify-start"
-            onClick={() => show("templates")}
-          >
-            <LayoutTemplate aria-hidden />
-            {text.examples}
-          </Button>
           <label className="grid min-w-0 gap-2 text-sm font-medium">
             {text.input}
             <input
@@ -245,22 +214,6 @@ export function BoardTransfer({ boardId, onImported }: Props) {
           </p>
         )}
       </WorkspaceDialog>
-      {dialog === "templates" && (
-        <Suspense fallback={<span role="status">{text.saving}</span>}>
-          <Picker
-            open
-            onOpenChange={(next) => {
-              if (!next) show(null);
-            }}
-            existingTitles={boards.map((board) => board.title)}
-            initialName=""
-            createBoard={create}
-            createEmptyBoard={create}
-            onOpenBoard={(id) => void open(id)}
-            returnFocusRef={trigger}
-          />
-        </Suspense>
-      )}
     </>
   );
 }

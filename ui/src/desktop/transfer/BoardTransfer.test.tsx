@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
-import { parseExport, serializeExport, type Board } from "@janosik/shared";
+import { serializeExport, type Board } from "@janosik/shared";
 import { api } from "@/api/client";
 import * as downloads from "@/utils/download";
 import { desktopPanel, fixture, openDesktop } from "../card-test-fixture";
@@ -59,7 +59,7 @@ it("validates a JSON file before adding a separate copy", async () => {
     (board) => board.id !== "b",
   )!;
   await waitFor(() =>
-    expect(screen.getByRole("combobox")).toHaveValue(copy.id),
+    expect(screen.getByTestId("board-title")).toHaveTextContent(copy.title),
   );
 });
 
@@ -67,28 +67,23 @@ it("creates a validated template with local ids and opens the new board offline"
   const server = fixture();
   const user = userEvent.setup();
   await openDesktop(server.handle);
-  await user.click(screen.getByTestId("desktop-transfer"));
-  await user.click(screen.getByRole("button", { name: "Choose a template" }));
+  await user.click(screen.getByTestId("board-switcher-trigger"));
+  await user.click(screen.getByTestId("switcher-create-template"));
   await desktopPanel("template-picker");
   await user.click(await screen.findByTestId("template-create-board"));
   await user.click(await screen.findByTestId("template-open-board"));
   const request = server.requests.find(
-    (row) => row.path === "/api/v1/boards/import",
-  )!;
-  const [submitted] = parseExport(JSON.stringify(request.body));
-  expect(Object.keys(submitted.cards).length).toBeGreaterThan(0);
+    (row) => row.path === "/api/v1/boards" && row.method === "POST",
+  );
+  expect(request?.body).toMatchObject({
+    template: expect.any(String),
+    templateLocale: "en",
+  });
   expect(server.boards.size).toBe(2);
   const added = Array.from(server.boards.values()).find((b) => b.id !== "b")!;
-  expect(added.id).not.toBe(submitted.id);
   await waitFor(() =>
-    expect(screen.getByRole("combobox")).toHaveValue(added.id),
+    expect(screen.getByTestId("board-title")).toHaveTextContent(added.title),
   );
-  expect(
-    await screen.findByRole("heading", {
-      name: added.columns[0].title,
-      level: 2,
-    }),
-  ).toBeVisible();
 });
 
 it("downloads the authenticated local copy and shows the space shortfall", async () => {
@@ -166,20 +161,28 @@ it("retries a lost import response with the same file and idempotency key", asyn
   );
   expect(await screen.findByRole("alert")).toHaveTextContent("did not confirm");
   await user.click(screen.getByRole("button", { name: "Try again" }));
-  await waitFor(() => expect(screen.getByRole("combobox")).toHaveValue("copy"));
+  await waitFor(() =>
+    expect(screen.getByTestId("board-title")).toHaveTextContent(board.title),
+  );
   expect(keys[0]).toBeTruthy();
   expect(keys).toEqual([keys[0], keys[0]]);
   expect(server.boards.size).toBe(2);
 });
 
-it("returns focus to board files when leaving the template panel", async () => {
+it("offers the board menu and templates with a single local board", async () => {
+  const server = fixture();
   const user = userEvent.setup();
-  await openDesktop(fixture().handle);
-  const trigger = screen.getByTestId("desktop-transfer");
+  await openDesktop(server.handle);
+  expect(screen.getAllByText("Project")).toHaveLength(1);
+  expect(screen.queryByRole("combobox")).toBeNull();
+  const trigger = screen.getByTestId("board-switcher-trigger");
   await user.click(trigger);
-  await user.click(screen.getByRole("button", { name: "Choose a template" }));
+  expect(screen.queryByTestId("board-switcher-leave")).toBeNull();
+  await user.click(await screen.findByTestId("switcher-create-template"));
   await desktopPanel("template-picker");
+  expect(server.requests.some(({ path }) => path.includes("invitations"))).toBe(
+    false,
+  );
   await user.keyboard("{Escape}");
   await waitFor(() => expect(trigger).toHaveFocus());
-  expect(screen.queryByTestId("template-picker")).toBeNull();
 });

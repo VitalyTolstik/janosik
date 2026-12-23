@@ -1,5 +1,5 @@
 import type { UserTokenDto } from "@janosik/shared";
-import { CirclePause, CirclePlay, KeyRound, Plus } from "lucide-react";
+import { CirclePause, CirclePlay, Plus } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api } from "@/api/client";
@@ -115,48 +115,39 @@ export function DesktopKeys() {
             reconnect={reconnect}
           />
         )}
-        <section aria-labelledby="desktop-key-list" aria-busy={busy}>
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-            <h2
-              className="flex items-center gap-2 text-ui-heading font-semibold"
-              id="desktop-key-list"
-            >
-              <KeyRound className="size-4 text-muted-foreground" aria-hidden />{" "}
-              {t("account.tokens.title")}
-            </h2>
-            {!failed && current.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {canPause && (
-                  <Button
-                    variant="outline"
-                    type="button"
-                    size="sm"
-                    className="max-lg:min-h-11"
-                    disabled={busy}
-                    onClick={() => void togglePause()}
-                    data-testid="desktop-keys-pause"
-                  >
-                    <CirclePause aria-hidden />
-                    {t("desktop.keys.pause")}
-                  </Button>
-                )}
-                {groupPaused && (
-                  <Button
-                    variant="outline"
-                    type="button"
-                    size="sm"
-                    className="max-lg:min-h-11"
-                    disabled={busy}
-                    onClick={() => void togglePause(undefined, true)}
-                    data-testid="desktop-keys-resume"
-                  >
-                    <CirclePlay aria-hidden />
-                    {t("desktop.keys.resume")}
-                  </Button>
-                )}
-              </div>
-            )}
-          </div>
+        <section aria-label={t("account.tokens.title")} aria-busy={busy}>
+          {!failed && current.length > 0 && (
+            <div className="flex flex-wrap gap-2 pb-3">
+              {canPause && (
+                <Button
+                  variant="outline"
+                  type="button"
+                  size="sm"
+                  className="max-lg:min-h-11"
+                  disabled={busy}
+                  onClick={() => void togglePause()}
+                  data-testid="desktop-keys-pause"
+                >
+                  <CirclePause aria-hidden />
+                  {t("desktop.keys.pause")}
+                </Button>
+              )}
+              {groupPaused && (
+                <Button
+                  variant="outline"
+                  type="button"
+                  size="sm"
+                  className="max-lg:min-h-11"
+                  disabled={busy}
+                  onClick={() => void togglePause(undefined, true)}
+                  data-testid="desktop-keys-resume"
+                >
+                  <CirclePlay aria-hidden />
+                  {t("desktop.keys.resume")}
+                </Button>
+              )}
+            </div>
+          )}
           {failed ? (
             <div
               className="flex flex-wrap items-center gap-3 text-ui-body"

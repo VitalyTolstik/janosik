@@ -26,13 +26,13 @@ Keep the terminal open and use the desktop window. The development build uses a 
 
 ## Create your first board
 
-Open **Templates and board files → Choose a template**. Create a board and add a card. You can read and edit it offline. Lite keeps the board in SQLite and attachments in your profile folder.
+Open the arrow next to the board name and choose **Start with an example** or **Create empty board**. Create a board and add a card. You can read and edit it offline. Lite keeps the board in SQLite and attachments in your profile folder.
 
 ## Connect an agent
 
 Lite provides a local Streamable HTTP MCP endpoint while the app is running. To work offline with AI, install a local model and a client that supports Streamable HTTP and bearer authentication. A cloud model still needs internet access and may receive board content from your client.
 
-1. Open **Agents → API keys → Connect a chat client**. Choose Codex, Claude Code or Cursor and a client profile. Select **Copy template** and add the entry to the configuration file shown in Lite. Keep any existing server entries.
+1. Open **Agents → API keys → Connect AI**. Choose Codex, Claude Code or Cursor and a client profile. Select **Copy template** and add the entry to the configuration file shown in Lite. Keep any existing server entries.
 2. Under **API keys**, select **Create key**. Give each client profile its own key. Start with **Observer** on one board to test read access.
 3. In the client’s private environment settings, set the variable named in the template to the key alone, without the `Bearer` prefix. For the primary Codex profile, use `JANOSIK_DESKTOP_CODEX_TOKEN`. Keep the key out of your repository and chat.
 4. Restart the client with Lite open. Check that `janosik_list_boards` appears in the tool list and ask the agent to list your boards.
@@ -41,7 +41,7 @@ Start Lite before the client and disable automatic reconnection while Lite is cl
 
 ## Move a board
 
-Open **Templates and board files** in Lite. Transfer one board at a time.
+Open **Board files** in Lite. Transfer one board at a time.
 
 - **Between Lite profiles or computers**, select **Download a local copy**. The `.janosik` file includes attachments and current comments. Lite accepts local copies up to 512 MiB.
 - **Between Lite and a server**, use **Download JSON** in Lite or **Export this board** under [Board menu → Data & backups](./guide/en/user-guide/account.md#data-and-backups) on the server. JSON carries the board without attachment files or comments. Lite accepts a single board up to 12 MiB.

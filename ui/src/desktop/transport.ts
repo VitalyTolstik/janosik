@@ -127,6 +127,12 @@ function permitted(method: string, url: URL, hasQuery: boolean) {
       )
     );
   }
+  if (path === "/api/v1/boards" && method === "POST") return !hasQuery;
+  if (
+    method === "DELETE" &&
+    /^\/api\/v1\/boards\/[A-Za-z0-9_-]{1,128}$/u.test(path)
+  )
+    return !hasQuery;
   if (path === "/api/v1/boards/import") return method === "POST" && !hasQuery;
   if (/^\/api\/v1\/boards\/[A-Za-z0-9_-]{1,128}\/export$/u.test(path))
     return method === "GET" && (!hasQuery || url.search === "?attachments=1");

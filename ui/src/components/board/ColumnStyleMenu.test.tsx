@@ -35,10 +35,9 @@ describe("ColumnStyleMenu (TASK-164)", () => {
         await screen.findByTestId(`column-style-menu-${style}`),
       ).toBeInTheDocument();
     }
-    expect(screen.getByTestId("column-style-menu-glass")).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    const current = screen.getByTestId("column-style-menu-glass");
+    expect(current).toHaveClass("data-[state=checked]:bg-primary/15");
+    expect(current).toHaveAttribute("aria-checked", "true");
     expect(screen.getByTestId("column-style-menu-band")).toHaveAttribute(
       "aria-checked",
       "false",

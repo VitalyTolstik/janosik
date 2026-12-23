@@ -151,6 +151,8 @@ it("allows only scoped board events without presence and the owner's personal st
 });
 
 it.each([
+  ["POST", "/api/v1/boards"],
+  ["DELETE", board],
   ["GET", card + "/context"],
   ["PATCH", card],
   ["POST", card + "/move"],
@@ -194,6 +196,10 @@ it("rejects mismatched methods, unsafe IDs and unsupported intent routes before 
     for (const [method, path] of [
       ["GET", board + "/commands/batch"],
       ["PATCH", board + "/commands/batch"],
+      ["DELETE", "/api/v1/boards/ready"],
+      ["DELETE", "/api/v1/boards/search"],
+      ["DELETE", "/api/v1/boards/b%2Fc"],
+      ["POST", board],
       ["POST", "/api/v1/boards/b%2Fc/commands/batch"],
       ["GET", card + "/move"],
       ["POST", card + "/context"],

@@ -117,7 +117,9 @@ async function openDesktop({
 it("keeps the active key form when the board filter changes", async () => {
   await openDesktop();
   fireEvent.click(screen.getByTestId("desktop-agents-toggle"));
-  fireEvent.click(await screen.findByTestId("desktop-key-create"));
+  const create = await screen.findByTestId("desktop-key-create");
+  await waitFor(() => expect(create).toBeEnabled());
+  fireEvent.click(create);
   const name = await screen.findByTestId("desktop-key-name");
   fireEvent.change(name, { target: { value: "Local agent" } });
   const expand = screen.queryByTestId("filter-search-expand");

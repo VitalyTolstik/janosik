@@ -21,6 +21,7 @@ import { NotificationsBell } from "@/components/NotificationsBell";
 import { ToastProvider } from "@/components/Toast";
 import { ArchiveDialog } from "@/components/board/ArchiveDialog";
 import { BoardShellSkeleton } from "@/components/board/BoardSkeleton";
+import { BoardSwitcher } from "@/components/board/BoardSwitcher";
 import { BoardTitle } from "@/components/board/BoardTitle";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -183,24 +184,13 @@ function Workspace() {
       <EmbeddedImagePanel />
       <header className="flex h-14 shrink-0 items-center gap-1.5 border-b bg-background px-2 sm:gap-3 sm:px-4">
         <Link to={routes.home} aria-label="Janosik">
-          <BrandMark />
+          <BrandMark size="desktop" />
         </Link>
-        {boards.length > 1 && (
-          <select
-            className="min-w-0 max-w-56 truncate rounded-md border bg-background p-1.5 text-sm"
-            aria-label={t("board.switcher.aria")}
-            value={board?.id ?? ""}
-            onChange={(event) => navigate(routes.board(event.target.value))}
-          >
-            {boards.map((item) => (
-              <option value={item.id} key={item.id}>
-                {item.title}
-              </option>
-            ))}
-          </select>
-        )}
-        {board && <BoardTitle />}
-        <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-3">
+        <div className="flex min-w-0 items-center gap-1">
+          {board && <BoardTitle />}
+          <BoardSwitcher />
+        </div>
+        <div className="ml-auto flex shrink-0 items-center gap-1 lg:gap-2">
           {board &&
             board.archivedAt === undefined &&
             roleOf(board.id) === "ADMIN" && (
@@ -214,11 +204,10 @@ function Workspace() {
             boardId={board?.id}
             onImported={(id) => navigate(routes.board(id))}
           />
-          <DesktopControls />
           <NotificationsBell />
           <Link
             data-testid="desktop-agents-toggle"
-            className="text-sm font-medium hover:underline"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
             to={
               agents && board
                 ? routes.board(board.id)
@@ -227,8 +216,10 @@ function Workspace() {
                   : routes.agents
             }
           >
+            <Bot aria-hidden size={16} />
             {t(agents ? "common.close" : "agents.title")}
           </Link>
+          <DesktopControls />
         </div>
       </header>
       {reconnecting && recoveryNotice !== "uncertain" && (

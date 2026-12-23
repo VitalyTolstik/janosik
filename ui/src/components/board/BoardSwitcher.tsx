@@ -45,6 +45,7 @@ import {
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/Toast";
+import { localTransport } from "@/utils/transport-readiness";
 import { api, isApiEnabled } from "@/api/client";
 import { useBoard } from "@/store/BoardContext";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
@@ -274,6 +275,7 @@ function BoardSwitcherPanel({
   // TASK-166: server mode has no 10-board product limit. The runtime config
   // owns the operator cap; local mode falls back to the localStorage guard.
   const serverMode = isApiEnabled();
+  const supportsMembership = serverMode && !localTransport;
   // `null` means "not known yet" (loading or a failed first fetch). The row
   // is rendered only for a confirmed positive count, so an error can never
   // masquerade as "0 pending invitations".
@@ -301,7 +303,7 @@ function BoardSwitcherPanel({
   const listRef = useRef<HTMLDivElement | null>(null);
 
   const loadInvitations = useCallback(async () => {
-    if (!serverMode) return;
+    if (!supportsMembership) return;
     const request = ++invitationRequest.current;
     try {
       const next = await api.listInvitations();
@@ -314,10 +316,10 @@ function BoardSwitcherPanel({
       // replace a real count with zero, and must not close the switcher.
       setInvitationsError(true);
     }
-  }, [serverMode]);
+  }, [supportsMembership]);
 
   useEffect(() => {
-    if (!serverMode) return;
+    if (!supportsMembership) return;
     void loadInvitations();
     const refresh = () => void loadInvitations();
     const onVisibility = () => {
@@ -344,7 +346,7 @@ function BoardSwitcherPanel({
       document.removeEventListener("visibilitychange", onVisibility);
       unsubscribe();
     };
-  }, [invitationChangeSource, loadInvitations, serverMode]);
+  }, [invitationChangeSource, loadInvitations, supportsMembership]);
 
   // Only active boards are switchable/navigable; archived ones live in
   // their own section below (restore or delete — no navigation).
@@ -828,7 +830,7 @@ function BoardSwitcherPanel({
                             only, so the switcher carries Leave at every
                             width. Server mode only: local boards have no
                             membership row to leave. */}
-                        {serverMode ? (
+                        {supportsMembership ? (
                           <button
                             aria-label={`${t("board.members.leave")} — ${b.title}`}
                             data-testid="board-switcher-leave"
@@ -960,7 +962,7 @@ function BoardSwitcherPanel({
                             <Trash2 size={14} />
                           </button>
                         </>
-                      ) : serverMode && roleOf(b.id) !== "ADMIN" ? (
+                      ) : supportsMembership && roleOf(b.id) !== "ADMIN" ? (
                         <button
                           aria-label={`${t("board.members.leave")} — ${b.title}`}
                           data-testid="board-switcher-archived-leave"

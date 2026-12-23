@@ -102,6 +102,7 @@ export function WorkflowSettings({
   });
   const [inspectorOpen, setInspectorOpen] = useState(true);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const editorRef = useRef<HTMLDivElement>(null);
   const saveErrorRef = useRef<HTMLDivElement>(null);
   const viewRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   const {
@@ -138,6 +139,7 @@ export function WorkflowSettings({
     saveErrorRef.current?.focus();
   }, [saveFailed]);
 
+  const constrained = variant === "dialog" || insideSettingsShell;
   const displayDirty = shellDirty ?? dirty;
   const displaySaving = shellSaving ?? saving;
   const statusText = displaySaving
@@ -182,26 +184,27 @@ export function WorkflowSettings({
     viewRefs.current[next.id]?.focus();
   };
 
+  const showInspector = () => {
+    setInspectorOpen(true);
+    // A wide window can still host the editor in a narrow side panel.
+    if (typeof requestAnimationFrame !== "function") return;
+    requestAnimationFrame(() => {
+      const editor = editorRef.current;
+      const inspector = editor?.querySelector<HTMLElement>("aside");
+      if (
+        !inspector ||
+        !editor ||
+        !editor.clientWidth ||
+        editor.clientWidth >= 760
+      )
+        return;
+      inspector.focus({ preventScroll: true });
+      inspector.scrollIntoView({ block: "start" });
+    });
+  };
   const openRule = (id: string) => {
     selectTransition(id);
-    setInspectorOpen(true);
-    // On a phone the inspector is an accordion below the list. Bring it into
-    // view after the selected rule has rendered; honour reduced motion.
-    if (typeof window.matchMedia !== "function") return;
-    if (window.matchMedia("(max-width: 767px)").matches) {
-      if (typeof requestAnimationFrame !== "function") return;
-      requestAnimationFrame(() => {
-        document
-          .getElementById(`${testIdPrefix}-inspector-section`)
-          ?.scrollIntoView({
-            block: "nearest",
-            behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
-              .matches
-              ? "auto"
-              : "smooth",
-          });
-      });
-    }
+    showInspector();
   };
   const openColumn = (id: string) => {
     selectColumn(id);
@@ -219,14 +222,15 @@ export function WorkflowSettings({
 
   return (
     <div
+      ref={editorRef}
       className={cn(
         "@container/workflow flex min-w-0 flex-col bg-popover text-foreground",
-        variant === "dialog" && "min-h-0 flex-1 overflow-hidden",
+        constrained && "min-h-0 flex-1 overflow-hidden",
       )}
       data-testid={`${testIdPrefix}-editor`}
       aria-busy={displaySaving || undefined}
     >
-      <div className="flex shrink-0 items-start gap-[18px] border-b border-border/75 px-5 pb-[15px] pt-[17px] max-md:flex-wrap max-md:gap-2 max-md:px-3.5 max-md:pb-3 max-md:pt-[13px]">
+      <div className="flex shrink-0 items-start gap-[18px] border-b border-border/75 px-5 pb-[15px] pt-[17px] @max-[760px]/workflow:flex-wrap @max-[760px]/workflow:gap-2 @max-[760px]/workflow:px-3.5 @max-[760px]/workflow:py-3">
         {!insideSettingsShell ? (
           <div className="min-w-0">
             {variant === "dialog" ? (
@@ -250,11 +254,11 @@ export function WorkflowSettings({
           </div>
         ) : null}
 
-        <div className="ml-auto flex flex-none items-center gap-[9px] max-md:ml-0 max-md:w-full max-md:justify-end">
+        <div className="ml-auto flex flex-none items-center gap-[9px] @max-[760px]/workflow:ml-0 @max-[760px]/workflow:w-full @max-[760px]/workflow:flex-wrap @max-[760px]/workflow:justify-end">
           <div
             role="tablist"
             aria-label={t("workflow.view.label")}
-            className="flex items-center gap-0.5 rounded-md border border-border bg-card/55 p-0.5"
+            className="flex items-center gap-0.5 rounded-md border border-border bg-card/55 p-0.5 @max-[760px]/workflow:mr-auto"
           >
             {views.map((entry) => {
               const Icon = entry.icon;
@@ -282,7 +286,9 @@ export function WorkflowSettings({
                   )}
                 >
                   <Icon className="h-3 w-3" aria-hidden />
-                  <span className="max-[360px]:hidden">{entry.label}</span>
+                  <span className="@max-[360px]/workflow:hidden">
+                    {entry.label}
+                  </span>
                 </button>
               );
             })}
@@ -290,10 +296,10 @@ export function WorkflowSettings({
 
           <div
             className={cn(
-              "flex h-7 items-center gap-2 rounded-full border border-border bg-card/65 py-1 pl-2.5 pr-2 max-md:border-transparent max-md:bg-transparent max-md:p-0.5",
+              "flex h-7 items-center gap-2 rounded-full border border-border bg-card/65 py-1 pl-2.5 pr-2 @max-[435px]/workflow:border-transparent @max-[435px]/workflow:bg-transparent @max-[435px]/workflow:p-0.5",
             )}
           >
-            <span className="whitespace-nowrap text-ui-meta leading-4 text-muted-foreground max-md:hidden">
+            <span className="whitespace-nowrap text-ui-meta leading-4 text-muted-foreground @max-[435px]/workflow:hidden">
               {draft.enabled ? t("workflow.enabled") : t("workflow.disabled")}
             </span>
             <Switch
@@ -356,8 +362,7 @@ export function WorkflowSettings({
       <div
         className={cn(
           "min-w-0",
-          variant === "dialog" &&
-            "min-h-0 flex-1 overflow-y-auto overscroll-contain",
+          constrained && "min-h-0 flex-1 overflow-y-auto overscroll-contain",
         )}
         data-testid={`${testIdPrefix}-body`}
       >
@@ -377,6 +382,14 @@ export function WorkflowSettings({
           aria-labelledby={activeRailId}
           className="flex flex-col gap-3 px-[18px] pb-[18px] pt-4 max-md:gap-3 max-md:px-3.5 max-md:py-3.5"
         >
+          {!draft.enabled && (
+            <p
+              data-testid={`${testIdPrefix}-control-off`}
+              className="text-ui-label text-muted-foreground"
+            >
+              {t("workflow.controlOffHint")}
+            </p>
+          )}
           {masterMode ? (
             <div className="rounded-md border border-primary/30 bg-primary/10 px-2.5 py-2 text-ui-body leading-[1.45]">
               {t("workflow.masterBanner")}
@@ -422,9 +435,20 @@ export function WorkflowSettings({
             </p>
           ) : null}
 
-          {view === "columns" ? (
-            <div className="flex flex-col @min-[760px]/workflow:grid @min-[760px]/workflow:grid-cols-[minmax(0,1fr)_316px]">
-              <div className="flex min-w-0 flex-col gap-3.5">
+          <div
+            className={cn(
+              "flex flex-col",
+              controller.selected &&
+                "@min-[760px]/workflow:grid @min-[760px]/workflow:grid-cols-[minmax(0,1fr)_316px]",
+            )}
+          >
+            <div
+              className={cn(
+                "flex min-w-0 flex-col",
+                view === "columns" ? "gap-3.5" : "gap-2.5",
+              )}
+            >
+              {view === "columns" ? (
                 <TransitionList
                   columns={columns}
                   source={columns.find(
@@ -436,65 +460,45 @@ export function WorkflowSettings({
                   selectedId={controller.selectedId}
                   onSelect={openRule}
                   onToggle={setTransitionEnabled}
-                  onAllow={allowDestination}
-                  testIdPrefix={testIdPrefix}
-                />
-                <GlobalTransitions
-                  columns={columns}
-                  globals={globals}
-                  targets={globalTargets}
-                  canEdit={canEdit}
-                  onSelect={openRule}
-                  onAdd={(columnId) => {
-                    addGlobal(columnId);
-                    setInspectorOpen(true);
+                  onAllow={(columnId) => {
+                    allowDestination(columnId);
+                    showInspector();
                   }}
                   testIdPrefix={testIdPrefix}
                 />
-                <ColumnSemantics
-                  controller={controller}
-                  testIdPrefix={testIdPrefix}
-                />
-              </div>
-              <TransitionInspector
-                controller={controller}
-                testIdPrefix={testIdPrefix}
-                open={inspectorOpen}
-                onOpenChange={setInspectorOpen}
-              />
-            </div>
-          ) : (
-            <div className="flex flex-col @min-[760px]/workflow:grid @min-[760px]/workflow:grid-cols-[minmax(0,1fr)_316px]">
-              <div className="flex min-w-0 flex-col gap-2.5">
+              ) : (
                 <TransitionMatrix
+                  onInspect={showInspector}
                   controller={controller}
                   testIdPrefix={testIdPrefix}
                 />
-                <GlobalTransitions
-                  columns={columns}
-                  globals={globals}
-                  targets={globalTargets}
-                  canEdit={canEdit}
-                  onSelect={openRule}
-                  onAdd={(columnId) => {
-                    addGlobal(columnId);
-                    setInspectorOpen(true);
-                  }}
-                  testIdPrefix={testIdPrefix}
-                />
-                <ColumnSemantics
-                  controller={controller}
-                  testIdPrefix={testIdPrefix}
-                />
-              </div>
+              )}
+              <GlobalTransitions
+                columns={columns}
+                globals={globals}
+                targets={globalTargets}
+                canEdit={canEdit}
+                onSelect={openRule}
+                onAdd={(columnId) => {
+                  addGlobal(columnId);
+                  showInspector();
+                }}
+                testIdPrefix={testIdPrefix}
+              />
+              <ColumnSemantics
+                controller={controller}
+                testIdPrefix={testIdPrefix}
+              />
+            </div>
+            {controller.selected && (
               <TransitionInspector
                 controller={controller}
                 testIdPrefix={testIdPrefix}
                 open={inspectorOpen}
                 onOpenChange={setInspectorOpen}
               />
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
 
@@ -522,8 +526,8 @@ export function WorkflowSettings({
         </div>
       ) : null}
 
-      <footer className="flex shrink-0 items-center justify-between gap-3.5 border-t border-border/75 bg-[color-mix(in_oklab,var(--surface)_82%,var(--background))] px-5 py-[11px] pb-[max(11px,env(safe-area-inset-bottom))] max-lg:flex-col max-lg:items-stretch max-lg:gap-2 max-lg:px-3.5 max-lg:pt-2.5">
-        <div className="flex min-w-0 items-center gap-[7px] text-ui-label text-muted-foreground max-lg:w-full max-md:flex-wrap">
+      <footer className="flex shrink-0 items-center justify-between gap-3.5 border-t border-border/75 bg-[color-mix(in_oklab,var(--surface)_82%,var(--background))] px-5 py-[11px] pb-[max(11px,env(safe-area-inset-bottom))] flex-wrap @max-[760px]/workflow:gap-2 @max-[760px]/workflow:px-3.5 @max-[760px]/workflow:pt-2.5">
+        <div className="flex min-w-0 flex-1 items-center gap-[7px] text-ui-label text-muted-foreground @max-[440px]/workflow:basis-full">
           {!(insideSettingsShell && variant === "embedded") && (
             <span
               aria-hidden
@@ -541,15 +545,15 @@ export function WorkflowSettings({
           <span
             aria-live="polite"
             data-testid={`${testIdPrefix}-dirty`}
-            className="shrink-0"
+            className="wrap-anywhere @min-[760px]/workflow:shrink-0"
           >
             {statusText}
           </span>
-          <span className="min-w-0 border-l border-border pl-3 wrap-break-word text-muted-foreground max-md:block max-md:w-full max-md:border-l-0 max-md:pl-0 max-md:pt-1">
+          <span className="min-w-0 border-l border-border pl-3 wrap-break-word text-muted-foreground @max-[760px]/workflow:sr-only">
             {statusHint}
           </span>
         </div>
-        <div className="flex flex-none items-center gap-1.5 max-lg:w-full max-lg:justify-end">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
           {onCancel ? (
             <button
               type="button"
