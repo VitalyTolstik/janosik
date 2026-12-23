@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { DEFAULT_COMMENT_KIND, type CommentKind } from "@janosik/shared";
+import { localTransport } from "@/utils/transport-readiness";
 
 interface CommentDraft {
   text: string;
@@ -76,6 +77,11 @@ export function useCommentDraft(cardId: string, userId?: string) {
     };
     const draft = { ...previous, ...change };
     if (draft.text === previous.text && draft.kind === previous.kind) return;
+    localTransport?.recordDraft(
+      cardId,
+      "comment",
+      draft.text.trim() ? draft.text : null,
+    );
     publish(key, {
       ...current,
       retryId:
@@ -94,6 +100,7 @@ export function useCommentDraft(cardId: string, userId?: string) {
     if (key === null) return;
     const current = getSnapshot();
     if (current.sendToken !== null) return;
+    localTransport?.recordDraft(cardId, "comment", null);
     publish(key, {
       ...current,
       draft: null,
@@ -121,6 +128,7 @@ export function useCommentDraft(cardId: string, userId?: string) {
       if (latest.sendToken !== sendToken) return;
       // Edits made during the request belong to the next draft.
       if (saved && latest.draft === sent) {
+        localTransport?.recordDraft(cardId, "comment", null, sent.text);
         publish(key, {
           draft: null,
           sendToken: null,

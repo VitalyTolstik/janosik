@@ -93,9 +93,10 @@ pub(super) async fn patch(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
     Path(ids): Path<(String, String)>,
+    headers: HeaderMap,
     body: Payload,
 ) -> Response {
-    submit(state, principal, ids, Kind::Patch, body)
+    submit(state, principal, ids, Kind::Patch, headers, body)
         .await
         .unwrap_or_else(rejected)
 }
@@ -104,9 +105,22 @@ pub(super) async fn move_card(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
     Path(ids): Path<(String, String)>,
+    headers: HeaderMap,
     body: Payload,
 ) -> Response {
-    submit(state, principal, ids, Kind::Move, body)
+    submit(state, principal, ids, Kind::Move, headers, body)
+        .await
+        .unwrap_or_else(rejected)
+}
+
+pub(super) async fn claim(
+    State(state): State<Arc<AppState>>,
+    Extension(principal): Extension<Principal>,
+    Path(ids): Path<(String, String)>,
+    headers: HeaderMap,
+    body: Payload,
+) -> Response {
+    submit(state, principal, ids, Kind::Claim, headers, body)
         .await
         .unwrap_or_else(rejected)
 }
@@ -124,6 +138,7 @@ async fn submit(
     principal: Principal,
     (board_id, card_id): (String, String),
     operation: Kind,
+    headers: HeaderMap,
     body: Payload,
 ) -> Read {
     let body = commands::read(&principal, &board_id, body)?;
@@ -132,6 +147,7 @@ async fn submit(
         board_id,
         card_id,
         operation,
+        approval_id: crate::api::approvals::header(&headers)?,
         body,
     };
     // Read the pin before queuing. The writer validates the DTO and repeats

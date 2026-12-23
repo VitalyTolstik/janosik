@@ -1,0 +1,251 @@
+name: Desktop bundles
+on:
+  push:
+    tags: ["desktop-v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release-desktop.yml
+      - scripts/desktop/check-packaged-runtime.sh
+      - scripts/desktop/check-windows-bundles.ps1
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Create an unpublished draft for the selected desktop-v tag
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require a main commit and matching package versions
+        env:
+          DESKTOP_DRAFT: ${{ inputs.draft || false }}
+        run: |
+          set -eu
+          if [[ "$GITHUB_EVENT_NAME" != pull_request ]]; then
+            git merge-base --is-ancestor HEAD refs/remotes/origin/main
+          fi
+          python3 - <<'PY'
+          import json,os,pathlib,re,tomllib
+          root=pathlib.Path("src-tauri")
+          version=json.loads((root/"tauri.conf.json").read_text())["version"]
+          cargo=tomllib.loads((root/"Cargo.toml").read_text())["package"]["version"]
+          lock=tomllib.loads((root/"Cargo.lock").read_text())["package"]
+          locked=next(p["version"] for p in lock if p["name"]=="janosik-desktop")
+          tag=os.environ["GITHUB_REF_NAME"] if os.environ["GITHUB_REF_TYPE"]=="tag" else None
+          if os.environ["DESKTOP_DRAFT"]=="true" and tag is None:
+              raise SystemExit("Select an existing desktop-v tag to prepare a draft")
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",version) or cargo!=version or locked!=version or (tag and tag!="desktop-v"+version):
+              raise SystemExit("Desktop package versions and tag must agree")
+          PY
+      - name: Check SQLite invariants and restore
+        run: python3 scripts/desktop/check_migration.py src-tauri/migrations/001_init.sql src-tauri/restore_access.sql
+  build:
+    needs: verify
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            bundles: nsis,msi
+            formats: exe,msi
+          - os: macos-15
+            bundles: dmg
+            formats: dmg
+          - os: ubuntu-22.04
+            bundles: appimage,deb
+            formats: AppImage,deb
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    env:
+      HUSKY: "0"
+      CARGO_INCREMENTAL: "0"
+      CI: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Linux libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev libxdo-dev libfuse2 build-essential file curl wget xvfb xauth dbus-daemon iproute2
+      - name: Rust toolchain
+        run: rustup toolchain install 1.96.0 --profile minimal
+      - run: rustup default 1.96.0
+      - run: npm ci --include-workspace-root -w ui -w brand -w shared -w mcp
+      - name: Enable ad-hoc signing for the macOS draft
+        if: runner.os == 'macOS'
+        run: echo 'APPLE_SIGNING_IDENTITY=-' >> "$GITHUB_ENV"
+      - name: Build native bundles
+        run: npm run desktop:build -- --ci --bundles ${{ matrix.bundles }}
+      - name: Verify the ad-hoc app signature inside the DMG
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          images=(src-tauri/target/release/bundle/dmg/*.dmg)
+          [[ ${#images[@]} == 1 ]]
+          volume="$(mktemp -d)"
+          trap 'rmdir "$volume" 2>/dev/null || true' EXIT
+          hdiutil attach -readonly -nobrowse -mountpoint "$volume" "${images[0]}"
+          trap 'hdiutil detach "$volume"; rmdir "$volume" 2>/dev/null || true' EXIT
+          apps=("$volume"/*.app)
+          [[ ${#apps[@]} == 1 ]]
+          codesign --verify --deep --strict --verbose=2 "${apps[0]}"
+          codesign -dv "${apps[0]}" 2>&1 | grep -Fx 'Signature=adhoc'
+          executable="$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "${apps[0]}/Contents/Info.plist")"
+          [[ "$executable" == janosik-desktop ]]
+          bash scripts/desktop/check-packaged-runtime.sh macos "${apps[0]}/Contents/MacOS/$executable"
+      - name: Run both Linux packages without an external network
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          deb=(src-tauri/target/release/bundle/deb/*.deb)
+          image=(src-tauri/target/release/bundle/appimage/*.AppImage)
+          [[ ${#deb[@]} == 1 && ${#image[@]} == 1 ]]
+          sudo dpkg --install "${deb[0]}"
+          smoke="$(realpath scripts/desktop/check-packaged-runtime.sh)"
+          for kind in deb appimage; do
+            if [[ "$kind" == deb ]]; then
+              binary="/usr/bin/janosik-desktop"
+            else
+              binary="$(realpath "${image[0]}")"
+            fi
+            sudo unshare --net bash -ec '
+              ip link set lo up
+              [[ "$(ip -o link show | wc -l)" -eq 1 ]]
+              exec runuser -u "$1" -- dbus-run-session -- xvfb-run -a bash "$2" "$3" "$4"
+            ' bash "$(id -un)" "$smoke" "$kind" "$binary"
+          done
+      - name: Install and restart NSIS and MSI
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $nsis = @(Get-ChildItem src-tauri/target/release/bundle/nsis -Filter '*.exe' -File)
+          $msi = @(Get-ChildItem src-tauri/target/release/bundle/msi -Filter '*.msi' -File)
+          if ($nsis.Count -ne 1 -or $msi.Count -ne 1) { throw 'Expected one NSIS and one MSI' }
+          ./scripts/desktop/check-windows-bundles.ps1 -Nsis $nsis[0].FullName -Msi $msi[0].FullName
+      - name: Collect and verify formats
+        shell: pwsh
+        env:
+          FORMATS: ${{ matrix.formats }}
+        run: |
+          New-Item -ItemType Directory -Path out | Out-Null
+          foreach ($ext in $env:FORMATS.Split(',')) {
+            $directory = switch -CaseSensitive ($ext) {
+              'exe' { 'nsis' }
+              'msi' { 'msi' }
+              'dmg' { 'dmg' }
+              'AppImage' { 'appimage' }
+              'deb' { 'deb' }
+              default { throw "Unexpected bundle extension $ext" }
+            }
+            $files = @(Get-ChildItem -LiteralPath "src-tauri/target/release/bundle/$directory" -File |
+              Where-Object Extension -CEQ ".$ext")
+            if ($files.Count -ne 1) { throw "Expected one $ext package" }
+            foreach ($file in $files) {
+              if ($file.Length -eq 0) { throw "Empty bundle" }
+              Copy-Item -LiteralPath $file.FullName -Destination out
+            }
+          }
+          Get-ChildItem out -File | ForEach-Object {
+            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+          } | Set-Content "SHA256SUMS-$env:RUNNER_OS.txt" -Encoding ascii
+          Copy-Item "SHA256SUMS-$env:RUNNER_OS.txt" out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ runner.os }}-${{ runner.arch }}
+          path: out/*
+          if-no-files-found: error
+  verify-artifacts:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: desktop-*
+          path: release
+          merge-multiple: false
+      - name: Verify the exact set and checksums from the build jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,pathlib,shutil,re
+          top=pathlib.Path("release")
+          out=pathlib.Path("verified")
+          out.mkdir()
+          targets={"Windows-X64":{"exe","msi"},"macOS-ARM64":{"dmg"},"Linux-X64":{"deb","AppImage"}}
+          if {p.name for p in top.iterdir()}!={"desktop-"+x for x in targets}: raise SystemExit("Unexpected platform")
+          for target,formats in targets.items():
+              d=top/("desktop-"+target)
+              sums=d/("SHA256SUMS-"+target.split("-")[0]+".txt")
+              entries=sums.read_text().splitlines()
+              if len(entries)!=len(formats): raise SystemExit("Wrong file count")
+              for line in entries:
+                  h,name=line.split("  ",1)
+                  if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.+ -]*",name): raise SystemExit("Invalid name")
+                  f=d/name
+                  formats.remove(f.suffix[1:])
+                  if (out/name).exists() or not f.stat().st_size: raise SystemExit("Duplicate or empty")
+                  with f.open("rb") as stream:
+                      if hashlib.file_digest(stream,"sha256").hexdigest()!=h: raise SystemExit("Bad checksum")
+                  shutil.copyfile(f,out/name)
+              if len(list(d.iterdir()))!=len(entries)+1: raise SystemExit("Unexpected asset")
+              shutil.copyfile(sums,out/sums.name)
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: janosik-desktop-verified
+          path: verified/*
+          if-no-files-found: error
+  draft:
+    if: github.event_name == 'workflow_dispatch' && inputs.draft && github.ref_type == 'tag' && startsWith(github.ref_name, 'desktop-v')
+    needs: verify-artifacts
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: janosik-desktop-verified
+          path: verified
+      - name: Create the unpublished test draft and verify downloaded assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/$TAG" --jq .sha)" = "$GITHUB_SHA"
+          latest_before="$(gh api "repos/$GH_REPO/releases/latest" --jq .id)"
+          releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')"
+          if grep -Fxq -- "$TAG" <<<"$releases"; then
+            echo "A release already exists for $TAG"
+            exit 1
+          fi
+          gh release create "$TAG" verified/* --draft --verify-tag --latest=false \
+            --title "Janosik $TAG" \
+            --notes "Test builds from $GITHUB_SHA. The macOS app has an ad-hoc signature. Windows installers are unsigned."
+          gh release download "$TAG" --dir downloaded
+          diff -qr verified downloaded
+          test "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true
+          test "$latest_before" = "$(gh api "repos/$GH_REPO/releases/latest" --jq .id)"

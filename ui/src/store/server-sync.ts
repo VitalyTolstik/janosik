@@ -153,6 +153,10 @@ export class ServerSync {
     return this.failures;
   }
 
+  get hasPending(): boolean {
+    return this.busy.size !== 0 || this.quiet.size !== 0;
+  }
+
   /**
    * Queue one command. Resolves when the server has answered — for a quiet
    * edit, when the coalesced patch it was merged into has been answered.

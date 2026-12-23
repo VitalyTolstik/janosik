@@ -17,6 +17,42 @@ use std::collections::BTreeMap;
 
 pub(super) use snapshot::{capture, metadata, persist};
 
+pub(super) fn retention_expired(deleted_at: i64, now: i64) -> bool {
+    deleted_at < now.saturating_sub(super::board_lifecycle::RETENTION_DAYS * 86_400_000)
+}
+
+// Check the actual tombstones, never action.at or a client-supplied snapshot.
+// Only the children in this deletion's preimage will be revived. Earlier,
+// independently deleted cards in the same column must not block it.
+async fn check_retention(
+    db: &mut SqliteConnection,
+    board: &str,
+    saved: &Saved,
+    now: i64,
+) -> Result<(), WriteError> {
+    if saved.kind == "ARCHIVE_COLUMN_CARDS" {
+        return Ok(());
+    }
+    let ids = saved.cards.iter().map(|card| &card.id).collect::<Vec<_>>();
+    let oldest = sqlx::query_scalar::<_, Option<i64>>(
+        "SELECT min(stamp) FROM (
+            SELECT deletedAt AS stamp FROM [Column] WHERE boardId=?1 AND id=?2
+            UNION ALL
+            SELECT k.deletedAt FROM json_each(?3) j JOIN Card k ON k.id=j.value
+            JOIN [Column] c ON c.id=k.columnId WHERE c.boardId=?1
+         )",
+    )
+    .bind(board)
+    .bind((saved.kind == "DELETE_COLUMN").then_some(&saved.target))
+    .bind(Json(ids))
+    .fetch_one(db)
+    .await?;
+    if oldest.is_some_and(|at| retention_expired(at, now)) {
+        return Err(WriteError::RetentionExpired);
+    }
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Saved {
@@ -209,6 +245,7 @@ pub(super) async fn apply(
             current_version(db, &cmd.board_id).await?,
         ));
     }
+    check_retention(db, &cmd.board_id, &saved, now).await?;
     saved.versions = versions;
     let mut result = Mutation::default();
     if kind == "DELETE_COLUMN" {

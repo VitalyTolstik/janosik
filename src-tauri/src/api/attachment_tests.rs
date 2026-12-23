@@ -90,6 +90,91 @@ fn png() -> Vec<u8> {
     image.into_inner()
 }
 
+#[tokio::test]
+async fn approval_for_another_upload_is_exact_atomic_and_revocable() -> Test {
+    let dir = tempdir()?;
+    let s = fixture(dir.path()).await;
+    sqlx::query("UPDATE ApiToken SET scopePreset='admin'")
+        .execute(&s.profile.pool)
+        .await?;
+    let data = png();
+    let first = send(
+        &s,
+        multipart(s.owner(), "", "one.png", "image/png", &data, None),
+        201,
+    )
+    .await;
+    let second = send(
+        &s,
+        multipart(s.owner(), "", "two.png", "image/png", &data, None),
+        201,
+    )
+    .await;
+    let delete = |file: &Value, id: Option<&str>| {
+        let mut req = json_req(
+            s.agent(),
+            Method::DELETE,
+            &format!("attachments/{}", file["id"].as_str().unwrap()),
+            Value::Null,
+        );
+        if let Some(id) = id {
+            req.headers_mut()
+                .insert("x-approval-id", id.parse().unwrap());
+        }
+        req
+    };
+    let pending = send(&s, delete(&first, None), 409).await;
+    assert_eq!(
+        pending["approval"]["plan"]["operations"][0]["op"],
+        "attachment.delete"
+    );
+    let id = pending["approvalId"].as_str().unwrap();
+    let decision = json_req(
+        s.owner(),
+        Method::POST,
+        &format!("boards/{}/approvals/{id}/decision", s.board),
+        json!({"decision":"approve","planHash":pending["planHash"]}),
+    );
+    assert_eq!(send(&s, decision, 200).await["status"], "approved");
+    assert_eq!(
+        send(&s, delete(&second, Some(id)), 409).await["code"],
+        "approval_mismatch"
+    );
+    sqlx::query("UPDATE ApiToken SET individualPausedAt=1")
+        .execute(&s.profile.pool)
+        .await?;
+    let cancel = json_req(
+        s.agent(),
+        Method::POST,
+        &format!("boards/{}/approvals/{id}/cancel", s.board),
+        json!({}),
+    );
+    assert_eq!(send(&s, cancel, 403).await["code"], "agent_paused");
+    assert_eq!(
+        send(&s, delete(&first, Some(id)), 403).await["code"],
+        "agent_paused"
+    );
+    sqlx::query("UPDATE ApiToken SET individualPausedAt=NULL")
+        .execute(&s.profile.pool)
+        .await?;
+    assert_eq!(
+        send(&s, delete(&first, Some(id)), 200).await["status"],
+        "ok"
+    );
+    assert_eq!(
+        send(&s, delete(&first, Some(id)), 200).await["status"],
+        "ok"
+    );
+    let status: String = sqlx::query_scalar("SELECT status FROM ApprovalRequest WHERE id=?")
+        .bind(id)
+        .fetch_one(&s.profile.pool)
+        .await?;
+    assert_eq!(status, "consumed");
+    assert_eq!(totals(&s).await.0, 1);
+    s.close().await;
+    Ok(())
+}
+
 async fn totals(s: &Site) -> (i64, i64, i64, i64, i64, i64, i64) {
     sqlx::query_as(
         "SELECT (SELECT count(*) FROM Attachment WHERE deletedAt IS NULL),

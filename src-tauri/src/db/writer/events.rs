@@ -15,6 +15,38 @@ pub(super) async fn install(db: &mut SqliteConnection) -> Result<(), WriteError>
     Ok(())
 }
 
+/// Releasing claims during revocation changes card versions without a command.
+/// A global key can still own claims on boards with no remaining live session.
+pub(super) async fn releasing_claims(
+    db: &mut SqliteConnection,
+    token: &str,
+) -> Result<(), WriteError> {
+    sqlx::query(
+        "INSERT INTO temp.writerHints(target)
+         SELECT DISTINCT c.boardId FROM Card k JOIN [Column] c ON c.id=k.columnId
+         WHERE k.claimedByTokenId=? LIMIT 513",
+    )
+    .bind(token)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+pub(super) async fn releasing_session_claims(
+    db: &mut SqliteConnection,
+    session: &str,
+) -> Result<(), WriteError> {
+    sqlx::query(
+        "INSERT INTO temp.writerHints(target)
+         SELECT DISTINCT c.boardId FROM Card k JOIN [Column] c ON c.id=k.columnId
+         WHERE k.claimedBySessionId=? LIMIT 513",
+    )
+    .bind(session)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Only the request knows whether the operation was a single read or read-all.
 /// Never keep a second copy of a command batch or a comment in the queue.
 pub(super) enum Capture {

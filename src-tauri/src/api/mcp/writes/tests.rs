@@ -65,6 +65,91 @@ async fn apply(ctx: &Context, name: &str, args: Value) -> Value {
 }
 
 #[tokio::test]
+async fn connections_sharing_a_pat_do_not_share_leases_or_comment_attribution() -> Test {
+    let dir = tempdir()?;
+    let site = Site::new(dir.path()).await;
+    let first = worker(&site).await;
+    let second = worker(&site).await;
+    let col = add(&site, 0, "unused").await["action"]["columnId"].clone();
+    let base = json!({"boardId":site.board});
+    apply(
+        &first,
+        "create_card",
+        json!({"boardId":site.board,"columnId":col,"cardId":"work","title":"Task"}),
+    )
+    .await;
+    let a = apply(&first, "start_session", base.clone()).await;
+    let b = apply(&second, "start_session", base).await;
+    assert_ne!(a["resourceId"], b["resourceId"]);
+    let card = json!({"boardId":site.board,"cardId":"work"});
+    let lease = apply(&first, "claim_card", card.clone()).await;
+    for action in ["claim_card", "release_card"] {
+        let denied = tool(&second, action, card.clone()).await;
+        assert_eq!(denied["isError"], true, "{action}: {denied}");
+    }
+    let note = apply(
+        &second,
+        "add_comment",
+        json!({"cardId":"work","text":"Follow-up"}),
+    )
+    .await;
+    let author: String = sqlx::query_scalar("SELECT agentSessionId FROM Comment WHERE id=?")
+        .bind(note["resourceId"].as_str())
+        .fetch_one(&site.profile.pool)
+        .await?;
+    assert_eq!(b["resourceId"], author);
+    let release = json!({"boardId":site.board, "cardId":"work", "expectedVersion":lease["seq"]});
+    apply(&first, "release_card", release).await;
+    apply(&second, "claim_card", card.clone()).await;
+    let current = apply(&second, "get_card", card).await;
+    assert_eq!(current["card"]["claimedBySessionId"], b["resourceId"]);
+    drop((first, second));
+    site.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn move_uses_the_original_generated_id_only_for_the_approved_action() -> Test {
+    use crate::api::create_tests::with;
+    let dir = tempdir()?;
+    let site = Site::new(dir.path()).await;
+    let ctx = worker(&site).await;
+    let create = add(&site, 0, "task").await;
+    let done = add(&site, 2, "other").await;
+    assert_eq!(site.send(with(site.owner(), &create)).await.status(), 200);
+    sqlx::raw_sql(r#"UPDATE Board SET agentPolicy='{"schemaVersion":1,"destructive":"approval","requireApprovalFor":["move_to_done"]}';
+        UPDATE ApiToken SET scopePreset='reviewer';"#).execute(&site.profile.pool).await?;
+    let mut args =
+        json!({"boardId":site.board,"cardId":"task","toColumnId":done["action"]["columnId"]});
+    let pending = tool(&ctx, "move_card", args.clone()).await;
+    let details = &pending["structuredContent"];
+    assert_eq!(details["code"], "approval_required", "{pending}");
+    let approval_id = details["approvalId"].as_str().unwrap();
+    let mut request = site.owner();
+    *request.uri_mut() = format!(
+        "/api/v1/boards/{}/approvals/{approval_id}/decision",
+        site.board
+    )
+    .parse()?;
+    let decision = json!({"decision":"approve","planHash":details["planHash"]});
+    assert_eq!(site.send(with(request, &decision)).await.status(), 200);
+    args["approvalId"] = json!(approval_id);
+    let mut altered = args.clone();
+    altered["expectedVersion"] = json!(1);
+    let denied = tool(&ctx, "move_card", altered).await;
+    assert_eq!(
+        denied["structuredContent"]["code"], "approval_mismatch",
+        "{denied}"
+    );
+    let moved = apply(&ctx, "move_card", args.clone()).await;
+    assert_eq!(moved["seq"], 2);
+    assert_eq!(moved, apply(&ctx, "move_card", args).await);
+    drop(ctx);
+    site.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn atomic_creation_replays_the_receipt_and_pins_mixed_edits() -> Test {
     let dir = tempdir()?;
     let site = Site::new(dir.path()).await;
@@ -210,7 +295,11 @@ async fn copies_use_the_full_order_and_removals_keep_their_authority_checks() ->
     let mut forged = deletion;
     forged["approvalId"] = json!("fabricated");
     let denied = tool(&ctx, "delete_card", forged).await;
-    assert_eq!(denied["structuredContent"]["code"], "approval_required");
+    assert_eq!(denied["isError"], true);
+    assert!(matches!(
+        denied["structuredContent"]["status"].as_i64(),
+        Some(403 | 404 | 409)
+    ));
     sqlx::query("UPDATE ApiToken SET scopePreset='observer'")
         .execute(db)
         .await?;

@@ -14,7 +14,8 @@ async fn rollback_and_retries_are_silent_while_the_committed_run_and_commands_ar
     let s = Site::new(dir.path()).await;
     sqlx::raw_sql(
         "UPDATE ApiToken SET scopePreset='worker';
-         INSERT INTO AgentSession(id,userId,apiTokenId,boardId) SELECT 'active',userId,id,boardId FROM ApiToken"
+         INSERT INTO AgentSession(id,userId,apiTokenId,boardId,lastHeartbeatPublishedAt)
+             SELECT 'active',userId,id,boardId,CAST(unixepoch('subsec')*1000 AS INTEGER) FROM ApiToken"
     ).execute(&s.profile.pool).await?;
     let mut feed = stream(s.send(events(&s, s.owner(), "?since=0")).await);
     let mut commands = json!({"commands":[add(&s,0,"a").await,{"commandId":"edit-a","ifMatchVersions":{"card:a":0},

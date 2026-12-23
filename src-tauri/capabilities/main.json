@@ -3,5 +3,10 @@
   "description": "Allow the local main window to start its session and open a video by attachment ID.",
   "local": true,
   "windows": ["main"],
-  "permissions": ["allow-bootstrap", "allow-open-video"]
+  "permissions": [
+    "allow-bootstrap",
+    "allow-open-video",
+    "allow-desktop-lifecycle",
+    "notification:allow-is-permission-granted"
+  ]
 }

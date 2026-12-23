@@ -912,6 +912,12 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     [archivedView, cardKeyParam, cardParam, epicKeyParam, epicParam],
   );
   const address = readWorkspaceRoute(location, boardPanel?.key);
+  const editorCard =
+    address.screen?.kind === "card" ? address.screen.id : cardParam;
+  const editorCardRef = useRef(editorCard);
+  useEffect(() => {
+    editorCardRef.current = editorCard;
+  }, [editorCard]);
   const [recentBoardId, setRecentBoardId] = useState<string>();
   const workspaceBoardId = address.params.get(WORKSPACE_BOARD);
   const globalWorkspace = address.global !== null;
@@ -1942,6 +1948,23 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     return ok;
   }, []);
 
+  useEffect(() => {
+    if (!serverMode || !localTransport) return;
+    return localTransport.registerDrain(async () => {
+      const failures = sync.failureCount;
+      const editorsReady = flushDrafts();
+      await sync.drain(3500);
+      // drain also resolves on timeout. A queued command or a failed
+      // submission must never enable native teardown.
+      return (
+        editorsReady &&
+        !sync.hasPending &&
+        sync.failureCount === failures &&
+        boardMutationsRef.current.pending === 0
+      );
+    });
+  }, [flushDrafts, serverMode, sync]);
+
   // Flush pending writes when the tab is hidden, closed or the provider
   // unmounts: staged drafts first, then the debounced local save (from the
   // ref — the state effect has not run for what the drafts just applied)
@@ -2499,6 +2522,27 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       let snapshot: Awaited<ReturnType<typeof fetchBoardForHydration>>;
       try {
         snapshot = await fetchBoardForHydration(boardId);
+        // A reconnect may invalidate the cached body. Hydrate an open editor
+        // before replacing its board so it never unmounts behind a skeleton.
+        const editing = editorCardRef.current;
+        if (
+          localTransport &&
+          editing &&
+          activeIdRef.current === boardId &&
+          hasCard(snapshot.board, editing) &&
+          !hasCardDetail(cardById(snapshot.board.cards, editing)) &&
+          hasCardDetail(cardById(getBoardById(boardId)?.cards, editing))
+        ) {
+          const detail = await api.getBoardCardDetail(boardId, editing);
+          if (
+            detail.boardId !== boardId ||
+            detail.card.id !== editing ||
+            detail.atSeq !== snapshot.seq ||
+            detail.aggregateRevision !== snapshot.summary?.aggregateRevision
+          )
+            return "stale";
+          snapshot.board.cards[editing] = cardFromDetail(detail);
+        }
       } catch {
         /* offline / server down — the next focus tries again */
         return "failed";
@@ -2548,6 +2592,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       apply,
       live,
       fetchBoardForHydration,
+      getBoardById,
       startReadModelHydration,
     ],
   );
@@ -2952,7 +2997,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!serverMode) return;
     const onFocus = () => {
-      if (localTransport && !isTransportReady()) return;
+      if (localTransport && !localTransport.streamsReady()) return;
       const boardId = activeIdRef.current;
       // Only a still-open verified panel may retain its last view offline.
       const keepPanel =
@@ -2969,6 +3014,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       }
     };
     const onOnline = () => {
+      if (localTransport && !localTransport.streamsReady()) return;
       if (!isTransportReady()) return;
       if (extensionBoard) void refreshRoles();
       for (const boardId of refetchWantedRef.current) drainRefetch(boardId);

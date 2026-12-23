@@ -285,6 +285,8 @@ export function NotificationsBell() {
   useEffect(() => {
     if (!isApiEnabled() || user === null || inboxPageOpen) return;
     refresh();
+    // The local stream always refreshes on resume, including a tray reveal.
+    if (localTransport) return;
     const onVisibility = () => {
       if (document.visibilityState === "visible") refresh();
     };

@@ -18,6 +18,14 @@ pub(crate) struct DesktopSession {
     pub(crate) access_token: String,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DesktopBootstrap {
+    #[serde(flatten)]
+    session: DesktopSession,
+    mcp_endpoint_changed: bool,
+}
+
 fn trusted_origin(url: &Url, development: bool) -> bool {
     if !url.username().is_empty() || url.password().is_some() {
         return false;
@@ -32,10 +40,7 @@ fn trusted_origin(url: &Url, development: bool) -> bool {
     }
 }
 
-#[tauri::command]
-pub(crate) fn desktop_bootstrap<R: Runtime>(
-    window: WebviewWindow<R>,
-) -> Result<DesktopSession, &'static str> {
+pub(crate) fn trusted_main<R: Runtime>(window: &WebviewWindow<R>) -> Result<(), &'static str> {
     if window.label() != "main"
         || !trusted_origin(
             &window.url().map_err(|_| "untrusted_window")?,
@@ -44,14 +49,32 @@ pub(crate) fn desktop_bootstrap<R: Runtime>(
     {
         return Err("untrusted_window");
     }
+    Ok(())
+}
+
+fn bootstrap(api: &crate::api::Server) -> Option<DesktopBootstrap> {
+    (!api.task.is_finished()
+        && API_PORTS.contains(&api.session.port)
+        && !api.session.access_token.is_empty())
+    .then(|| DesktopBootstrap {
+        session: api.session.clone(),
+        mcp_endpoint_changed: api.mcp_endpoint_changed,
+    })
+}
+
+#[tauri::command]
+pub(crate) fn desktop_bootstrap<R: Runtime>(
+    window: WebviewWindow<R>,
+) -> Result<DesktopBootstrap, &'static str> {
+    trusted_main(&window)?;
+    #[cfg(any(test, feature = "webview-smoke"))]
+    if let Some(api) = window.try_state::<crate::api::Server>() {
+        return bootstrap(&api).ok_or("api_not_ready");
+    }
     window
-        .try_state::<crate::api::Server>()
-        .filter(|s| {
-            !s.task.is_finished()
-                && API_PORTS.contains(&s.session.port)
-                && !s.session.access_token.is_empty()
-        })
-        .map(|s| s.session.clone())
+        .try_state::<crate::shutdown::Host>()
+        .and_then(|host| host.api(bootstrap))
+        .flatten()
         .ok_or("api_not_ready")
 }
 
@@ -62,10 +85,9 @@ pub(crate) async fn open_video<R: Runtime>(
 ) -> Result<(), &'static str> {
     desktop_bootstrap(window.clone())?;
     let profile = window
-        .try_state::<std::sync::Arc<crate::profile::Profile>>()
-        .ok_or("api_not_ready")?
-        .inner()
-        .clone();
+        .try_state::<crate::shutdown::Host>()
+        .and_then(|host| host.profile())
+        .ok_or("api_not_ready")?;
     crate::media::open_video(profile, attachment_id)
         .await
         .map_err(|_| "video_unavailable")

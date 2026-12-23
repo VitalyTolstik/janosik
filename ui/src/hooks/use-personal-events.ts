@@ -38,6 +38,7 @@ export function usePersonalEvents(
     const refresh = () => {
       clearTimeout(timer);
       timer = undefined;
+      if (localTransport && !localTransport.streamsReady()) return;
       reconnectRef.current?.();
     };
     const invalidate = () => {

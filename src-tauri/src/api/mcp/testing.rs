@@ -1,12 +1,17 @@
 use super::*;
-use crate::api::{access_tests::Site, app_state, rest_routes};
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+use crate::api::{
+    access_tests::{value, Site},
+    app_state, rest_routes,
+};
 use sha2::{Digest, Sha256};
 use std::io::Write;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use tempfile::tempdir;
 use tokio::time::{sleep, timeout};
+
+mod local_model;
+mod perf;
 
 type Test = Result<(), Box<dyn std::error::Error>>;
 
@@ -22,9 +27,12 @@ pub(super) async fn worker(site: &Site) -> Context {
         token_hash: hex::encode(Sha256::digest(site.pat.as_bytes())),
         board: Some(site.board.clone()),
         session_id: None,
+        budget: None,
     };
     Context {
         readers: read_slots(),
+        connection: Arc::default(),
+        approval: None,
         rest: rest_routes().with_state(state.clone()),
         state,
         principal,
@@ -73,6 +81,9 @@ async fn forbidden_names_paths_and_raw_identity_never_reach_the_writer() -> Test
         "download_attachment",
         "get_profile",
         "apply_run_revert",
+        "decide_approval",
+        "pause_session",
+        "resume_agents",
         "raw_command",
         "get_board/../users",
     ] {
@@ -100,6 +111,27 @@ async fn forbidden_names_paths_and_raw_identity_never_reach_the_writer() -> Test
             json!({"boardId":site.board,"columnId":"a","title":"body","actorId":"someone"}),
         ),
         ("list_boards", json!({"apiTokenId":"other"})),
+        (
+            "start_session",
+            json!({"boardId":site.board,"sessionId":"forged"}),
+        ),
+        (
+            "claim_card",
+            json!({"boardId":site.board,"cardId":"a","leaseMs":0}),
+        ),
+        ("plan_changes", json!({"boardId":site.board,"commands":[]})),
+        (
+            "plan_changes",
+            json!({"boardId":site.board,"commands":[{"commandId":"x","action":{"type":"ADD_CARD","actorId":"forged"}}]}),
+        ),
+        (
+            "plan_changes",
+            json!({"boardId":site.board,"commands":[{"commandId":"x","action":{"type":"ADD_CARD"},"ifMatchVersions":{"card:a":-1}}]}),
+        ),
+        (
+            "request_approval",
+            json!({"boardId":site.board,"kind":"custom","plan":{"boardId":site.board,"schemaVersion":1,"commands":[{"action":{"nested":{"filePath":"local"}}}]}}),
+        ),
         ("list_comments", json!({"cardId":"a/../b"})),
         ("list_comments", json!({"cardId":"a%2fb"})),
     ] {
@@ -130,23 +162,20 @@ async fn forbidden_names_paths_and_raw_identity_never_reach_the_writer() -> Test
 async fn typescript_client() -> Test {
     let dir = tempdir()?;
     let site = Site::reopen(dir.path()).await;
-    let mut random = [0u8; 32];
-    getrandom::fill(&mut random).unwrap();
-    let token = format!("jnk_{}", URL_SAFE_NO_PAD.encode(random));
+    let mut issue = site.owner();
+    *issue.uri_mut() = "/api/v1/users/me/tokens".parse()?;
+    *issue.body_mut()=axum::body::Body::from(json!({
+        "name":"SDK fixture","boardId":site.board,"scopePreset":"worker","rateLimitPerMinute":120
+    }).to_string());
+    let issued = site.send(issue).await;
+    assert_eq!(issued.status(), 201);
+    let key = value(issued).await;
+    let token = key["token"].as_str().expect("owner received a new key");
     let column: String =
         sqlx::query_scalar("SELECT id FROM [Column] WHERE boardId=? ORDER BY position,id LIMIT 1")
             .bind(&site.board)
             .fetch_one(&site.profile.pool)
             .await?;
-    sqlx::query(
-        "INSERT INTO ApiToken(id,userId,tokenHash,name,scopePreset,boardId,expiresAt)
-        VALUES('sdk',?,?,'SDK fixture','worker',?,(unixepoch()+120)*1000)",
-    )
-    .bind(site.profile.owner_id())
-    .bind(hex::encode(Sha256::digest(token.as_bytes())))
-    .bind(&site.board)
-    .execute(&site.profile.pool)
-    .await?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let url = format!("http://{}/mcp", listener.local_addr()?);
     let mut server = crate::api::serve(listener, site.profile.clone())?;

@@ -1,6 +1,6 @@
 //! Retry identity is the client's intent, not the action derived from today's
 //! card placement. The fingerprint lives only in the private command detail.
-use super::{command, Command, Intent, Kind, Operation, PolicyGate, Receipt, WriteError};
+use super::{command, Command, Intent, Kind, Receipt, WriteError};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -32,6 +32,10 @@ enum Fields<'a> {
         to_column_id: Field<'a>,
         position: Field<'a>,
     },
+    Claim {
+        release: Field<'a>,
+        lease_ms: Field<'a>,
+    },
 }
 
 #[derive(Serialize)]
@@ -59,6 +63,10 @@ pub(super) fn fingerprint(intent: &Intent) -> Result<String, WriteError> {
             to_column_id: field("toColumnId"),
             position: field("position"),
         },
+        Kind::Claim => Fields::Claim {
+            release: field("release"),
+            lease_ms: field("leaseMs"),
+        },
     };
     let bytes = serde_json::to_vec(&Fingerprint {
         schema_version: 1,
@@ -76,7 +84,6 @@ pub(super) async fn replay(
     db: &mut SqliteConnection,
     cmd: &mut Command,
     fingerprint: &str,
-    now: i64,
 ) -> Result<Option<Receipt>, WriteError> {
     let Some((board, created)) =
         sqlx::query_as::<_, (String, i64)>("SELECT boardId,createdAt FROM CommandKey WHERE id=?")
@@ -123,11 +130,6 @@ pub(super) async fn replay(
         return Err(WriteError::Corrupt);
     }
     cmd.action = action;
-    // Re-check the actual saved destination even if the card moved since.
-    let op = command::operation(db, cmd).await?;
-    if op != Operation::Edit {
-        let _access = PolicyGate::authorize(db, &cmd.actor, Some(&cmd.board_id), op, now).await?;
-    }
     Ok(Some(Receipt {
         response,
         replayed: true,

@@ -239,6 +239,7 @@ mod tests {
             replay: Default::default(),
             counts: Default::default(),
             uploads: Default::default(),
+            lifecycle: Default::default(),
         });
         let owner = Principal::Owner {
             user_id: site.profile.owner_id().to_owned(),

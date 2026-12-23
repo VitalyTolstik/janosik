@@ -55,6 +55,8 @@ impl Intent {
                 (Kind::Move, "toColumnId") => {
                     input::id(value)?;
                 }
+                (Kind::Claim, "leaseMs") if input::index(value)? > 0 => {}
+                (Kind::Claim, "release") if value.is_boolean() => {}
                 (Kind::Patch, "title") => {
                     input::text(value, 300)?;
                 }
@@ -123,6 +125,17 @@ impl Intent {
             .or_insert(version);
 
         match self.operation {
+            Kind::Claim => {
+                if self.body["release"] == true {
+                    cmd.action["claimedBy"] = serde_json::Value::Null;
+                    cmd.action["leaseUntil"] = serde_json::Value::Null;
+                } else {
+                    let lease = crate::db::writer::claims::duration(self.body["leaseMs"].as_i64());
+                    let at = cmd.action["at"].as_i64().ok_or(WriteError::Invalid)?;
+                    cmd.action["claimedBy"] = json!(cmd.actor.user_id);
+                    cmd.action["leaseUntil"] = json!(at + lease);
+                }
+            }
             Kind::Patch => {
                 if !matches {
                     return self.description_conflict(db, version).await;

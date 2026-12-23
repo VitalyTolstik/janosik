@@ -46,6 +46,8 @@ async fn handle(
         principal,
         rest: gateway.rest.clone(),
         readers: gateway.readers.clone(),
+        connection: Arc::default(),
+        approval: None,
     };
     let mut response = dispatch(&gateway.sessions, ctx, req).await.into_response();
     response

@@ -410,6 +410,62 @@ async fn unexpected_paths_mime_size_and_missing_files_are_opaque() -> Test {
 }
 
 #[tokio::test]
+async fn committed_revocation_stops_small_downloads_before_the_next_chunk() -> Test {
+    let dir = tempdir()?;
+    let s = fixture(dir.path()).await?;
+    let mut movie = video_fixture();
+    movie.resize(768 * 1024, 0);
+    fs::write(s.profile.root().join("uploads").join(MOVIE), &movie)?;
+    sqlx::query("UPDATE Attachment SET sizeBytes=? WHERE id='video'")
+        .bind(movie.len() as i64)
+        .execute(&s.profile.pool)
+        .await?;
+
+    let mut create = s.owner();
+    *create.uri_mut() = "/api/v1/users/me/tokens".parse()?;
+    *create.body_mut() = Body::from(json!({"name":"Other client"}).to_string());
+    let response = s.send(create).await;
+    assert_eq!(response.status(), 201);
+    let other = value(response).await["apiToken"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let revoke = |id: &str| {
+        let mut req = get(s.owner(), &format!("users/me/tokens/{id}"));
+        *req.method_mut() = Method::DELETE;
+        req
+    };
+
+    let response = s.send(get(s.agent(), VIDEO)).await;
+    assert_eq!(response.status(), 200);
+    let mut stream = response.into_body().into_data_stream();
+    let first = stream.try_next().await?.unwrap();
+    assert_eq!(first.as_ref(), &movie[..first.len()]);
+
+    // A global signal rechecks this key. An unrelated revoke must not abort it.
+    assert_eq!(s.send(revoke(&other)).await.status(), 200);
+    let second = stream.try_next().await?.unwrap();
+    let sent = first.len() + second.len();
+    assert!(sent < movie.len());
+    assert_eq!(second.as_ref(), &movie[first.len()..sent]);
+
+    // Also cover a response whose headers have been sent but no bytes polled.
+    let preview = s.send(get(s.agent(), PREVIEW)).await;
+    assert_eq!(preview.status(), 200);
+    assert_eq!(s.send(revoke("token")).await.status(), 200);
+    assert!(stream.try_next().await.is_err());
+    assert!(preview
+        .into_body()
+        .into_data_stream()
+        .try_next()
+        .await
+        .is_err());
+    drop(stream);
+    s.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn stalled_readers_release_sqlite_and_revocation_stops_active_streams() -> Test {
     let dir = tempdir()?;
     let s = fixture(dir.path()).await?;

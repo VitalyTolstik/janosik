@@ -178,6 +178,8 @@ jobs:
       - &install-ui
         run: npm ci --workspace ui --workspace shared --workspace brand --include-workspace-root
       - run: npm run desktop:ui
+      - name: Check the local API route inventory
+        run: node scripts/desktop/api-matrix.mjs
       - name: Check desktop UI sources
         if: needs.scope.outputs.desktop_only == 'true'
         run: |

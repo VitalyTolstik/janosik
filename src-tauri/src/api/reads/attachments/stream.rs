@@ -15,6 +15,7 @@ use std::{
 use tokio::{
     fs::File,
     io::{AsyncReadExt, AsyncSeekExt},
+    sync::watch,
 };
 use tokio_util::io::ReaderStream;
 
@@ -74,13 +75,18 @@ struct Access {
     pool: SqlitePool,
     principal: Principal,
     item: Attachment,
+    changes: watch::Receiver<()>,
     checked: Instant,
     budget: usize,
 }
 
 impl Access {
     async fn verify(&mut self, bytes: usize) -> Result<(), WriteError> {
-        if self.checked.elapsed() >= RECHECK_INTERVAL || self.budget < bytes {
+        let mut due = self.checked.elapsed() >= RECHECK_INTERVAL || self.budget < bytes;
+        // Consume the signal before taking the snapshot. If another grant
+        // changes while SQLite is reading, verify again before yielding bytes.
+        while self.changes.borrow_and_update().has_changed() || due {
+            due = false;
             self.checked = Instant::now();
             let (snap, current) =
                 attachment_snapshot(&self.pool, &self.principal, &self.item.id).await?;
@@ -126,6 +132,8 @@ pub(super) async fn send(
     method: Method,
     kind: Kind<'_>,
 ) -> Read {
+    // Cover changes during both the initial snapshot and the file open.
+    let changes = state.profile.writer().events().watch_access();
     let checked = Instant::now();
     let pool = state.profile.pool.clone();
     let item = {
@@ -173,6 +181,7 @@ pub(super) async fn send(
         pool,
         principal,
         item,
+        changes,
         checked,
         budget: RECHECK_BYTES,
     };

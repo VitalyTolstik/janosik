@@ -2,6 +2,7 @@
 //! as the UI. Never accept a raw action, actor, route or inverse from a tool.
 mod cards;
 mod commands;
+pub(super) use commands::fields as receipt_fields;
 mod dates;
 mod epics;
 mod fields;
@@ -30,6 +31,8 @@ pub(super) const NAMES: &[&str] = &[
     "create_card",
     "update_card",
     "move_card",
+    "claim_card",
+    "release_card",
     "duplicate_card",
     "set_card_priority",
     "set_card_assignee",
@@ -67,6 +70,7 @@ struct Board<'a> {
     ctx: &'a Context,
     board: &'a str,
     args: &'a Value,
+    approved_rows: Value,
 }
 
 fn invalid(message: impl Into<String>) -> Value {
@@ -83,7 +87,7 @@ fn path_id<'a>(args: &'a Value, key: &str) -> Result<&'a str, Value> {
     id(string(args, key)?)
 }
 
-fn select(args: &Value, keys: &[&str]) -> Value {
+pub(super) fn select(args: &Value, keys: &[&str]) -> Value {
     let mut selected = json!({});
     for &key in keys {
         if let Some(value) = args.get(key) {
@@ -148,21 +152,30 @@ pub(super) async fn call(ctx: &Context, name: &str, args: &Value) -> Result<Valu
     if !NAMES.contains(&name) {
         return Err(error("unknown_tool", "Unknown write tool."));
     }
-    // A caller-supplied approval cannot be consumed until the approval
-    // service can verify it against the exact plan under the writer lock.
-    if args.get("approvalId").is_some() {
-        return Err(error(
-            "approval_required",
-            "This client cannot apply an approval yet.",
-        ));
-    }
     if matches!(name, "add_comment" | "delete_comment" | "delete_attachment") {
         return by_id(ctx, name, args).await;
+    }
+    let target = path_id(args, "boardId")?;
+    // The originating tool call may have generated its ids. Recover just
+    // those missing ids on retry. Rebuild the action from the caller's new
+    // arguments so the writer can reject even a one-field plan mismatch.
+    let mut approved_rows = Value::Null;
+    if let Some(approval) = &ctx.approval {
+        if args.get("commandId").is_none()
+            && args.get("idempotencyKey").is_none()
+            && !(name == "create_card" && args.get("cardId").is_some())
+        {
+            let mut item = ctx
+                .get(&format!("/boards/{target}/approvals/{approval}"))
+                .await?;
+            approved_rows = item["plan"]["commands"].take();
+        }
     }
     let board = Board {
         ctx,
         args,
-        board: path_id(args, "boardId")?,
+        board: target,
+        approved_rows,
     };
     match name {
         "create_card" => return board.create_card().await,
@@ -170,11 +183,13 @@ pub(super) async fn call(ctx: &Context, name: &str, args: &Value) -> Result<Valu
         "unarchive_card" => return board.unarchive().await,
         "create_epic" => return board.create_epic().await,
         "update_epic" => return board.update_epic().await,
-        "move_column" | "duplicate_column" | "remove_card_link" | "move_card" | "update_card" => {}
+        "move_column" | "duplicate_column" | "remove_card_link" | "move_card" | "update_card"
+        | "claim_card" | "release_card" => {}
         _ => return board.field(name).await,
     }
     let key = args["commandId"]
         .as_str()
+        .or_else(|| board.approved_rows[0]["commandId"].as_str())
         .map(str::to_owned)
         .unwrap_or_else(commands::new_key);
     // Retry only fresh-read operations and only a definite version conflict.
@@ -186,6 +201,7 @@ pub(super) async fn call(ctx: &Context, name: &str, args: &Value) -> Result<Valu
     };
     loop {
         let result = match name {
+            "claim_card" | "release_card" => board.claim(name == "release_card", &key).await,
             "update_card" | "move_card" => board.intent(name, &key).await,
             _ => board.placement(name, &key).await,
         };

@@ -1,0 +1,1172 @@
+{
+  "starter": {
+    "en": {
+      "columns": [
+        { "id": "i001", "title": "To do", "cardIds": ["i004"] },
+        { "id": "i002", "title": "In progress", "cardIds": [] },
+        { "id": "i003", "title": "Done", "cardIds": [] }
+      ],
+      "labels": [],
+      "cards": {
+        "i004": {
+          "id": "i004",
+          "title": "Welcome to your board",
+          "checklists": [
+            {
+              "id": "i005",
+              "title": "First steps",
+              "items": [
+                {
+                  "id": "i006",
+                  "text": "Rename the board to your project",
+                  "done": false
+                },
+                {
+                  "id": "i007",
+                  "text": "Add your first real card",
+                  "done": false
+                },
+                { "id": "i008", "text": "Invite a teammate", "done": false }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "ru": {
+      "columns": [
+        { "id": "i001", "title": "Сделать", "cardIds": ["i004"] },
+        { "id": "i002", "title": "В работе", "cardIds": [] },
+        { "id": "i003", "title": "Готово", "cardIds": [] }
+      ],
+      "labels": [],
+      "cards": {
+        "i004": {
+          "id": "i004",
+          "title": "Добро пожаловать на доску",
+          "checklists": [
+            {
+              "id": "i005",
+              "title": "Первые шаги",
+              "items": [
+                {
+                  "id": "i006",
+                  "text": "Переименуйте доску под свой проект",
+                  "done": false
+                },
+                {
+                  "id": "i007",
+                  "text": "Добавьте первую настоящую карточку",
+                  "done": false
+                },
+                { "id": "i008", "text": "Пригласите коллегу", "done": false }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "product-launch": {
+    "en": {
+      "columns": [
+        { "id": "i008", "title": "Strategy", "cardIds": ["i012", "i018"] },
+        { "id": "i009", "title": "Build", "cardIds": ["i019", "i024"] },
+        { "id": "i010", "title": "Launch prep", "cardIds": ["i025", "i030"] },
+        { "id": "i011", "title": "Shipped", "cardIds": ["i031"] }
+      ],
+      "labels": [
+        { "id": "i001", "name": "Strategy", "color": "blue" },
+        { "id": "i002", "name": "Decision", "color": "indigo" },
+        { "id": "i003", "name": "Web", "color": "teal" },
+        { "id": "i004", "name": "Video", "color": "pink" },
+        { "id": "i005", "name": "Email", "color": "orange" },
+        { "id": "i006", "name": "Enablement", "color": "green" },
+        { "id": "i007", "name": "Research", "color": "red" }
+      ],
+      "cards": {
+        "i012": {
+          "id": "i012",
+          "title": "Write the launch brief",
+          "labelIds": ["i001", "i002"],
+          "description": "Goal, audience, one-line promise, and the metric that proves the launch worked.",
+          "dueDate": 216000000,
+          "checklists": [
+            {
+              "id": "i013",
+              "title": "Brief checklist",
+              "items": [
+                { "id": "i014", "text": "Goal", "done": false },
+                { "id": "i015", "text": "Audience", "done": false },
+                { "id": "i016", "text": "Promise", "done": false },
+                { "id": "i017", "text": "Success metric", "done": false }
+              ]
+            }
+          ]
+        },
+        "i018": {
+          "id": "i018",
+          "title": "Agree the launch tier",
+          "labelIds": ["i002"],
+          "description": "Tier 1 gets a full campaign; tier 2 gets a changelog and a short demo.",
+          "dueDate": 388800000,
+          "checklists": []
+        },
+        "i019": {
+          "id": "i019",
+          "title": "Finalize the landing page",
+          "labelIds": ["i003"],
+          "dueDate": 734400000,
+          "checklists": [
+            {
+              "id": "i020",
+              "title": "Page checklist",
+              "items": [
+                { "id": "i021", "text": "Copy", "done": false },
+                { "id": "i022", "text": "Hero image", "done": false },
+                { "id": "i023", "text": "Mobile QA", "done": false }
+              ]
+            }
+          ]
+        },
+        "i024": {
+          "id": "i024",
+          "title": "Record the 90-second demo",
+          "labelIds": ["i004"],
+          "dueDate": 820800000,
+          "checklists": []
+        },
+        "i025": {
+          "id": "i025",
+          "title": "Schedule announcement emails",
+          "labelIds": ["i005"],
+          "dueDate": 993600000,
+          "checklists": [
+            {
+              "id": "i026",
+              "title": "Before send",
+              "items": [
+                { "id": "i027", "text": "Segments", "done": false },
+                { "id": "i028", "text": "Test links", "done": false },
+                { "id": "i029", "text": "Send time", "done": false }
+              ]
+            }
+          ]
+        },
+        "i030": {
+          "id": "i030",
+          "title": "Brief support and sales",
+          "labelIds": ["i006"],
+          "dueDate": 907200000,
+          "checklists": []
+        },
+        "i031": {
+          "id": "i031",
+          "title": "Collect first-week feedback",
+          "labelIds": ["i007"],
+          "dueDate": 1598400000,
+          "checklists": []
+        }
+      }
+    },
+    "ru": {
+      "columns": [
+        { "id": "i008", "title": "Стратегия", "cardIds": ["i012", "i018"] },
+        { "id": "i009", "title": "Подготовка", "cardIds": ["i019", "i024"] },
+        {
+          "id": "i010",
+          "title": "Перед запуском",
+          "cardIds": ["i025", "i030"]
+        },
+        { "id": "i011", "title": "Выпущено", "cardIds": ["i031"] }
+      ],
+      "labels": [
+        { "id": "i001", "name": "Стратегия", "color": "blue" },
+        { "id": "i002", "name": "Решение", "color": "indigo" },
+        { "id": "i003", "name": "Сайт", "color": "teal" },
+        { "id": "i004", "name": "Видео", "color": "pink" },
+        { "id": "i005", "name": "Письма", "color": "orange" },
+        { "id": "i006", "name": "Команда", "color": "green" },
+        { "id": "i007", "name": "Исследование", "color": "red" }
+      ],
+      "cards": {
+        "i012": {
+          "id": "i012",
+          "title": "Написать бриф запуска",
+          "labelIds": ["i001", "i002"],
+          "description": "Цель, аудитория, обещание в одну строку и метрика, которая докажет успех запуска.",
+          "dueDate": 216000000,
+          "checklists": [
+            {
+              "id": "i013",
+              "title": "Чек-лист брифа",
+              "items": [
+                { "id": "i014", "text": "Цель", "done": false },
+                { "id": "i015", "text": "Аудитория", "done": false },
+                { "id": "i016", "text": "Обещание", "done": false },
+                { "id": "i017", "text": "Метрика успеха", "done": false }
+              ]
+            }
+          ]
+        },
+        "i018": {
+          "id": "i018",
+          "title": "Согласовать уровень запуска",
+          "labelIds": ["i002"],
+          "description": "Первый уровень — полная кампания; второй — changelog и короткое демо.",
+          "dueDate": 388800000,
+          "checklists": []
+        },
+        "i019": {
+          "id": "i019",
+          "title": "Финализировать лендинг",
+          "labelIds": ["i003"],
+          "dueDate": 734400000,
+          "checklists": [
+            {
+              "id": "i020",
+              "title": "Чек-лист страницы",
+              "items": [
+                { "id": "i021", "text": "Текст", "done": false },
+                { "id": "i022", "text": "Главный экран", "done": false },
+                { "id": "i023", "text": "Мобильная проверка", "done": false }
+              ]
+            }
+          ]
+        },
+        "i024": {
+          "id": "i024",
+          "title": "Записать демо на 90 секунд",
+          "labelIds": ["i004"],
+          "dueDate": 820800000,
+          "checklists": []
+        },
+        "i025": {
+          "id": "i025",
+          "title": "Запланировать письма анонса",
+          "labelIds": ["i005"],
+          "dueDate": 993600000,
+          "checklists": [
+            {
+              "id": "i026",
+              "title": "Перед отправкой",
+              "items": [
+                { "id": "i027", "text": "Сегменты", "done": false },
+                { "id": "i028", "text": "Проверить ссылки", "done": false },
+                { "id": "i029", "text": "Время отправки", "done": false }
+              ]
+            }
+          ]
+        },
+        "i030": {
+          "id": "i030",
+          "title": "Проинструктировать поддержку и продажи",
+          "labelIds": ["i006"],
+          "dueDate": 907200000,
+          "checklists": []
+        },
+        "i031": {
+          "id": "i031",
+          "title": "Собрать обратную связь за первую неделю",
+          "labelIds": ["i007"],
+          "dueDate": 1598400000,
+          "checklists": []
+        }
+      }
+    }
+  },
+  "sprint": {
+    "en": {
+      "columns": [
+        { "id": "i007", "title": "Backlog", "cardIds": ["i011", "i016"] },
+        { "id": "i008", "title": "In progress", "cardIds": ["i017", "i024"] },
+        { "id": "i009", "title": "Review", "cardIds": ["i025"] },
+        { "id": "i010", "title": "Done", "cardIds": ["i030"] }
+      ],
+      "labels": [
+        { "id": "i001", "name": "UX", "color": "blue" },
+        { "id": "i002", "name": "Backend", "color": "indigo" },
+        { "id": "i003", "name": "Feature", "color": "teal" },
+        { "id": "i004", "name": "Bug", "color": "pink" },
+        { "id": "i005", "name": "Content", "color": "orange" },
+        { "id": "i006", "name": "Infra", "color": "green" }
+      ],
+      "cards": {
+        "i011": {
+          "id": "i011",
+          "title": "Refine checkout error states",
+          "labelIds": ["i001"],
+          "description": "Make every failure state say what happened, what to do next, and whether money moved.",
+          "dueDate": 475200000,
+          "checklists": [
+            {
+              "id": "i012",
+              "title": "Ready criteria",
+              "items": [
+                { "id": "i013", "text": "Error copy", "done": false },
+                { "id": "i014", "text": "Edge cases", "done": false },
+                { "id": "i015", "text": "Design review", "done": false }
+              ]
+            }
+          ]
+        },
+        "i016": {
+          "id": "i016",
+          "title": "Add rate limit to public API",
+          "labelIds": ["i002"],
+          "dueDate": 648000000,
+          "checklists": []
+        },
+        "i017": {
+          "id": "i017",
+          "title": "Ship saved views",
+          "labelIds": ["i003"],
+          "description": "Saved views are the first workflow that makes a board feel like a tool, not a list.",
+          "dueDate": 388800000,
+          "checklists": [
+            {
+              "id": "i018",
+              "title": "Definition of done",
+              "items": [
+                { "id": "i019", "text": "Tests", "done": false },
+                { "id": "i020", "text": "Empty state", "done": false },
+                { "id": "i021", "text": "Keyboard", "done": false },
+                { "id": "i022", "text": "Docs", "done": false },
+                { "id": "i023", "text": "Feature flag", "done": false }
+              ]
+            }
+          ]
+        },
+        "i024": {
+          "id": "i024",
+          "title": "Fix mobile drag ghost",
+          "labelIds": ["i004"],
+          "dueDate": 216000000,
+          "checklists": []
+        },
+        "i025": {
+          "id": "i025",
+          "title": "Update onboarding copy",
+          "labelIds": ["i005"],
+          "dueDate": 129600000,
+          "checklists": [
+            {
+              "id": "i026",
+              "title": "Review",
+              "items": [
+                { "id": "i027", "text": "Tone", "done": false },
+                { "id": "i028", "text": "RU parity", "done": false },
+                { "id": "i029", "text": "Screenshots", "done": false }
+              ]
+            }
+          ]
+        },
+        "i030": {
+          "id": "i030",
+          "title": "Set up error tracking",
+          "labelIds": ["i006"],
+          "dueDate": 561600000,
+          "checklists": []
+        }
+      }
+    },
+    "ru": {
+      "columns": [
+        { "id": "i007", "title": "Бэклог", "cardIds": ["i011", "i016"] },
+        { "id": "i008", "title": "В работе", "cardIds": ["i017", "i024"] },
+        { "id": "i009", "title": "Ревью", "cardIds": ["i025"] },
+        { "id": "i010", "title": "Готово", "cardIds": ["i030"] }
+      ],
+      "labels": [
+        { "id": "i001", "name": "UX", "color": "blue" },
+        { "id": "i002", "name": "Бэкенд", "color": "indigo" },
+        { "id": "i003", "name": "Фича", "color": "teal" },
+        { "id": "i004", "name": "Баг", "color": "pink" },
+        { "id": "i005", "name": "Контент", "color": "orange" },
+        { "id": "i006", "name": "Инфра", "color": "green" }
+      ],
+      "cards": {
+        "i011": {
+          "id": "i011",
+          "title": "Уточнить состояния ошибок checkout",
+          "labelIds": ["i001"],
+          "description": "Каждое состояние ошибки должно объяснять, что случилось, что делать дальше и прошли ли деньги.",
+          "dueDate": 475200000,
+          "checklists": [
+            {
+              "id": "i012",
+              "title": "Критерии готовности",
+              "items": [
+                { "id": "i013", "text": "Текст ошибок", "done": false },
+                { "id": "i014", "text": "Крайние случаи", "done": false },
+                { "id": "i015", "text": "Дизайн-ревью", "done": false }
+              ]
+            }
+          ]
+        },
+        "i016": {
+          "id": "i016",
+          "title": "Добавить rate limit в публичный API",
+          "labelIds": ["i002"],
+          "dueDate": 648000000,
+          "checklists": []
+        },
+        "i017": {
+          "id": "i017",
+          "title": "Выпустить сохранённые виды",
+          "labelIds": ["i003"],
+          "description": "Сохранённые виды — первый сценарий, после которого доска ощущается инструментом, а не списком.",
+          "dueDate": 388800000,
+          "checklists": [
+            {
+              "id": "i018",
+              "title": "Definition of done",
+              "items": [
+                { "id": "i019", "text": "Тесты", "done": false },
+                { "id": "i020", "text": "Пустое состояние", "done": false },
+                { "id": "i021", "text": "Клавиатура", "done": false },
+                { "id": "i022", "text": "Документация", "done": false },
+                { "id": "i023", "text": "Флаг", "done": false }
+              ]
+            }
+          ]
+        },
+        "i024": {
+          "id": "i024",
+          "title": "Починить drag ghost на мобиле",
+          "labelIds": ["i004"],
+          "dueDate": 216000000,
+          "checklists": []
+        },
+        "i025": {
+          "id": "i025",
+          "title": "Обновить тексты онбординга",
+          "labelIds": ["i005"],
+          "dueDate": 129600000,
+          "checklists": [
+            {
+              "id": "i026",
+              "title": "Ревью",
+              "items": [
+                { "id": "i027", "text": "Тон", "done": false },
+                { "id": "i028", "text": "Паритет RU", "done": false },
+                { "id": "i029", "text": "Скриншоты", "done": false }
+              ]
+            }
+          ]
+        },
+        "i030": {
+          "id": "i030",
+          "title": "Настроить трекинг ошибок",
+          "labelIds": ["i006"],
+          "dueDate": 561600000,
+          "checklists": []
+        }
+      }
+    }
+  },
+  "personal": {
+    "en": {
+      "columns": [
+        { "id": "i006", "title": "Today", "cardIds": ["i009", "i015", "i016"] },
+        { "id": "i007", "title": "This week", "cardIds": ["i017", "i018"] },
+        { "id": "i008", "title": "Someday", "cardIds": ["i019", "i020"] }
+      ],
+      "labels": [
+        { "id": "i001", "name": "Focus", "color": "blue" },
+        { "id": "i002", "name": "Errand", "color": "indigo" },
+        { "id": "i003", "name": "Health", "color": "teal" },
+        { "id": "i004", "name": "Home", "color": "pink" },
+        { "id": "i005", "name": "Later", "color": "orange" }
+      ],
+      "cards": {
+        "i009": {
+          "id": "i009",
+          "title": "Plan the week",
+          "labelIds": ["i001"],
+          "description": "Three outcomes, not thirty. Leave one block empty for the thing that always appears.",
+          "dueDate": 43200000,
+          "checklists": [
+            {
+              "id": "i010",
+              "title": "Weekly reset",
+              "items": [
+                { "id": "i011", "text": "Top 3 outcomes", "done": false },
+                { "id": "i012", "text": "Calendar", "done": false },
+                { "id": "i013", "text": "Errands", "done": false },
+                { "id": "i014", "text": "Buffer", "done": false }
+              ]
+            }
+          ]
+        },
+        "i015": {
+          "id": "i015",
+          "title": "Book dentist appointment",
+          "labelIds": ["i003"],
+          "dueDate": 216000000,
+          "checklists": []
+        },
+        "i016": {
+          "id": "i016",
+          "title": "Renew passport",
+          "labelIds": ["i002"],
+          "dueDate": 907200000,
+          "checklists": []
+        },
+        "i017": {
+          "id": "i017",
+          "title": "Deep clean the desk",
+          "labelIds": ["i004"],
+          "dueDate": 388800000,
+          "checklists": []
+        },
+        "i018": {
+          "id": "i018",
+          "title": "Draft tax documents",
+          "labelIds": ["i001"],
+          "description": "Collect the four documents first, then fill the form in one sitting. The first step is the blocker.",
+          "dueDate": 1771200000,
+          "checklists": []
+        },
+        "i019": {
+          "id": "i019",
+          "title": "Learn basic bread baking",
+          "labelIds": ["i005"],
+          "checklists": []
+        },
+        "i020": {
+          "id": "i020",
+          "title": "Sort the photo archive",
+          "labelIds": ["i004"],
+          "description": "One folder per year is enough for the first pass; do not rename every file.",
+          "checklists": []
+        }
+      }
+    },
+    "ru": {
+      "columns": [
+        {
+          "id": "i006",
+          "title": "Сегодня",
+          "cardIds": ["i009", "i015", "i016"]
+        },
+        {
+          "id": "i007",
+          "title": "На этой неделе",
+          "cardIds": ["i017", "i018"]
+        },
+        { "id": "i008", "title": "Когда-нибудь", "cardIds": ["i019", "i020"] }
+      ],
+      "labels": [
+        { "id": "i001", "name": "Фокус", "color": "blue" },
+        { "id": "i002", "name": "Дело", "color": "indigo" },
+        { "id": "i003", "name": "Здоровье", "color": "teal" },
+        { "id": "i004", "name": "Дом", "color": "pink" },
+        { "id": "i005", "name": "Потом", "color": "orange" }
+      ],
+      "cards": {
+        "i009": {
+          "id": "i009",
+          "title": "Спланировать неделю",
+          "labelIds": ["i001"],
+          "description": "Три результата, а не тридцать. Оставьте один блок пустым для того, что всегда появляется.",
+          "dueDate": 43200000,
+          "checklists": [
+            {
+              "id": "i010",
+              "title": "Недельный сброс",
+              "items": [
+                { "id": "i011", "text": "Три результата", "done": false },
+                { "id": "i012", "text": "Календарь", "done": false },
+                { "id": "i013", "text": "Дела", "done": false },
+                { "id": "i014", "text": "Буфер", "done": false }
+              ]
+            }
+          ]
+        },
+        "i015": {
+          "id": "i015",
+          "title": "Записаться к стоматологу",
+          "labelIds": ["i003"],
+          "dueDate": 216000000,
+          "checklists": []
+        },
+        "i016": {
+          "id": "i016",
+          "title": "Продлить паспорт",
+          "labelIds": ["i002"],
+          "dueDate": 907200000,
+          "checklists": []
+        },
+        "i017": {
+          "id": "i017",
+          "title": "Разобрать рабочий стол",
+          "labelIds": ["i004"],
+          "dueDate": 388800000,
+          "checklists": []
+        },
+        "i018": {
+          "id": "i018",
+          "title": "Подготовить документы для налогов",
+          "labelIds": ["i001"],
+          "description": "Сначала соберите четыре документа, потом заполните форму за один подход. Первый шаг и есть блокер.",
+          "dueDate": 1771200000,
+          "checklists": []
+        },
+        "i019": {
+          "id": "i019",
+          "title": "Научиться печь хлеб",
+          "labelIds": ["i005"],
+          "checklists": []
+        },
+        "i020": {
+          "id": "i020",
+          "title": "Разобрать фотоархив",
+          "labelIds": ["i004"],
+          "description": "Для первого прохода достаточно одной папки на год; не переименовывайте каждый файл.",
+          "checklists": []
+        }
+      }
+    }
+  },
+  "content-calendar": {
+    "en": {
+      "columns": [
+        { "id": "i006", "title": "Ideas", "cardIds": ["i010", "i011"] },
+        { "id": "i007", "title": "Drafting", "cardIds": ["i012", "i019"] },
+        { "id": "i008", "title": "Review", "cardIds": ["i020", "i025"] },
+        { "id": "i009", "title": "Published", "cardIds": ["i026"] }
+      ],
+      "labels": [
+        { "id": "i001", "name": "Blog", "color": "blue" },
+        { "id": "i002", "name": "Social", "color": "indigo" },
+        { "id": "i003", "name": "Newsletter", "color": "teal" },
+        { "id": "i004", "name": "Video", "color": "pink" },
+        { "id": "i005", "name": "SEO", "color": "orange" }
+      ],
+      "cards": {
+        "i010": {
+          "id": "i010",
+          "title": "Q1 customer story shortlist",
+          "labelIds": ["i001"],
+          "description": "Pick three customers with a measurable before/after; the story writes itself once the numbers are real.",
+          "dueDate": 302400000,
+          "checklists": []
+        },
+        "i011": {
+          "id": "i011",
+          "title": "Holiday gift guide angle",
+          "labelIds": ["i002"],
+          "dueDate": 475200000,
+          "checklists": []
+        },
+        "i012": {
+          "id": "i012",
+          "title": "Write the launch post",
+          "labelIds": ["i001"],
+          "dueDate": 648000000,
+          "checklists": [
+            {
+              "id": "i013",
+              "title": "Post checklist",
+              "items": [
+                { "id": "i014", "text": "Outline", "done": false },
+                { "id": "i015", "text": "Draft", "done": false },
+                { "id": "i016", "text": "Proofread", "done": false },
+                { "id": "i017", "text": "Images", "done": false },
+                { "id": "i018", "text": "Publish", "done": false }
+              ]
+            }
+          ]
+        },
+        "i019": {
+          "id": "i019",
+          "title": "Cut the demo into three shorts",
+          "labelIds": ["i004"],
+          "dueDate": 561600000,
+          "checklists": []
+        },
+        "i020": {
+          "id": "i020",
+          "title": "Review the November newsletter",
+          "labelIds": ["i003"],
+          "dueDate": 216000000,
+          "checklists": [
+            {
+              "id": "i021",
+              "title": "Review checklist",
+              "items": [
+                { "id": "i022", "text": "Links", "done": false },
+                { "id": "i023", "text": "Legal", "done": false },
+                { "id": "i024", "text": "Subject lines", "done": false }
+              ]
+            }
+          ]
+        },
+        "i025": {
+          "id": "i025",
+          "title": "Add schema to pricing page",
+          "labelIds": ["i005"],
+          "dueDate": 820800000,
+          "checklists": []
+        },
+        "i026": {
+          "id": "i026",
+          "title": "Publish the changelog",
+          "labelIds": ["i001"],
+          "dueDate": 129600000,
+          "checklists": []
+        }
+      }
+    },
+    "ru": {
+      "columns": [
+        { "id": "i006", "title": "Идеи", "cardIds": ["i010", "i011"] },
+        { "id": "i007", "title": "Черновики", "cardIds": ["i012", "i019"] },
+        { "id": "i008", "title": "Ревью", "cardIds": ["i020", "i025"] },
+        { "id": "i009", "title": "Опубликовано", "cardIds": ["i026"] }
+      ],
+      "labels": [
+        { "id": "i001", "name": "Блог", "color": "blue" },
+        { "id": "i002", "name": "Соцсети", "color": "indigo" },
+        { "id": "i003", "name": "Рассылка", "color": "teal" },
+        { "id": "i004", "name": "Видео", "color": "pink" },
+        { "id": "i005", "name": "SEO", "color": "orange" }
+      ],
+      "cards": {
+        "i010": {
+          "id": "i010",
+          "title": "Шорт-лист клиентских историй на Q1",
+          "labelIds": ["i001"],
+          "description": "Выберите трёх клиентов с измеримым «до/после»; история пишется сама, когда цифры настоящие.",
+          "dueDate": 302400000,
+          "checklists": []
+        },
+        "i011": {
+          "id": "i011",
+          "title": "Угол для праздничного гайда",
+          "labelIds": ["i002"],
+          "dueDate": 475200000,
+          "checklists": []
+        },
+        "i012": {
+          "id": "i012",
+          "title": "Написать пост о запуске",
+          "labelIds": ["i001"],
+          "dueDate": 648000000,
+          "checklists": [
+            {
+              "id": "i013",
+              "title": "Чек-лист поста",
+              "items": [
+                { "id": "i014", "text": "План", "done": false },
+                { "id": "i015", "text": "Черновик", "done": false },
+                { "id": "i016", "text": "Вычитка", "done": false },
+                { "id": "i017", "text": "Картинки", "done": false },
+                { "id": "i018", "text": "Публикация", "done": false }
+              ]
+            }
+          ]
+        },
+        "i019": {
+          "id": "i019",
+          "title": "Нарезать демо на три шортса",
+          "labelIds": ["i004"],
+          "dueDate": 561600000,
+          "checklists": []
+        },
+        "i020": {
+          "id": "i020",
+          "title": "Проверить ноябрьскую рассылку",
+          "labelIds": ["i003"],
+          "dueDate": 216000000,
+          "checklists": [
+            {
+              "id": "i021",
+              "title": "Чек-лист ревью",
+              "items": [
+                { "id": "i022", "text": "Ссылки", "done": false },
+                { "id": "i023", "text": "Юридические", "done": false },
+                { "id": "i024", "text": "Темы писем", "done": false }
+              ]
+            }
+          ]
+        },
+        "i025": {
+          "id": "i025",
+          "title": "Добавить schema на страницу тарифов",
+          "labelIds": ["i005"],
+          "dueDate": 820800000,
+          "checklists": []
+        },
+        "i026": {
+          "id": "i026",
+          "title": "Опубликовать changelog",
+          "labelIds": ["i001"],
+          "dueDate": 129600000,
+          "checklists": []
+        }
+      }
+    }
+  },
+  "hiring": {
+    "en": {
+      "columns": [
+        { "id": "i006", "title": "Sourced", "cardIds": ["i010", "i011"] },
+        { "id": "i007", "title": "Screening", "cardIds": ["i012", "i013"] },
+        { "id": "i008", "title": "Interview", "cardIds": ["i014", "i020"] },
+        { "id": "i009", "title": "Offer", "cardIds": ["i021"] }
+      ],
+      "labels": [
+        { "id": "i001", "name": "Design", "color": "blue" },
+        { "id": "i002", "name": "Engineering", "color": "indigo" },
+        { "id": "i003", "name": "Referral", "color": "teal" },
+        { "id": "i004", "name": "Urgent", "color": "pink" },
+        { "id": "i005", "name": "Onsite", "color": "orange" }
+      ],
+      "cards": {
+        "i010": {
+          "id": "i010",
+          "title": "Source senior product designers",
+          "labelIds": ["i001"],
+          "dueDate": 475200000,
+          "checklists": []
+        },
+        "i011": {
+          "id": "i011",
+          "title": "Referral: backend engineer",
+          "labelIds": ["i002", "i003"],
+          "dueDate": 302400000,
+          "checklists": []
+        },
+        "i012": {
+          "id": "i012",
+          "title": "Screen Maria for platform role",
+          "labelIds": ["i002"],
+          "description": "Focus the call on ownership of production systems, not trivia. Ask for one incident they ran end to end.",
+          "dueDate": 216000000,
+          "checklists": []
+        },
+        "i013": {
+          "id": "i013",
+          "title": "Review take-home: Payment API",
+          "labelIds": ["i002", "i004"],
+          "dueDate": 129600000,
+          "checklists": []
+        },
+        "i014": {
+          "id": "i014",
+          "title": "Schedule onsite loop",
+          "labelIds": ["i001", "i005"],
+          "dueDate": 388800000,
+          "checklists": [
+            {
+              "id": "i015",
+              "title": "Loop checklist",
+              "items": [
+                { "id": "i016", "text": "Panel", "done": false },
+                { "id": "i017", "text": "Calendar", "done": false },
+                { "id": "i018", "text": "Brief", "done": false },
+                { "id": "i019", "text": "Candidate", "done": false }
+              ]
+            }
+          ]
+        },
+        "i020": {
+          "id": "i020",
+          "title": "Debrief: staff engineer panel",
+          "labelIds": ["i002"],
+          "dueDate": 216000000,
+          "checklists": []
+        },
+        "i021": {
+          "id": "i021",
+          "title": "Prepare offer approval",
+          "labelIds": ["i004"],
+          "description": "Align level and compensation before the final call; the candidate should hear one consistent story.",
+          "dueDate": 561600000,
+          "checklists": [
+            {
+              "id": "i022",
+              "title": "Offer checklist",
+              "items": [
+                { "id": "i023", "text": "Compensation", "done": false },
+                { "id": "i024", "text": "Level", "done": false },
+                { "id": "i025", "text": "Approvals", "done": false }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "ru": {
+      "columns": [
+        { "id": "i006", "title": "Поиск", "cardIds": ["i010", "i011"] },
+        { "id": "i007", "title": "Скрининг", "cardIds": ["i012", "i013"] },
+        { "id": "i008", "title": "Интервью", "cardIds": ["i014", "i020"] },
+        { "id": "i009", "title": "Оффер", "cardIds": ["i021"] }
+      ],
+      "labels": [
+        { "id": "i001", "name": "Дизайн", "color": "blue" },
+        { "id": "i002", "name": "Инженерия", "color": "indigo" },
+        { "id": "i003", "name": "Рекомендация", "color": "teal" },
+        { "id": "i004", "name": "Срочно", "color": "pink" },
+        { "id": "i005", "name": "Онсайт", "color": "orange" }
+      ],
+      "cards": {
+        "i010": {
+          "id": "i010",
+          "title": "Найти senior product designer",
+          "labelIds": ["i001"],
+          "dueDate": 475200000,
+          "checklists": []
+        },
+        "i011": {
+          "id": "i011",
+          "title": "Рекомендация: backend-инженер",
+          "labelIds": ["i002", "i003"],
+          "dueDate": 302400000,
+          "checklists": []
+        },
+        "i012": {
+          "id": "i012",
+          "title": "Скрининг Марии на платформенную роль",
+          "labelIds": ["i002"],
+          "description": "Сфокусируйте звонок на ответственности за продакшн-системы, а не на trivia. Попросите один инцидент, который человек провёл целиком.",
+          "dueDate": 216000000,
+          "checklists": []
+        },
+        "i013": {
+          "id": "i013",
+          "title": "Проверить тестовое: Payment API",
+          "labelIds": ["i002", "i004"],
+          "dueDate": 129600000,
+          "checklists": []
+        },
+        "i014": {
+          "id": "i014",
+          "title": "Назначить онсайт-цикл",
+          "labelIds": ["i001", "i005"],
+          "dueDate": 388800000,
+          "checklists": [
+            {
+              "id": "i015",
+              "title": "Чек-лист цикла",
+              "items": [
+                { "id": "i016", "text": "Панель", "done": false },
+                { "id": "i017", "text": "Календарь", "done": false },
+                { "id": "i018", "text": "Бриф", "done": false },
+                { "id": "i019", "text": "Кандидат", "done": false }
+              ]
+            }
+          ]
+        },
+        "i020": {
+          "id": "i020",
+          "title": "Дебриф: панель staff-инженера",
+          "labelIds": ["i002"],
+          "dueDate": 216000000,
+          "checklists": []
+        },
+        "i021": {
+          "id": "i021",
+          "title": "Подготовить согласование оффера",
+          "labelIds": ["i004"],
+          "description": "Согласуйте уровень и компенсацию до финального звонка; кандидат должен услышать одну непротиворечивую историю.",
+          "dueDate": 561600000,
+          "checklists": [
+            {
+              "id": "i022",
+              "title": "Чек-лист оффера",
+              "items": [
+                { "id": "i023", "text": "Компенсация", "done": false },
+                { "id": "i024", "text": "Уровень", "done": false },
+                { "id": "i025", "text": "Согласования", "done": false }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  },
+  "bug-tracker": {
+    "en": {
+      "columns": [
+        { "id": "i006", "title": "Triage", "cardIds": ["i010", "i016"] },
+        { "id": "i007", "title": "Confirmed", "cardIds": ["i017", "i018"] },
+        { "id": "i008", "title": "Fixing", "cardIds": ["i019", "i020"] },
+        { "id": "i009", "title": "Verified", "cardIds": ["i021"] }
+      ],
+      "labels": [
+        { "id": "i001", "name": "Crash", "color": "blue" },
+        { "id": "i002", "name": "UI", "color": "indigo" },
+        { "id": "i003", "name": "API", "color": "teal" },
+        { "id": "i004", "name": "P1", "color": "pink" },
+        { "id": "i005", "name": "Regression", "color": "orange" }
+      ],
+      "cards": {
+        "i010": {
+          "id": "i010",
+          "title": "Checkout crashes on iOS 18",
+          "labelIds": ["i001", "i004"],
+          "description": "Crash on the payment step, reproducible on iOS 18.2. Capture the device log before touching the code.",
+          "dueDate": 43200000,
+          "checklists": [
+            {
+              "id": "i011",
+              "title": "Reproduction",
+              "items": [
+                { "id": "i012", "text": "Steps", "done": false },
+                { "id": "i013", "text": "Device", "done": false },
+                { "id": "i014", "text": "Logs", "done": false },
+                { "id": "i015", "text": "Owner", "done": false }
+              ]
+            }
+          ]
+        },
+        "i016": {
+          "id": "i016",
+          "title": "Tooltip overlaps avatar menu",
+          "labelIds": ["i002"],
+          "dueDate": 216000000,
+          "checklists": []
+        },
+        "i017": {
+          "id": "i017",
+          "title": "Webhook retries duplicate events",
+          "labelIds": ["i003", "i005"],
+          "description": "A retry after a 504 delivers the same event twice. Confirm the idempotency key survives the gateway.",
+          "dueDate": 302400000,
+          "checklists": []
+        },
+        "i018": {
+          "id": "i018",
+          "title": "Search misses archived cards",
+          "labelIds": ["i003"],
+          "dueDate": 475200000,
+          "checklists": []
+        },
+        "i019": {
+          "id": "i019",
+          "title": "Fix duplicate webhook delivery",
+          "labelIds": ["i003", "i004"],
+          "dueDate": 216000000,
+          "checklists": []
+        },
+        "i020": {
+          "id": "i020",
+          "title": "Align empty-state icon on mobile",
+          "labelIds": ["i002"],
+          "dueDate": 388800000,
+          "checklists": []
+        },
+        "i021": {
+          "id": "i021",
+          "title": "Verify the fix on staging",
+          "labelIds": ["i005"],
+          "dueDate": 561600000,
+          "checklists": [
+            {
+              "id": "i022",
+              "title": "Verification",
+              "items": [
+                { "id": "i023", "text": "Repro", "done": false },
+                { "id": "i024", "text": "Regression", "done": false },
+                { "id": "i025", "text": "Sign-off", "done": false }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "ru": {
+      "columns": [
+        { "id": "i006", "title": "Триаж", "cardIds": ["i010", "i016"] },
+        { "id": "i007", "title": "Подтверждено", "cardIds": ["i017", "i018"] },
+        { "id": "i008", "title": "В работе", "cardIds": ["i019", "i020"] },
+        { "id": "i009", "title": "Проверено", "cardIds": ["i021"] }
+      ],
+      "labels": [
+        { "id": "i001", "name": "Краш", "color": "blue" },
+        { "id": "i002", "name": "UI", "color": "indigo" },
+        { "id": "i003", "name": "API", "color": "teal" },
+        { "id": "i004", "name": "P1", "color": "pink" },
+        { "id": "i005", "name": "Регрессия", "color": "orange" }
+      ],
+      "cards": {
+        "i010": {
+          "id": "i010",
+          "title": "Checkout падает на iOS 18",
+          "labelIds": ["i001", "i004"],
+          "description": "Падение на шаге оплаты, воспроизводится на iOS 18.2. Снимите лог устройства до того, как трогать код.",
+          "dueDate": 43200000,
+          "checklists": [
+            {
+              "id": "i011",
+              "title": "Воспроизведение",
+              "items": [
+                { "id": "i012", "text": "Шаги", "done": false },
+                { "id": "i013", "text": "Устройство", "done": false },
+                { "id": "i014", "text": "Логи", "done": false },
+                { "id": "i015", "text": "Ответственный", "done": false }
+              ]
+            }
+          ]
+        },
+        "i016": {
+          "id": "i016",
+          "title": "Тултип перекрывает меню аватара",
+          "labelIds": ["i002"],
+          "dueDate": 216000000,
+          "checklists": []
+        },
+        "i017": {
+          "id": "i017",
+          "title": "Вебхуки дублируют события при ретрае",
+          "labelIds": ["i003", "i005"],
+          "description": "После 504 ретрай доставляет событие дважды. Проверьте, что idempotency key переживает шлюз.",
+          "dueDate": 302400000,
+          "checklists": []
+        },
+        "i018": {
+          "id": "i018",
+          "title": "Поиск не находит архивные карточки",
+          "labelIds": ["i003"],
+          "dueDate": 475200000,
+          "checklists": []
+        },
+        "i019": {
+          "id": "i019",
+          "title": "Исправить дубли вебхуков",
+          "labelIds": ["i003", "i004"],
+          "dueDate": 216000000,
+          "checklists": []
+        },
+        "i020": {
+          "id": "i020",
+          "title": "Выровнять иконку пустого состояния на мобиле",
+          "labelIds": ["i002"],
+          "dueDate": 388800000,
+          "checklists": []
+        },
+        "i021": {
+          "id": "i021",
+          "title": "Проверить фикс на стейджинге",
+          "labelIds": ["i005"],
+          "dueDate": 561600000,
+          "checklists": [
+            {
+              "id": "i022",
+              "title": "Проверка",
+              "items": [
+                { "id": "i023", "text": "Воспроизведение", "done": false },
+                { "id": "i024", "text": "Регрессия", "done": false },
+                { "id": "i025", "text": "Подпись", "done": false }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+}

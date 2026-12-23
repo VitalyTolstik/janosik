@@ -717,7 +717,7 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
   const tryResync = (boardId: string): void => {
     if (!resyncWanted.has(boardId) || resyncRunning.has(boardId)) return;
     const watch = local;
-    if (watch && (!localTransport?.isReady() || watch.retry)) return;
+    if (watch && (!localTransport?.streamsReady() || watch.retry)) return;
     // Our own commands are in flight: their optimistic state must not be
     // replaced — `settled` retries once they are answered.
     if (host.isBusy(boardId)) return;
@@ -899,7 +899,7 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
   const connection = new BoardRealtime({
     open: async (boardId, since, signal, operation) => {
       try {
-        while (localTransport && !localTransport.isReady()) {
+        while (localTransport && !localTransport.streamsReady()) {
           await localTransport.waitForChange(signal);
           signal.throwIfAborted();
         }
@@ -995,7 +995,7 @@ export function createRealtimeBridge(host: RealtimeHost): RealtimeBridge {
   };
   const unsubscribe = localTransport?.subscribe(() => {
     if (watching === null) return;
-    if (!localTransport?.isReady()) {
+    if (!localTransport?.streamsReady()) {
       // Stop reading even if the native fetch implementation ignores abort.
       connection.reconnect();
       return;

@@ -4,6 +4,7 @@ import type { ActivityFeedPage, ActivitySseEvent } from "@janosik/shared";
 import { api, isApiEnabled } from "@/api/client";
 import { useBoardLive } from "@/store/board-live";
 import { isStaleDeletedCommentEntry } from "@/utils/activity";
+import { localTransport } from "@/utils/transport-readiness";
 
 export const ACTIVITY_PAGE_SIZE = 50;
 const POLL_MS = 3000;
@@ -104,7 +105,9 @@ class ActivityFeed {
         }
       });
       document.addEventListener("visibilitychange", this.onVisibility);
+      const unsubscribe = localTransport?.subscribe(this.onVisibility);
       this.disconnect = () => {
+        unsubscribe?.();
         offActivity();
         offCommits();
         document.removeEventListener("visibilitychange", this.onVisibility);
@@ -152,7 +155,11 @@ class ActivityFeed {
   private onVisibility = () => this.syncTimer(!document.hidden);
 
   private syncTimer(refreshOnReveal = false) {
-    if (!this.active || document.hidden) {
+    if (
+      !this.active ||
+      document.hidden ||
+      (localTransport && !localTransport.streamsReady())
+    ) {
       window.clearInterval(this.pollTimer);
       window.clearTimeout(this.refreshTimer);
       this.pollTimer = undefined;
@@ -200,7 +207,12 @@ class ActivityFeed {
 
   private scheduleRefresh() {
     this.dirty = true;
-    if (!this.active || document.hidden || this.refreshTimer !== undefined) {
+    if (
+      !this.active ||
+      document.hidden ||
+      this.refreshTimer !== undefined ||
+      (localTransport && !localTransport.streamsReady())
+    ) {
       return;
     }
     this.refreshTimer = window.setTimeout(() => {

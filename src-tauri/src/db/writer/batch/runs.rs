@@ -18,6 +18,19 @@ pub(super) async fn limits(
     commands: usize,
     cards: usize,
 ) -> Result<(), WriteError> {
+    let (command_limit, card_limit) = read_limits(db, board).await?;
+    for (limit, current) in [(command_limit, commands), (card_limit, cards)] {
+        if current > limit {
+            return Err(WriteError::RunLimit(limit, current));
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn read_limits(
+    db: &mut SqliteConnection,
+    board: &str,
+) -> Result<(usize, usize), WriteError> {
     let Json(policy): Json<Value> = sqlx::query_scalar(
         "SELECT coalesce(agentPolicy,'{}') FROM Board WHERE id=? AND deletedAt IS NULL",
     )
@@ -25,22 +38,19 @@ pub(super) async fn limits(
     .fetch_optional(db)
     .await?
     .ok_or(WriteError::NotFound)?;
-    for (field, maximum, current) in [
-        ("maxCommandsPerRun", MAX_BATCH, commands),
-        ("maxCardsPerRun", MAX_CARDS, cards),
-    ] {
-        let limit = match policy.get(field) {
+    let read = |field: &str, maximum: usize| -> Result<usize, WriteError> {
+        Ok(match policy.get(field) {
             None => maximum,
             Some(value) => value
                 .as_u64()
                 .filter(|n| (1..=maximum as u64).contains(n))
                 .ok_or(WriteError::Forbidden)? as usize,
-        };
-        if current > limit {
-            return Err(WriteError::RunLimit(limit, current));
-        }
-    }
-    Ok(())
+        })
+    };
+    Ok((
+        read("maxCommandsPerRun", MAX_BATCH)?,
+        read("maxCardsPerRun", MAX_CARDS)?,
+    ))
 }
 
 impl Run {
