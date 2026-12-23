@@ -7,7 +7,7 @@ mod checklists;
 mod columns;
 mod command;
 pub(crate) mod comments;
-pub(crate) use command::done_columns;
+pub(crate) use command::{done_columns, meets_definition_of_done};
 mod create;
 mod duplicate;
 mod epics;
@@ -46,6 +46,9 @@ const MAX_SAFE_INT: i64 = 9_007_199_254_740_991;
 pub struct Actor {
     pub user_id: String,
     pub token_id: Option<String>,
+    /// Internal FIFO only. A rotated key cannot lend its grant to queued work.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_hash: Option<String>,
     pub session_id: Option<String>,
 }
 
@@ -194,6 +197,16 @@ impl WriteError {
 
 type Reply = Result<Receipt, WriteError>;
 
+tokio::task_local! {
+    static CANCEL_ON_DROP: ();
+}
+
+/// Opt in only for callers whose lifetime tracks the operation itself.
+/// Ordinary request disconnects must leave accepted writes in the FIFO.
+pub(crate) async fn cancel_writes_on_drop<T>(task: impl std::future::Future<Output = T>) -> T {
+    CANCEL_ON_DROP.scope((), task).await
+}
+
 pub(crate) fn valid_client_run_id(key: &str) -> bool {
     (8..=64).contains(&key.len())
         && key
@@ -292,6 +305,7 @@ fn check_action_bytes(action: &Value) -> Result<(), WriteError> {
 struct Pending {
     encoded: Box<[u8]>,
     reply: oneshot::Sender<Reply>,
+    cancel_on_drop: bool,
     _bytes: OwnedSemaphorePermit,
     files: Option<crate::media::Published>,
 }
@@ -342,6 +356,7 @@ impl Queue {
         self.send(Job::Command(Pending {
             encoded,
             reply,
+            cancel_on_drop: CANCEL_ON_DROP.try_with(|_| ()).is_ok(),
             _bytes: bytes,
             files,
         }))?;
@@ -375,9 +390,13 @@ impl Writer {
             while let Some(job) = receiver.recv().await {
                 match job {
                     Job::Command(pending) => {
-                        // Never interrupt a commit when a caller disconnects.
-                        let reply =
-                            execute_and_publish(&mut conn, &pending.encoded, &publisher).await;
+                        let reply = execute_and_publish(
+                            &mut conn,
+                            &pending.encoded,
+                            &publisher,
+                            pending.cancel_on_drop.then_some(&pending.reply),
+                        )
+                        .await;
                         if let Some(files) = pending.files {
                             attachments::settle(&mut conn, files, &reply).await;
                         }
@@ -398,6 +417,11 @@ impl Writer {
 
     pub(crate) fn events(&self) -> &crate::events::Hub {
         &self.hub
+    }
+
+    #[cfg(test)]
+    pub(crate) fn queued(&self) -> usize {
+        MAX_PENDING - self.queue.sender.capacity()
     }
 
     pub async fn submit(&self, command: Command) -> Reply {
@@ -463,14 +487,19 @@ impl Writer {
 #[cfg(test)]
 async fn execute(conn: &mut sqlx::SqliteConnection, encoded: &[u8]) -> Reply {
     events::install(conn).await?;
-    execute_and_publish(conn, encoded, &crate::events::Hub::default()).await
+    execute_and_publish(conn, encoded, &crate::events::Hub::default(), None).await
 }
 
 async fn execute_and_publish(
     conn: &mut sqlx::SqliteConnection,
     encoded: &[u8],
     hub: &crate::events::Hub,
+    cancel_on_drop: Option<&oneshot::Sender<Reply>>,
 ) -> Reply {
+    let cancelled = || cancel_on_drop.is_some_and(oneshot::Sender::is_closed);
+    if cancelled() {
+        return Err(WriteError::Closed);
+    }
     let request: Write = serde_json::from_slice(encoded).map_err(|_| WriteError::Invalid)?;
     let checking_history = matches!(
         &request,
@@ -488,25 +517,31 @@ async fn execute_and_publish(
     };
     let capture = events::Capture::new(&request);
     let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
-    match request.apply(&mut tx).await {
+    let (result, events) = match request.apply(&mut tx).await {
         Ok(receipt) => {
-            let committed = capture.collect(&mut tx, &receipt).await?;
-            tx.commit().await?;
-            committed.publish(hub);
-            Ok(receipt)
+            let events = capture.collect(&mut tx, &receipt).await?;
+            (Ok(receipt), Some(events))
         }
         // The authorized preflight on an edit can persist a broken history
         // marker before any domain changes. Report that conflict after commit.
-        Err(WriteError::HistoryGap) if checking_history => {
-            tx.commit().await?;
-            Err(WriteError::HistoryGap)
-        }
+        Err(WriteError::HistoryGap) if checking_history => (Err(WriteError::HistoryGap), None),
         Err(error) => {
             tx.rollback().await?;
             if let Some(board) = batch_board {
                 return Err(command::after_rollback(conn, &board, error).await?);
             }
-            Err(error)
+            return Err(error);
         }
+    };
+    // Cancellation during execution also rolls back the sequence and hints.
+    // Once COMMIT starts, finish it and publish even if the caller goes away.
+    if cancelled() {
+        tx.rollback().await?;
+        return Err(WriteError::Closed);
     }
+    tx.commit().await?;
+    if let Some(events) = events {
+        events.publish(hub);
+    }
+    result
 }

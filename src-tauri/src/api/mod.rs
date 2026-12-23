@@ -14,6 +14,7 @@ mod comments;
 #[cfg(test)]
 mod create_tests;
 mod inbox;
+mod mcp;
 pub(crate) mod reads;
 #[cfg(test)]
 mod restart_tests;
@@ -134,22 +135,22 @@ fn problem(status: StatusCode, code: &str) -> Response {
 }
 
 fn router(profile: Arc<Profile>, session: &DesktopSession) -> Router {
-    protect(
-        profile,
-        session,
-        reads::routes()
-            .merge(attachments::routes())
-            .merge(comments::routes())
-            .merge(inbox::routes())
-            .route(
-                "/api/v1/boards/{board_id}/commands",
-                post(commands::apply).layer(DefaultBodyLimit::max(commands::BODY_LIMIT)),
-            )
-            .route(
-                "/api/v1/boards/{board_id}/commands/batch",
-                post(commands::batch).layer(DefaultBodyLimit::max(commands::BODY_LIMIT)),
-            ),
-    )
+    protect(profile, session, rest_routes())
+}
+
+fn rest_routes() -> Router<Arc<AppState>> {
+    reads::routes()
+        .merge(attachments::routes())
+        .merge(comments::routes())
+        .merge(inbox::routes())
+        .route(
+            "/api/v1/boards/{board_id}/commands",
+            post(commands::apply).layer(DefaultBodyLimit::max(commands::BODY_LIMIT)),
+        )
+        .route(
+            "/api/v1/boards/{board_id}/commands/batch",
+            post(commands::batch).layer(DefaultBodyLimit::max(commands::BODY_LIMIT)),
+        )
 }
 
 fn protect(
@@ -157,18 +158,29 @@ fn protect(
     session: &DesktopSession,
     routes: Router<Arc<AppState>>,
 ) -> Router {
-    let state = Arc::new(AppState {
+    let state = app_state(profile, session);
+    // Both entry points authenticate at the boundary. The internal router
+    // carries the authenticated principal, never the incoming bearer, and
+    // contains no MCP route that could recurse back into the transport.
+    let rest = routes
+        .clone()
+        .with_state(state.clone())
+        .layer(DefaultBodyLimit::max(256 * 1024));
+    routes
+        .merge(mcp::transport::routes(rest))
+        .layer(DefaultBodyLimit::max(256 * 1024))
+        .layer(middleware::from_fn_with_state(state.clone(), access::guard))
+        .with_state(state)
+}
+
+fn app_state(profile: Arc<Profile>, session: &DesktopSession) -> Arc<AppState> {
+    Arc::new(AppState {
         profile,
         access: access::Access::new(session),
         counts: Default::default(),
         uploads: Default::default(),
         replay: Default::default(),
-    });
-    routes
-        // Explicit inner layers opt large command envelopes into their own limit.
-        .layer(DefaultBodyLimit::max(256 * 1024))
-        .layer(middleware::from_fn_with_state(state.clone(), access::guard))
-        .with_state(state)
+    })
 }
 
 pub(crate) fn serve(listener: AsyncListener, profile: Arc<Profile>) -> io::Result<Server> {

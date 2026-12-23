@@ -47,6 +47,7 @@ async fn canceled_client_leaves_commit_ownership_in_the_writer_queue() -> Test {
     let guard = Published::store(root, scratch, &info)?;
     let update = Update {
         actor: Actor {
+            token_hash: None,
             user_id: s.profile.owner_id().to_owned(),
             token_id: None,
             session_id: None,

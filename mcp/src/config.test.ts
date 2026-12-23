@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -78,7 +80,7 @@ describe("loadConfig", () => {
     expect(config.appBase).toBe("/app");
     // A root only constrains access; it does not opt in to filesystem tools.
     expect(config.allowFs).toBe(false);
-    expect(config.fsRoot).toBe("/tmp/sandbox");
+    expect(config.fsRoot).toBe(resolve("/tmp/sandbox"));
   });
 
   it("enables fs access from the boolean env", () => {

@@ -37,6 +37,7 @@ async fn populate(base: &Path, pool: &SqlitePool) -> Result<()> {
 async fn rename(p: &Profile, title: &str) -> Command {
     Command {
         actor: Actor {
+            token_hash: None,
             user_id: p.owner_id().to_owned(),
             token_id: None,
             session_id: None,
@@ -64,6 +65,7 @@ async fn check_reset(p: &Profile) -> TestResult {
     assert!(clean);
     let mut stale = rename(p, "revoked").await;
     stale.actor.token_id = Some("t".into());
+    stale.actor.token_hash = Some("test".into());
     assert!(matches!(
         p.writer().submit(stale).await,
         Err(WriteError::Forbidden)
@@ -79,6 +81,7 @@ async fn backup_restore_and_rollback_keep_history_without_renewing_access() -> T
     let p = fixture(base).await?;
     let mut first = rename(&p, "first").await;
     first.actor.token_id = Some("t".into());
+    first.actor.token_hash = Some("test".into());
     p.writer().submit(first).await?;
     let copy = p.backup().await?;
     assert_eq!(fs::read_dir(copy.join("uploads"))?.count(), 2);
@@ -338,6 +341,7 @@ async fn v1_upgrade_preserves_live_access_and_a_restorable_snapshot() -> TestRes
     );
     let mut live = rename(&p, "after-upgrade").await;
     live.actor.token_id = Some("t".into());
+    live.actor.token_hash = Some("test".into());
     live.actor.session_id = Some("s".into());
     p.writer().submit(live).await?;
     p.close().await;

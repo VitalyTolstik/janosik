@@ -32,6 +32,7 @@ async fn setup() -> Result<SqliteConnection, Box<dyn std::error::Error>> {
 
 fn owner() -> Actor {
     Actor {
+        token_hash: None,
         user_id: "owner".into(),
         token_id: None,
         session_id: None,

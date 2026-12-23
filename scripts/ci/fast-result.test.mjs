@@ -123,17 +123,57 @@ test("desktop jobs cannot be skipped, cancelled or used to hide web checks", () 
   for (const job of ["backend", "types", "packages"]) {
     assert.match(jobs[job].if, /desktop_only == 'false'/u);
   }
-  const rust = jobs.desktop.steps.at(-1);
+  const rust = jobs.desktop.steps.find((step) =>
+    step.run?.includes("cargo clippy"),
+  );
+  assert.equal(rust.if, undefined);
   assert.equal(rust["working-directory"], "src-tauri");
   assert.match(rust.run, /cargo test --locked/u);
   assert.match(rust.run, /cargo clippy --locked/u);
-  assert.equal(
-    jobs.desktop.steps.some((step) => step.run?.includes("npm")),
-    false,
-  );
   const ui = jobs["desktop-ui"].steps;
   assert.ok(ui.some((step) => step.run === "npm run desktop:ui"));
   assert.match(ui.at(-1).run, /src\/desktop\//u);
+});
+
+test("only Desktop MCP changes install the SDK in the Rust job", () => {
+  const native = jobs.desktop.steps;
+  const diff = native.find((step) => step.id === "mcp");
+  assert.equal(native[0].with["fetch-depth"], 2);
+  assert.match(diff.run, /git diff --quiet --no-renames HEAD\^1 HEAD --/u);
+  assert.ok(diff.run.includes("src-tauri/src/api/mcp/"));
+  assert.ok(diff.run.includes("scripts/desktop/mcp*.ts"));
+  assert.ok(diff.run.includes("mcp/src/"));
+  const [node, install, catalog, sdk] = native.filter(
+    (step) => step.if === "steps.mcp.outputs.changed != 'false'",
+  );
+  assert.equal(node.uses, jobs.scope.steps[1].uses);
+  assert.deepEqual(node.with, jobs.scope.steps[1].with);
+  assert.deepEqual(
+    native.filter((step) => step.run?.includes("npm")),
+    [install],
+  );
+  assert.equal(
+    install.run,
+    "npm ci --workspace mcp --workspace shared --include-workspace-root --no-audit --no-fund",
+  );
+  assert.equal(catalog.run, "node --import tsx scripts/desktop/mcp-catalog.ts");
+  assert.equal(sdk["working-directory"], "src-tauri");
+  assert.ok(
+    sdk.run.includes(
+      "cargo test --locked --lib mcp::testing::typescript_client -- --ignored --nocapture",
+    ),
+  );
+  assert.ok(sdk.run.includes("[1-9][0-9]* passed;"));
+  const packages = jobs.packages.steps;
+  assert.deepEqual(
+    packages.find((step) => step.id === "mcp"),
+    diff,
+  );
+  const fallback = packages.find((step) => step.run === catalog.run);
+  assert.equal(
+    fallback.if,
+    "needs.scope.outputs.mcp_build == 'true' && (needs.scope.outputs.desktop != 'true' || steps.mcp.outputs.changed == 'false')",
+  );
 });
 
 test("cannot silently green a partial or malformed plan", () => {

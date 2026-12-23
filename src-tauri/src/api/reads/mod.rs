@@ -25,8 +25,10 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
+pub(super) use cards::hydrate as card_summaries;
 pub(super) use cards::ArchiveCounts;
 pub(crate) use detail::card_on_connection;
+pub(super) use detail::load_with_done as card_details;
 pub(super) use events::ReplayBudget;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -93,6 +95,7 @@ async fn me(
 ) -> Read {
     let actor = principal.actor();
     let mut tx = state.profile.pool.begin().await?;
+    principal.check_credential(&mut tx).await?;
     let SqlJson(mut user) = sqlx::query_scalar::<_, SqlJson<Value>>(
         "SELECT json_object('id',id,'email',email,'displayName',displayName,'avatarColor',avatarColor,
           'avatarPath',avatarPath,'locale',locale,'createdAt',createdAt,
@@ -130,6 +133,8 @@ async fn boards(
     Extension(principal): Extension<Principal>,
 ) -> Read {
     let actor = principal.actor();
+    let mut tx = state.profile.pool.begin().await?;
+    principal.check_credential(&mut tx).await?;
     let rows = sqlx::query_scalar::<_, SqlJson<Value>>(
         "SELECT json_object('id',b.id,'title',b.title,'role','ADMIN',
            'archivedAt',b.archivedAt,
@@ -145,8 +150,9 @@ async fn boards(
     )
     .bind(actor.token_id)
     .bind(actor.user_id)
-    .fetch_all(&state.profile.pool)
+    .fetch_all(&mut *tx)
     .await?;
+    tx.commit().await?;
     let data: Vec<_> = rows.into_iter().map(|SqlJson(v)| omit_nulls(v)).collect();
     Ok(([(header::CACHE_CONTROL, "no-store")], Json(data)).into_response())
 }
@@ -158,13 +164,13 @@ fn omit_nulls(mut item: Value) -> Value {
     item
 }
 
-struct Snapshot<'a> {
-    tx: Transaction<'a, Sqlite>,
-    seq: i64,
-    revision: i64,
+pub(super) struct Snapshot<'a> {
+    pub(super) tx: Transaction<'a, Sqlite>,
+    pub(super) seq: i64,
+    pub(super) revision: i64,
 }
 
-async fn snapshot<'a>(
+pub(super) async fn snapshot<'a>(
     state: &'a AppState,
     principal: &Principal,
     id: &str,
@@ -208,9 +214,7 @@ async fn snapshot_for<'a>(
     id: &str,
     operation: Operation,
 ) -> Result<Snapshot<'a>, WriteError> {
-    if operation == Operation::FollowBoard {
-        principal.check_credential(&mut tx).await?;
-    }
+    principal.check_credential(&mut tx).await?;
     let now = sqlx::query_scalar("SELECT CAST(unixepoch('subsec')*1000 AS INTEGER)")
         .fetch_one(&mut *tx)
         .await?;

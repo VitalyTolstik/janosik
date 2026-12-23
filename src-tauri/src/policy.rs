@@ -213,11 +213,13 @@ impl PolicyGate {
                 "SELECT scopePreset AS preset, readOnly AS read_only, trustedCi AS trusted, boardId AS board,
                         individualPausedAt IS NOT NULL OR stopAllPausedAt IS NOT NULL AS paused
                    FROM ApiToken WHERE id=? AND userId=? AND revokedAt IS NULL
-                     AND (expiresAt IS NULL OR expiresAt>?)",
+                     AND (expiresAt IS NULL OR expiresAt>?)
+                     AND tokenHash=?4",
             )
             .bind(token)
             .bind(&actor.user_id)
             .bind(now)
+            .bind(&actor.token_hash)
             .fetch_optional(&mut *db)
             .await?
             .ok_or(WriteError::Forbidden)?;

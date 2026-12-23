@@ -30,6 +30,7 @@ async fn setup() -> Result<SqliteConnection, Box<dyn std::error::Error>> {
 async fn run(db: &mut SqliteConnection, action: Value) -> Result<Mutation, WriteError> {
     let mut command = Command {
         actor: Actor {
+            token_hash: None,
             user_id: "owner".into(),
             token_id: None,
             session_id: None,

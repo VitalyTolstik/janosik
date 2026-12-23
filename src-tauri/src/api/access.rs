@@ -51,14 +51,24 @@ impl Principal {
         if let Self::Pat {
             token_id,
             token_hash,
+            user_id,
+            board,
             ..
         } = self
         {
             let current: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM ApiToken WHERE id=? AND tokenHash=?)",
+                "SELECT EXISTS(SELECT 1 FROM ApiToken t
+                 JOIN DesktopProfile p ON p.id=1 AND p.ownerId=t.userId
+                 JOIN User u ON u.id=p.ownerId
+                 WHERE t.id=? AND t.tokenHash=? AND t.userId=? AND t.boardId IS ?
+                   AND t.revokedAt IS NULL AND u.disabledAt IS NULL
+                   AND t.scopePreset IN ('observer','worker','reviewer','admin')
+                   AND (t.expiresAt IS NULL OR t.expiresAt>CAST(unixepoch('subsec')*1000 AS INTEGER)))",
             )
             .bind(token_id)
             .bind(token_hash)
+            .bind(user_id)
+            .bind(board)
             .fetch_one(db)
             .await?;
             if !current {
@@ -73,16 +83,19 @@ impl Principal {
             Self::Owner { user_id } => Actor {
                 user_id: user_id.clone(),
                 token_id: None,
+                token_hash: None,
                 session_id: None,
             },
             Self::Pat {
                 user_id,
                 token_id,
+                token_hash,
                 session_id,
                 ..
             } => Actor {
                 user_id: user_id.clone(),
                 token_id: Some(token_id.clone()),
+                token_hash: Some(token_hash.clone()),
                 session_id: session_id.clone(),
             },
         }

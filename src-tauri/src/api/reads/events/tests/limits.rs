@@ -104,6 +104,7 @@ async fn an_unpolled_stream_does_not_lease_a_reader_block_a_writer_or_hide_lag()
     .await??;
     let mut direct = crate::db::writer::Command {
         actor: crate::db::writer::Actor {
+            token_hash: None,
             user_id: s.profile.owner_id().to_owned(),
             token_id: None,
             session_id: None,

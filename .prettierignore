@@ -21,3 +21,4 @@ shared/node_modules
 opencode.json
 .astro
 video/artifacts/
+src-tauri/src/api/mcp/catalog.json

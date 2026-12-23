@@ -114,6 +114,7 @@ async fn snapshot(pool: &SqlitePool) -> Result<Value, sqlx::Error> {
 fn command(board_id: String, command_id: String, user_id: String, action: Value) -> Command {
     Command {
         actor: Actor {
+            token_hash: None,
             user_id,
             token_id: None,
             session_id: None,

@@ -33,6 +33,7 @@ fn command(id: &str, mut action: Value) -> Command {
     action["at"] = json!(1);
     Command {
         actor: Actor {
+            token_hash: Some("test".into()),
             user_id: "owner".into(),
             token_id: Some("pat".into()),
             session_id: Some("session".into()),
@@ -268,6 +269,7 @@ async fn mixed_human_retries_keep_order_but_a_mixed_envelope_is_invalid() -> Tes
     let human = |key| {
         let mut cmd = rename(key);
         cmd.actor.token_id = None;
+        cmd.actor.token_hash = None;
         cmd.actor.session_id = None;
         cmd
     };

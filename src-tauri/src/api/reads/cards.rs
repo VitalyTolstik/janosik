@@ -62,7 +62,7 @@ impl ArchiveCounts {
     }
 }
 
-pub(super) async fn hydrate(
+pub(in crate::api) async fn hydrate(
     conn: &mut SqliteConnection,
     board: &str,
     ids: &[&str],

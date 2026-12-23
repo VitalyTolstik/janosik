@@ -37,6 +37,7 @@ fn command(mut action: Value) -> Command {
     }
     Command {
         actor: Actor {
+            token_hash: None,
             user_id: "owner".into(),
             token_id: None,
             session_id: None,
@@ -353,6 +354,7 @@ async fn even_a_trusted_admin_token_cannot_use_add_to_revive_deleted_metadata() 
             let mut agent = command(request);
             agent.command_id = format!("{key}-{i}");
             agent.actor.token_id = Some("token".into());
+            agent.actor.token_hash = Some("test".into());
             agent.action["at"] = json!(5);
             agent.action["inverse"] = json!(true);
             let error = execute(&mut db, &Write::Single(agent, None).encode()?)

@@ -26,6 +26,7 @@ where
         return Err(WriteError::NotFound);
     }
     let owner = Actor {
+        token_hash: None,
         user_id: profile.owner_id().to_owned(),
         token_id: None,
         session_id: None,

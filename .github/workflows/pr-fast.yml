@@ -114,6 +114,24 @@ jobs:
     timeout-minutes: 20
     steps:
       - *checkout
+      - &desktop-mcp-diff
+        name: Detect Desktop MCP changes
+        id: mcp
+        if: needs.scope.outputs.desktop == 'true'
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Only skip the SDK when the first parent is the expected PR base
+          # and Git can prove the relevant paths are unchanged.
+          changed=true
+          if [[ "$BASE" =~ ^[0-9a-f]{40}$ && "$(git rev-parse --verify --quiet HEAD^1)" == "$BASE" ]] &&
+            git diff --quiet --no-renames HEAD^1 HEAD -- \
+              src-tauri/src/api/mcp/ src-tauri/src/api/mod.rs src-tauri/src/api/access.rs \
+              src-tauri/src/policy.rs ':(glob)scripts/desktop/mcp*.ts' mcp/src/; then
+            changed=false
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       - name: Install native Tauri dependencies
         run: |
           sudo apt-get update -qq
@@ -126,6 +144,27 @@ jobs:
           cargo fmt --all -- --check
           cargo clippy --locked --all-targets -- -D warnings
           cargo test --locked
+      - name: Set up Node for the MCP SDK
+        if: &desktop-mcp steps.mcp.outputs.changed != 'false'
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install only the MCP SDK workspaces and root tools
+        if: *desktop-mcp
+        run: npm ci --workspace mcp --workspace shared --include-workspace-root --no-audit --no-fund
+      - name: Compare the Desktop MCP catalog with the TypeScript server
+        if: *desktop-mcp
+        run: &mcp-catalog node --import tsx scripts/desktop/mcp-catalog.ts
+      - name: Test Desktop MCP over HTTP with the TypeScript SDK
+        if: *desktop-mcp
+        working-directory: src-tauri
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --lib mcp::testing::typescript_client -- --ignored --nocapture |
+            tee "$RUNNER_TEMP/mcp-sdk.log"
+          grep -Eq '^test result: ok\. [1-9][0-9]* passed;' "$RUNNER_TEMP/mcp-sdk.log"
 
   desktop-ui:
     needs: scope
@@ -191,6 +230,7 @@ jobs:
     timeout-minutes: 6
     steps:
       - *checkout
+      - *desktop-mcp-diff
       - *cached-node
       - *install
       - name: Test shared, brand, journal and MCP
@@ -202,6 +242,11 @@ jobs:
       - name: Build the MCP package
         if: needs.scope.outputs.mcp_build == 'true'
         run: npm run build -w mcp
+      - name: Check the MCP catalog when the desktop job does not cover it
+        if: >-
+          needs.scope.outputs.mcp_build == 'true' &&
+          (needs.scope.outputs.desktop != 'true' || steps.mcp.outputs.changed == 'false')
+        run: *mcp-catalog
 
   ui:
     needs: scope
