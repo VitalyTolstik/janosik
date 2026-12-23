@@ -53,13 +53,19 @@ async fn local_copy_checks_integrity_rolls_back_media_and_reopens_new_ids() -> T
         "/api/v1/attachments/{}/content",
         old["id"].as_str().unwrap()
     );
+    let examples = format!(
+        "https://example.org/attachments/123/content\n[remote](https://example.org{url})\n\
+         `пример 🙂 {url}`\n```md\n[code]({url})\n[@Test](https://janosik.invalid/mention/test)\n```\n\
+         > ~~~\n> {url}\n> ~~~\n{url}-suffix"
+    );
+    let description = |target: &str| format!("{examples}\n[notes]({target})");
     let edit = json!({"commandId":"write","action":{"type":"UPDATE_CARD","cardId":"a","at":1,
-        "description":format!("[notes]({url})")}});
+        "description":description(&url)}});
     data(s.send(with(s.owner(), &edit)).await, 200).await;
     let db = &s.profile.pool;
     sqlx::query("INSERT INTO Comment(id,cardId,authorId,text,updatedAt) VALUES('reply','a',?,?,1)")
         .bind(s.profile.owner_id())
-        .bind(&url)
+        .bind(format!("{examples}\n{url}"))
         .execute(db)
         .await?;
     let response = s.send(export_request(&s, s.owner(), true)).await;
@@ -135,14 +141,20 @@ async fn local_copy_checks_integrity_rolls_back_media_and_reopens_new_ids() -> T
     assert_ne!(url, endpoint);
     assert_eq!(
         result[0]["cards"][card]["description"],
-        format!("[notes]({endpoint})")
+        description(&endpoint)
     );
     assert_eq!(
         sqlx::query_scalar::<_, String>("SELECT text FROM Comment WHERE cardId=?")
             .bind(card)
             .fetch_one(db)
             .await?,
-        endpoint
+        format!("{examples}\n{endpoint}")
+    );
+    let json_copy = round_trip(&s, false, "mixed-links-json").await?;
+    let copied = json_copy["columns"][0]["cardIds"][0].as_str().unwrap();
+    assert_eq!(
+        json_copy["cards"][copied]["description"],
+        description("/api/v1/attachments/unavailable")
     );
     s.close().await;
     let s = Site::reopen(root.path()).await;
@@ -193,6 +205,48 @@ async fn data(res: Response, status: u16) -> Value {
     let value: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(code, status, "{value}");
     value
+}
+
+async fn round_trip(s: &Site, local: bool, key: &str) -> Result<Value, Box<dyn std::error::Error>> {
+    let exported = s.send(export_request(s, s.owner(), local)).await;
+    assert_eq!(exported.status(), 200);
+    let bytes = to_bytes(exported.into_body(), 1024 * 1024).await?;
+    let imported = s.send(submit(s.owner(), bytes.to_vec(), local, key)).await;
+    Ok(data(imported, 201).await[0].take())
+}
+
+#[tokio::test]
+async fn both_formats_preserve_restored_epics_above_the_creation_limit() -> Test {
+    let root = tempdir()?;
+    let s = Site::new(root.path()).await;
+    let db = &s.profile.pool;
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<201)
+         INSERT INTO Epic(id,boardId,title,issueNumber,position,updatedAt,deletedAt)
+           SELECT 'e'||i,?,iif(i=1,'Restored','Title'),i,i-1,1,iif(i=1,2,NULL) FROM n",
+    )
+    .bind(&s.board)
+    .execute(db)
+    .await?;
+    sqlx::query("UPDATE Board SET lastEpicNumber=201 WHERE id=?")
+        .bind(&s.board)
+        .execute(db)
+        .await?;
+    let restore = json!({"commandId":"restore-epic","action":{"type":"RESTORE_EPIC","at":3,
+        "epic":{"id":"e1","title":"Stale","color":"rose","status":"active",
+            "position":0,"createdAt":0,"updatedAt":1},"index":0,"inverse":true}});
+    data(s.send(with(s.owner(), &restore)).await, 200).await;
+    for (local, key) in [(false, "many-epics-json"), (true, "many-epics-local")] {
+        let board = round_trip(&s, local, key).await?;
+        let epics = board["epics"].as_array().unwrap();
+        assert_eq!(epics.len(), 201);
+        assert!(epics
+            .iter()
+            .any(|e| e["title"] == "Restored" && e["id"] != "e1"));
+        assert_eq!(epics[200]["issueNumber"], 201);
+    }
+    s.close().await;
+    Ok(())
 }
 
 #[tokio::test]

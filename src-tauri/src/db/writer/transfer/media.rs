@@ -1,35 +1,65 @@
 use super::*;
-use regex::{Captures, Regex};
+use regex::Regex;
 use std::sync::LazyLock;
 
-static CONTENT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"/attachments/([A-Za-z0-9_-]{1,128})/(content|thumbnail)").unwrap()
+static REFERENCE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r#"(?:^|[\s(<"'])/api/v1/attachments/([A-Za-z0-9_-]{1,128})/(content|thumbnail)"#,
+        r"|\[@[^\]\n]{1,120}\]\(https://janosik\.invalid/mention/([A-Za-z0-9_-]{1,128})\)",
+    ))
+    .unwrap()
 });
-static MENTION: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"https://janosik\.invalid/mention/[A-Za-z0-9_-]{1,128}").unwrap());
 
 pub(super) fn rewrite(t: &mut Target, text: &str, limit: usize) -> Result<String> {
     if text.contains('\0') || text.encode_utf16().count() > limit {
         return Err(WriteError::Invalid);
     }
-    let mapped = CONTENT.replace_all(text, |m: &Captures<'_>| {
-        if let Some(new) = t.attachments.0.get(&m[1]) {
-            t.referenced.insert(new.clone());
-            format!("/attachments/{new}/{}", &m[2])
+    if !text.contains("/attachments/") && !text.contains("https://janosik.invalid/mention/") {
+        return Ok(text.to_owned());
+    }
+    // Keep byte offsets into the original UTF-8 document, including when
+    // a masked code span contains non-ASCII characters.
+    let mut chars: Vec<_> = text.chars().collect();
+    comments::mask_markdown(&mut chars);
+    let mut visible = String::with_capacity(text.len());
+    for (original, masked) in text.chars().zip(chars) {
+        if original == masked {
+            visible.push(original);
         } else {
-            // A plain JSON export does not carry files. Do not retain a
-            // reference to an unrelated local attachment with the same id.
-            "/attachments/unavailable".to_owned()
+            visible.push_str(&"    "[..original.len_utf8()]);
         }
-    });
-    let text = MENTION.replace_all(
-        &mapped,
-        format!("https://janosik.invalid/mention/{}", t.actor.user_id),
-    );
-    if text.encode_utf16().count() > limit {
+    }
+
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for m in REFERENCE.captures_iter(&visible) {
+        if let Some(user) = m.get(3) {
+            out.push_str(&text[cursor..user.start()]);
+            out.push_str(&t.actor.user_id);
+            cursor = user.end();
+            continue;
+        }
+        let id = m.get(1).unwrap();
+        let end = m.get(2).unwrap().end();
+        if text[end..].starts_with(|c: char| !c.is_whitespace() && !")]>\"'".contains(c)) {
+            continue;
+        }
+        out.push_str(&text[cursor..id.start()]);
+        if let Some(new) = t.attachments.0.get(id.as_str()) {
+            t.referenced.insert(new.clone());
+            out.push_str(new);
+            cursor = id.end();
+        } else {
+            // JSON omits files. Never bind a copy to an unrelated local id.
+            out.push_str("unavailable");
+            cursor = end;
+        }
+    }
+    out.push_str(&text[cursor..]);
+    if out.encode_utf16().count() > limit {
         return Err(WriteError::Invalid);
     }
-    Ok(text.into_owned())
+    Ok(out)
 }
 
 pub(super) async fn write(

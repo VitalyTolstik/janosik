@@ -72,15 +72,24 @@ async fn preflight(options: &SqliteConnectOptions) -> Result<(), OpenError> {
 
 /// Configure every new connection, including replacements after an idle timeout.
 pub async fn open(path: &Path) -> Result<SqlitePool, OpenError> {
-    open_inner(path, false).await
+    open_inner(path, false, true).await
+}
+
+/// A live profile must never silently become a new database.
+pub(crate) async fn open_existing(path: &Path) -> Result<SqlitePool, OpenError> {
+    open_inner(path, false, false).await
 }
 
 /// Only used with a private, validated copy. Never upgrade the live file in place.
 pub(crate) async fn open_staged(path: &Path) -> Result<SqlitePool, OpenError> {
-    open_inner(path, true).await
+    open_inner(path, true, false).await
 }
 
-async fn open_inner(path: &Path, staged: bool) -> Result<SqlitePool, OpenError> {
+async fn open_inner(
+    path: &Path,
+    staged: bool,
+    allow_create: bool,
+) -> Result<SqlitePool, OpenError> {
     let options = SqliteConnectOptions::new()
         .filename(path)
         .foreign_keys(true)
@@ -90,7 +99,7 @@ async fn open_inner(path: &Path, staged: bool) -> Result<SqlitePool, OpenError> 
         .disable_statement_logging();
 
     let exists = path.try_exists().map_err(sqlx::Error::Io)?;
-    if staged && !exists {
+    if !allow_create && !exists {
         return Err(OpenError::UnknownSchema);
     }
     if exists && !staged {

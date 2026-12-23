@@ -8,6 +8,7 @@ mod mentions;
 
 use super::{inbox, trim, Actor, Receipt, Reply, WriteError, MAX_SAFE_INT};
 use crate::policy::{Operation, PolicyGate};
+pub(super) use mentions::mask_markdown;
 pub(crate) use mentions::mentions;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};

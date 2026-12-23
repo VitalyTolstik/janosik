@@ -52,12 +52,19 @@ impl Profile {
         let mut root = backup::active(base)?;
         storage::check_data(&root)?;
         storage::private_dir(&root.join("uploads"))?;
-        let pool = match db::open(&root.join("janosik.db")).await {
+        let database = root.join("janosik.db");
+        if !database.try_exists()? {
+            if root != base || !storage::can_initialize(&root)? {
+                return Err(ProfileError::Recovery);
+            }
+            backup::initialize(&root).await?;
+        }
+        let pool = match db::open_existing(&database).await {
             Err(db::OpenError::BackupRequired) => {
                 root = backup::upgrade(base, &root)
                     .await
                     .map_err(|_| ProfileError::Recovery)?;
-                db::open(&root.join("janosik.db")).await?
+                db::open_existing(&root.join("janosik.db")).await?
             }
             result => result?,
         };
