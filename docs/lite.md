@@ -2,11 +2,11 @@
 
 Use Lite for personal boards on one computer. The desktop app includes its own backend and SQLite database. You can start without Docker, a server account or an AI agent.
 
-Download [Janosik Lite 1.1.0](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.0) for your computer. The installed app is named **Janosik**.
+Download [Janosik Lite 1.1.1](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.1) for your computer. The installed app is named **Janosik**.
 
-- Windows x64 — [EXE](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_x64-setup.exe) · [MSI](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_x64_en-US.msi)
-- macOS Apple Silicon — [DMG](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_aarch64.dmg)
-- Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_amd64.AppImage)
+- Windows x64 — [EXE](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_x64-setup.exe) · [MSI](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_x64_en-US.msi)
+- macOS Apple Silicon — [DMG](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_aarch64.dmg)
+- Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_amd64.AppImage)
 
 Windows packages are unsigned. The Mac app has an ad hoc signature and is not notarized. Compare the SHA-256 checksum with the file for your platform on the release page.
 
@@ -38,6 +38,8 @@ Lite provides a local Streamable HTTP MCP endpoint while the app is running. To 
 4. Restart the client with Lite open. Check that `janosik_list_boards` appears in the tool list and ask the agent to list your boards.
 
 Start Lite before the client and disable automatic reconnection while Lite is closed. Another process could listen on the same port. Use the exact address shown in Lite, for example `http://127.0.0.1:3847/mcp`. If Lite reports a changed address, it has revoked the previous keys. Update each client’s template and create a fresh key for it.
+
+[Work with AI agents in Lite](https://janosik.app/ru/guides/lite-agents.html) covers approvals, sessions and rollback with interactive examples in Russian.
 
 ## Move a board
 

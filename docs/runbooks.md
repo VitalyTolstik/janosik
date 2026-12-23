@@ -305,8 +305,8 @@ nginx and both scale proxies with local Docker images.
 
 The product maintainer checks the root release version and lockfile, the UI
 version in `ui/dist/version.json`, the API version in `backend/package.json`
-and the image labels. For 1.1.0, match the MCP package, registry metadata,
-skill, website and documentation edition to that version.
+and the image labels. Match the website, documentation and skill to the product release. Verify the
+separately versioned MCP package and registry metadata.
 Follow [the release checklist](engineering.md#release-preparation) and [image publication checks](SELF-HOSTING.md#publishing-a-self-host-release-maintainers).
 Use a clean checkout of the exact approved product revision with Node 24.
 Export to a new, empty destination name. The exporter creates the directory.

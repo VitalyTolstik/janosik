@@ -1,6 +1,6 @@
 [package]
 name = "janosik-desktop"
-version = "1.1.0"
+version = "1.1.1"
 description = "Local Janosik workspace"
 license = "AGPL-3.0-or-later"
 authors = ["Janosik contributors"]
