@@ -249,7 +249,10 @@ it.each([
     fireEvent.click(screen.getByTestId("card-title"));
     const dialog = within(await desktopPanel());
     const file = new File(["sample"], "sample.cmd", { type: mimeType });
-    const description = await dialog.findByTestId("mock-mdx-input");
+    const section = dialog
+      .getByTestId("card-description-toggle")
+      .closest("section")!;
+    const description = await within(section).findByTestId("mock-mdx-input");
     await act(async () => {
       fireEvent.paste(description, { clipboardData: { files: [file] } });
     });
