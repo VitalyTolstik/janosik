@@ -56,6 +56,7 @@ import { userInitials, userLabel } from "@/utils/avatar";
 import { createId } from "@/utils/id";
 import { requestInboxRefresh } from "@/utils/inbox-summary-events";
 import { localTransport } from "@/utils/transport-readiness";
+import { notifyAttachmentChange } from "@/desktop/attachments";
 
 // MDXEditor rides the description's lazy boundary (TASK-19): both comment
 // components live in one on-demand module, so the dialog chunk stays lean.
@@ -765,7 +766,10 @@ export function CardComments({
     if (!serverMode) return;
     return activity.subscribe((event: ActivitySseEvent) => {
       if (event.boardId !== boardId || event.cardId !== cardId) return;
-      if (event.kind === "comment_added") {
+      if (
+        event.kind === "comment_added" ||
+        (localTransport && event.kind === "attachment_deleted")
+      ) {
         void refreshNewest();
         return;
       }
@@ -1182,6 +1186,13 @@ export function CardComments({
             onCancel={() => {
               sendQuota.reset();
               composer.discard();
+              if (draft.includes("/attachments/"))
+                notifyAttachmentChange(
+                  activity,
+                  boardId,
+                  cardId,
+                  "attachment_updated",
+                );
             }}
           />
           {sendQuota.alert}
@@ -1683,6 +1694,7 @@ function CommentRow({
   const toast = useToast();
   const openProfile = useOpenProfile();
   const member = useBoardMember(boardId, comment.authorId);
+  const { activity } = useBoardLive();
   const own = currentUserId !== undefined && comment.authorId === currentUserId;
   const pending = isPendingComment(comment);
   // The DTO carries the author's display identity (TASK-177.2): once that
@@ -1754,6 +1766,8 @@ function CommentRow({
 
   const cancelEdit = () => {
     if (saving) return;
+    if (draft.includes("/attachments/"))
+      notifyAttachmentChange(activity, boardId, cardId, "attachment_updated");
     editQuota.reset();
     setEditing(false);
     setDraft(comment.text);

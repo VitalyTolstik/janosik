@@ -1,4 +1,5 @@
 import { clientFetch, readBody, failureCode } from "@/utils/client-transport";
+import { localTransport } from "@/utils/transport-readiness";
 import type { BoardExtensionRequest } from "@/extensions/contract";
 import { isExtensionKey } from "@/extensions/slots";
 import { supportRequestId } from "@janosik/shared";
@@ -1811,16 +1812,34 @@ export class ApiClient {
   ): Promise<AttachmentDto> {
     const form = new FormData();
     form.append("file", file, file.name);
-    return this.request<AttachmentDto>(
-      `/cards/${encodeURIComponent(cardId)}/attachments${opts.inline ? "?inline=1" : opts.description ? "?description=1" : ""}`,
-      { method: "POST", form },
-    );
+    const path = `/cards/${encodeURIComponent(cardId)}/attachments${opts.inline ? "?inline=1" : opts.description ? "?description=1" : ""}`;
+    if (localTransport) {
+      // Reuse the same key and file if the local service committed the
+      // multipart upload but its reply never reached the WebView.
+      return this.requestIdempotent<AttachmentDto>(path, {
+        method: "POST",
+        form,
+        headers: { "Idempotency-Key": createId() },
+      });
+    }
+    return this.request<AttachmentDto>(path, { method: "POST", form });
   }
 
   /** Remove an attachment (uploader or board ADMIN). */
   deleteAttachment(attachmentId: string): Promise<{ status: "ok" }> {
     return this.request<{ status: "ok" }>(
       `/attachments/${encodeURIComponent(attachmentId)}`,
+      { method: "DELETE" },
+    );
+  }
+
+  /** The local writer must verify the file is still unused in its transaction. */
+  async deleteUnusedAttachment(
+    attachmentId: string,
+  ): Promise<{ status: "ok" }> {
+    if (!localTransport) throw new Error("Unavailable local route");
+    return this.request<{ status: "ok" }>(
+      `/attachments/${encodeURIComponent(attachmentId)}?unused=1`,
       { method: "DELETE" },
     );
   }
@@ -1833,11 +1852,20 @@ export class ApiClient {
     attachmentId: string,
     operation?: object,
   ): Promise<Blob> {
+    return (await this.fetchAttachmentWithDisposition(attachmentId, operation))
+      .blob;
+  }
+
+  /** Keep the name and bytes from the same authorized content response. */
+  async fetchAttachmentWithDisposition(
+    attachmentId: string,
+    operation?: object,
+  ): Promise<{ blob: Blob; disposition: string | null }> {
     const response = await this.requestRaw(
       `/attachments/${encodeURIComponent(attachmentId)}/content`,
       operation,
     );
-    return readBody(response, "blob").catch(() => {
+    const blob = await readBody(response, "blob").catch(() => {
       throw new ApiError(
         0,
         null,
@@ -1846,6 +1874,7 @@ export class ApiClient {
         response.headers.get("x-request-id"),
       );
     });
+    return { blob, disposition: response.headers.get("Content-Disposition") };
   }
 
   /**

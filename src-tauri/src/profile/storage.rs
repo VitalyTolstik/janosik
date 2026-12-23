@@ -5,7 +5,7 @@ use std::{
     path::Path,
 };
 
-pub(super) fn link(meta: &Metadata) -> bool {
+pub(crate) fn link(meta: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

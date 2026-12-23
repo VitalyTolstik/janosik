@@ -119,6 +119,25 @@ function permitted(method: string, url: URL, hasQuery: boolean) {
         (method === "PATCH" && !hasQuery && detail[1] === "cards")) &&
       validId(detail[2])
     );
+  const files = /^\/api\/v1\/cards\/([^/]+)\/attachments$/u.exec(path);
+  if (files) {
+    if (!validId(files[1])) return false;
+    if (method === "GET") return !hasQuery || url.search === "?detached=1";
+    return (
+      method === "POST" &&
+      (!hasQuery ||
+        url.search === "?inline=1" ||
+        url.search === "?description=1")
+    );
+  }
+  const file =
+    /^\/api\/v1\/attachments\/[A-Za-z0-9_-]{1,128}(?:\/(content|thumbnail))?$/u.exec(
+      path,
+    );
+  if (file)
+    return file[1]
+      ? method === "GET" && !hasQuery
+      : method === "DELETE" && (!hasQuery || url.search === "?unused=1");
   const comments = /^\/api\/v1\/cards\/([^/]+)\/comments$/u.exec(path);
   if (comments)
     return (

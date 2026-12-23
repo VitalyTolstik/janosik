@@ -1,14 +1,15 @@
 import {
   act,
+  cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
+import { afterAll, afterEach, expect, it, vi } from "vitest";
 import {
+  LIMITS,
   mentionHref,
   type AttentionNotificationDto,
   type CommentDto,
@@ -16,12 +17,8 @@ import {
 
 import { api } from "@/api/client";
 import { clearCommentDrafts } from "@/components/board/use-comment-draft";
-import { ThemeProvider } from "@/hooks/use-theme";
-import { I18nProvider } from "@/i18n";
-import { emptyBoard, FakeServer } from "@/test/fake-server";
 import { resetInboxSummary } from "@/utils/inbox-summary-events";
-import DesktopWorkspace from "./DesktopWorkspace";
-import { bindSession } from "./transport";
+import { fixture, openDesktop } from "./card-test-fixture";
 
 vi.hoisted(() => {
   vi.stubEnv("MODE", "desktop");
@@ -59,6 +56,7 @@ vi.mock("@mdxeditor/editor", async (original) => {
         <p>{markdown}</p>
       ) : (
         <input
+          data-testid="mock-mdx-input"
           value={markdown}
           onChange={(event) => onChange?.(event.target.value)}
         />
@@ -81,41 +79,161 @@ afterEach(() => {
 const inbox = "/api/v1/users/me/notifications";
 const comments = "/api/v1/cards/task/comments";
 
-function fixture() {
-  const board = emptyBoard("b", "Project");
-  board.columns = [
-    { id: "todo", title: "Todo", cardIds: ["task"], createdAt: 1 },
-  ];
-  board.cards.task = {
-    id: "task",
-    title: "Local task",
-    labelIds: [],
+it("keeps cancelled uploads reachable after restart and never deletes a file that became referenced", async () => {
+  const server = fixture();
+  const file = (id: string, isInline = true) => ({
+    id,
+    isInline,
+    cardId: "task",
+    uploadedById: "user-1",
+    fileName: id + ".txt",
+    mimeType: "text/plain",
+    sizeBytes: 4,
     createdAt: 1,
-    updatedAt: 2,
-  };
-  return new FakeServer([board]);
-}
-
-async function openDesktop(handle: typeof fetch) {
-  vi.stubGlobal("fetch", handle);
-  vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-  const session = { port: 3848, accessToken: "a".repeat(43) } as const;
-  onTestFinished(bindSession(session));
-  api.setAccessToken(session.accessToken);
-  const owner = await api.me();
-  render(
-    <I18nProvider>
-      <ThemeProvider>
-        <DesktopWorkspace owner={owner} />
-      </ThemeProvider>
-    </I18nProvider>,
+    hasThumbnail: false,
+    hasPoster: false,
+    transcodeStatus: "none",
+  });
+  const unused = Array.from({ length: LIMITS.attachmentsPerCard - 1 }, (_, i) =>
+    file("old-" + i, i !== 0),
   );
-  await screen.findByText("Todo");
-}
+  let total = unused.length;
+  const deletes: string[] = [];
+  let reads = 0;
+  const handle: typeof fetch = async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/v1/cards/task/attachments") {
+      if (init?.method === "POST" && url.search === "?inline=1") {
+        const row = file("draft");
+        unused.unshift(row);
+        total++;
+        return Response.json(row, { status: 201 });
+      }
+      if (url.search === "?detached=1") reads++;
+      return Response.json(url.search ? unused : [], {
+        headers: { "X-Attachment-Count": String(total) },
+      });
+    }
+    if (init?.method === "DELETE") {
+      deletes.push(url.pathname + url.search);
+      if (url.search !== "?unused=1")
+        return new Response(null, { status: 400 });
+      const current = unused.shift()!;
+      // Another writer referenced this file after our last list read.
+      if (current.id === "draft") return Response.json({}, { status: 409 });
+      total--;
+      return Response.json({ status: "ok" });
+    }
+    return server.handle(input, init);
+  };
+  await openDesktop(handle);
+  fireEvent.click(screen.getByTestId("card-title"));
+  fireEvent.click(await screen.findByTestId("activity-toggle"));
+  const composer = within(await screen.findByTestId("comment-input")).getByRole(
+    "textbox",
+  );
+  fireEvent.paste(composer, {
+    clipboardData: {
+      files: [new File(["note"], "draft.txt", { type: "text/plain" })],
+    },
+  });
+  await screen.findByText("draft.txt");
+  const before = reads;
+  fireEvent.click(screen.getByTestId("comment-cancel"));
+  await waitFor(() => expect(reads).toBeGreaterThan(before));
+  expect(deletes).toEqual([]);
+  cleanup();
+  await openDesktop(handle);
+  fireEvent.click(screen.getByTestId("card-title"));
+  fireEvent.click(await screen.findByText("Unused uploads (20)"));
+  expect(screen.getByTestId("card-attachments-upload")).toBeDisabled();
+  // Only the file detached from a description can be restored to it.
+  expect(screen.getAllByTestId("card-attachment-restore")).toHaveLength(1);
+  const confirm = async (fileName: string) => {
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete file " + fileName }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Delete file" }));
+  };
+  await confirm("draft.txt");
+  await screen.findByText("The file is in use and was kept.");
+  await waitFor(() => expect(screen.queryByText("draft.txt")).toBeNull());
+  expect(screen.getByTestId("card-attachments-upload")).toBeDisabled();
+  await confirm("old-0.txt");
+  await waitFor(() =>
+    expect(screen.getByTestId("card-attachments-upload")).toBeEnabled(),
+  );
+  expect(deletes).toEqual([
+    "/api/v1/attachments/draft?unused=1",
+    "/api/v1/attachments/old-0?unused=1",
+  ]);
+  expect(total).toBe(LIMITS.attachmentsPerCard - 1);
+});
+
+it.each([
+  ["image/png", "sample.png", "![sample.png]"],
+  ["text/plain", "sample.txt", "[sample.txt]"],
+])(
+  "pastes the inspected %s filename into the description and a comment",
+  async (mimeType, fileName, label) => {
+    const server = fixture();
+    const uploads: string[] = [];
+    let readAfterSend = false;
+    await openDesktop(async (input, init) => {
+      const url = new URL(String(input));
+      if (
+        url.pathname === "/api/v1/cards/task/attachments" &&
+        url.search === "?detached=1" &&
+        server.commentsByCard.get("task")?.length
+      )
+        readAfterSend = true;
+      if (
+        url.pathname === "/api/v1/cards/task/attachments" &&
+        init?.method === "POST"
+      ) {
+        uploads.push(url.search);
+        return Response.json(
+          {
+            id: "file-" + uploads.length,
+            mimeType,
+            fileName,
+          },
+          { status: 201 },
+        );
+      }
+      return server.handle(input, init);
+    });
+    fireEvent.click(screen.getByTestId("card-title"));
+    const dialog = within(await screen.findByRole("dialog"));
+    const file = new File(["sample"], "sample.cmd", { type: mimeType });
+    const description = await dialog.findByTestId("mock-mdx-input");
+    await act(async () => {
+      fireEvent.paste(description, { clipboardData: { files: [file] } });
+    });
+    fireEvent.blur(description);
+    await waitFor(() =>
+      expect(server.boards.get("b")!.cards.task.description).toContain(
+        label + "(/api/v1/attachments/file-1/content)",
+      ),
+    );
+    fireEvent.click(await dialog.findByTestId("activity-toggle"));
+    const composer = within(
+      await dialog.findByTestId("comment-input"),
+    ).getByRole("textbox");
+    fireEvent.paste(composer, { clipboardData: { files: [file] } });
+    await waitFor(() =>
+      expect(composer).toHaveValue(
+        label + "(/api/v1/attachments/file-2/content)",
+      ),
+    );
+    expect(uploads).toEqual(["?description=1", "?inline=1"]);
+    fireEvent.click(dialog.getByTestId("comment-send"));
+    await waitFor(() => expect(readAfterSend).toBe(true));
+  },
+);
 
 it("retries the same mention after a lost response and reads the saved edit and deletion", async () => {
   const server = fixture();
-  const upload = vi.spyOn(api, "uploadAttachment");
   const commands: string[] = [];
   let saved: CommentDto | undefined;
   let summaries = 0;
@@ -161,10 +279,6 @@ it("retries the same mention after a lost response and reads the saved edit and 
   const input = within(await dialog.findByTestId("comment-input")).getByRole(
     "textbox",
   );
-  fireEvent.paste(input, {
-    clipboardData: { files: [new File(["x"], "x.txt")] },
-  });
-  expect(upload).not.toHaveBeenCalled();
   input.focus();
   fireEvent.keyDown(input, { key: "@" });
   const owner = await screen.findByTestId("mention-option-user-1");

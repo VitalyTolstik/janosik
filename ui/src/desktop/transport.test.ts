@@ -264,12 +264,61 @@ it("only admits card history reads and bounded page parameters", async () => {
       "/api/v1/cards/a%5Cb/activity",
       "/api/v1/cards/a%2Fb/activity",
       "/api/v1/cards/x/comments/activity",
-      "/api/v1/cards/x/attachments",
+      "/api/v1/cards/x/attachments/activity",
       board + "/activity",
       board + "/cards/x/activity",
     ])
       await expect(clientFetch(target)).rejects.toThrow();
     expect(request).toHaveBeenCalledTimes(6);
+  } finally {
+    close();
+  }
+});
+
+it("limits attachment reads, uploads and deletion to the local API contract", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("ok"));
+  vi.stubGlobal("fetch", request);
+  const close = bindSession(session);
+  const files = "/api/v1/cards/x/attachments";
+  const file = "/api/v1/attachments/att-1";
+  try {
+    for (const [method, path] of [
+      ["GET", files + "?inline=1"],
+      ["GET", files + "?detached=1&detached=1"],
+      ["POST", files + "?detached=1"],
+      ["POST", files + "?inline=1&description=1"],
+      ["POST", files + "?description=0"],
+      ["POST", files + "?"],
+      ["DELETE", files],
+      ["POST", "/api/v1/cards/a%2Fb/attachments"],
+      ["GET", "/api/v1/attachments/a%5Cb/content"],
+      ["GET", "/api/v1/attachments/a.mp4/content"],
+      ["GET", "/api/v1/attachments/" + "a".repeat(129) + "/thumbnail"],
+      ["GET", file + "/poster"],
+      ["GET", file + "/thumbnail?path=x"],
+      ["DELETE", file + "/content"],
+      ["GET", file + "/content/extra"],
+      ["DELETE", file + "?force=true"],
+      ["DELETE", file + "?unused=0"],
+      ["DELETE", file + "?unused=1&force=1"],
+      ["DELETE", file + "?unused=1&unused=1"],
+      ["GET", file + "/content?unused=1"],
+    ])
+      await expect(clientFetch(path, { method })).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+    for (const [method, path] of [
+      ["GET", files],
+      ["GET", files + "?detached=1"],
+      ["POST", files],
+      ["POST", files + "?inline=1"],
+      ["POST", files + "?description=1"],
+      ["GET", file + "/content"],
+      ["GET", file + "/thumbnail"],
+      ["DELETE", file],
+      ["DELETE", file + "?unused=1"],
+    ])
+      await clientFetch(path, { method });
+    expect(request).toHaveBeenCalledTimes(9);
   } finally {
     close();
   }

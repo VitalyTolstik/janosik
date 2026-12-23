@@ -92,6 +92,9 @@ impl IntoResponse for WriteError {
         let status =
             StatusCode::from_u16(self.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         let mut response = match self {
+            Self::AttachmentLimit => (
+                status, Json(json!({"code":"attachment_limit","field":"file","limit":crate::db::writer::attachments::LIMIT})),
+            ).into_response(),
             Self::InvalidField(field) => (
                 status, Json(json!({"code":"validation_failed","field":field})),
             ).into_response(),

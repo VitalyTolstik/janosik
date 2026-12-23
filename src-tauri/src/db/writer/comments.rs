@@ -2,6 +2,8 @@
 //! one commit boundary. Comments do not allocate a board-command sequence.
 mod create;
 mod edit;
+mod inline;
+pub(super) use edit::remove_reference;
 mod mentions;
 
 use super::{inbox, trim, Actor, Receipt, Reply, WriteError, MAX_SAFE_INT};

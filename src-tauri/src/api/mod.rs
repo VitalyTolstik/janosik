@@ -3,6 +3,9 @@ mod access;
 #[cfg(test)]
 mod access_tests;
 #[cfg(test)]
+mod attachment_tests;
+mod attachments;
+#[cfg(test)]
 mod batch_tests;
 mod commands;
 #[cfg(test)]
@@ -118,6 +121,7 @@ struct AppState {
     profile: Arc<Profile>,
     access: access::Access,
     counts: reads::ArchiveCounts,
+    uploads: attachments::Limits,
 }
 
 fn problem(status: StatusCode, code: &str) -> Response {
@@ -133,6 +137,7 @@ fn router(profile: Arc<Profile>, session: &DesktopSession) -> Router {
         profile,
         session,
         reads::routes()
+            .merge(attachments::routes())
             .merge(comments::routes())
             .merge(inbox::routes())
             .route(
@@ -155,6 +160,7 @@ fn protect(
         profile,
         access: access::Access::new(session),
         counts: Default::default(),
+        uploads: Default::default(),
     });
     routes
         // Explicit inner layers opt large command envelopes into their own limit.

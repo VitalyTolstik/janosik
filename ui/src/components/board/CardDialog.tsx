@@ -58,6 +58,8 @@ const DescriptionEditor = lazy(() =>
 const MemoDescriptionEditor = memo(DescriptionEditor);
 import { formatDate, useHour12, useI18n } from "@/i18n";
 import { localTransport } from "@/utils/transport-readiness";
+import { notifyAttachmentChange } from "@/desktop/attachments";
+import { useBoardLive } from "@/store/board-live";
 import { useToast } from "@/components/Toast";
 import { LimitCounter } from "@/components/ui/limit-counter";
 import { showRemaining } from "@/utils/limit-format";
@@ -94,6 +96,7 @@ import { QuotaRefusalMessage } from "@/extensions/QuotaRefusalMessage";
 import {
   embedMarkdown,
   appendAttachmentMarkdown,
+  clearAttachmentPreviews,
   hasAttachmentReference,
 } from "@/utils/embedAttachments";
 import type { DescriptionEditorHandle } from "@/components/editor/DescriptionEditor";
@@ -236,11 +239,15 @@ function CardEditor({
     loadCardDetail,
   } = useBoard();
   const { role } = useBoardAccess();
+  const { activity } = useBoardLive();
   const { user } = useAuth();
   // The conflict-draft key is board-scoped (TASK-147 follow-up). `board` is
   // optional in the store; an empty id only happens before a board loads,
   // when this dialog is not really open.
   const boardId = board?.id ?? "";
+  useEffect(() => {
+    if (localTransport && open && cardId) return clearAttachmentPreviews;
+  }, [open, cardId]);
   const draftKey = useCallback(
     (target: string) => JSON.stringify([user?.id ?? null, boardId, target]),
     [user?.id, boardId],
@@ -655,6 +662,8 @@ function CardEditor({
   );
   /** Conflict notice: drop my draft and show the stored description. */
   const reloadDescription = () => {
+    if (cardId)
+      notifyAttachmentChange(activity, boardId, cardId, "attachment_updated");
     descriptionDraftRef.current = null;
     setDescriptionQuota(undefined);
     if (cardId) conflictedDrafts.delete(draftKey(cardId));
@@ -705,12 +714,18 @@ function CardEditor({
           const attachment = await api.uploadAttachment(card.id, file, {
             description: true,
           });
+          notifyAttachmentChange(
+            activity,
+            boardId,
+            card.id,
+            "attachment_added",
+          );
           if (
             editor !== descriptionEditorRef.current ||
             liveCardIdRef.current !== card.id
           )
             return;
-          editor?.insertMarkdown(embedMarkdown(file, attachment.id));
+          editor?.insertMarkdown(embedMarkdown(file, attachment));
           ok += 1;
         } catch (error) {
           if (
@@ -733,7 +748,11 @@ function CardEditor({
                 max: LIMITS.attachmentSize / 1024 / 1024,
               }),
             );
-          } else if (error instanceof ApiError && error.status === 0) {
+          } else if (
+            !localTransport &&
+            error instanceof ApiError &&
+            error.status === 0
+          ) {
             // Offline board: nothing to upload the blob to.
             toast.error(t("card.attachments.pasteOffline"));
             return;
@@ -1948,7 +1967,7 @@ function CardEditor({
                 // leaving the editor.
                 if (!descriptionSync.conflict) flushStagedDescription();
               }}
-              onPasteCapture={localTransport ? undefined : onDescriptionPaste}
+              onPasteCapture={onDescriptionPaste}
             >
               <MemoDescriptionEditor
                 ref={descriptionEditorRef}
@@ -2012,20 +2031,17 @@ function CardEditor({
           }}
         />
 
-        {/* Enable when the desktop attachment routes are available. */}
-        {!localTransport && (
-          <CardAttachments
-            key={`attachments:${card.id}`}
-            cardId={card.id}
-            boardId={board.id}
-            readOnly={readOnly}
-            focusId={focusAttachmentId}
-            onOpenAttachment={onOpenAttachment}
-            onRestoreToDescription={
-              readOnly ? undefined : restoreAttachmentToDescription
-            }
-          />
-        )}
+        <CardAttachments
+          key={`attachments:${card.id}`}
+          cardId={card.id}
+          boardId={board.id}
+          readOnly={readOnly}
+          focusId={focusAttachmentId}
+          onOpenAttachment={onOpenAttachment}
+          onRestoreToDescription={
+            readOnly ? undefined : restoreAttachmentToDescription
+          }
+        />
 
         <CardChecklists
           key={`checklists:${card.id}`}

@@ -51,7 +51,7 @@ fn body<T>(value: Result<Json<Object<T>>, JsonRejection>) -> Result<T, WriteErro
     }
 }
 
-fn idempotency_key(headers: &HeaderMap) -> Result<Option<String>, WriteError> {
+pub(super) fn idempotency_key(headers: &HeaderMap) -> Result<Option<String>, WriteError> {
     let mut keys = headers.get_all("idempotency-key").iter();
     let Some(header) = keys.next() else {
         return Ok(None);

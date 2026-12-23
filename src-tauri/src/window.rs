@@ -55,6 +55,22 @@ pub(crate) fn desktop_bootstrap<R: Runtime>(
         .ok_or("api_not_ready")
 }
 
+#[tauri::command]
+pub(crate) async fn open_video<R: Runtime>(
+    window: WebviewWindow<R>,
+    attachment_id: String,
+) -> Result<(), &'static str> {
+    desktop_bootstrap(window.clone())?;
+    let profile = window
+        .try_state::<std::sync::Arc<crate::profile::Profile>>()
+        .ok_or("api_not_ready")?
+        .inner()
+        .clone();
+    crate::media::open_video(profile, attachment_id)
+        .await
+        .map_err(|_| "video_unavailable")
+}
+
 pub(crate) fn open_main<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<WebviewWindow<R>, Box<dyn std::error::Error>> {

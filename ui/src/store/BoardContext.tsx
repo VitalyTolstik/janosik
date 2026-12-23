@@ -1,4 +1,5 @@
 import { failureRequestId } from "@/utils/failure-diagnostics";
+import { notifyAttachmentChange } from "@/desktop/attachments";
 import {
   isTransportReady,
   localTransport,
@@ -1637,6 +1638,18 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         mergeIssuedKeys(boardId, outcome.issueKeys, outcome.epicIssueNumbers);
         // Same post-commit signal as dispatch: undo/redo writes history rows.
         live.commits.publish(boardId, cardIdsTouchedBy(action));
+        if (
+          localTransport &&
+          action.type === "UPDATE_CARD" &&
+          action.description !== undefined
+        ) {
+          notifyAttachmentChange(
+            live.activity,
+            boardId,
+            action.cardId,
+            "attachment_updated",
+          );
+        }
         realtimeRef.current?.settled(boardId, outcome.seq);
         // Mirrors dispatch: a Done-boundary change can leave a summary
         // target's `blocked` fact stale. Deferred MOVE_CARD/UNARCHIVE_CARD
@@ -2599,11 +2612,15 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   );
 
   // Desktop has no activity stream yet. Refresh card counts and attribution
-  // after confirmed comment writes, respecting the board's command queue.
+  // after confirmed comment and attachment writes, respecting the command queue.
   useEffect(() => {
     if (!localTransport) return;
     return live.activity.subscribe((event) => {
-      if (event.kind.startsWith("comment_")) scheduleRefetch(event.boardId);
+      if (
+        event.kind.startsWith("comment_") ||
+        event.kind.startsWith("attachment_")
+      )
+        scheduleRefetch(event.boardId);
     });
   }, [live, scheduleRefetch]);
 
@@ -3105,6 +3122,25 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         // One coalesced send → one set of side effects (see the ref's note).
         const handled = handledOutcomesRef.current.get(outcome);
         const report = handled ?? { quotaReported: false };
+        // A description can detach or restore a file. A coalesced title
+        // and description still need the description's acknowledgement.
+        if (
+          localTransport &&
+          outcome.ok &&
+          scoped.type === "UPDATE_CARD" &&
+          scoped.description !== undefined &&
+          (scoped.description.includes("/attachments/") ||
+            before?.cards[scoped.cardId]?.description?.includes(
+              "/attachments/",
+            ))
+        ) {
+          notifyAttachmentChange(
+            live.activity,
+            boardId,
+            scoped.cardId,
+            "attachment_updated",
+          );
+        }
         // A quiet title and description can share one server response while
         // retaining distinct drafts. Deliver the refusal to each editor.
         const quota =

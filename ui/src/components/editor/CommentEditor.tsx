@@ -20,7 +20,8 @@ import { api, ApiError } from "@/api/client";
 import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
 import { MentionPicker } from "@/components/board/MentionPicker";
 import { useOpenProfile } from "@/components/board/UserProfileDialog";
-import { useBoardMembersList } from "@/store/board-live";
+import { useBoardLive, useBoardMembersList } from "@/store/board-live";
+import { notifyAttachmentChange } from "@/desktop/attachments";
 import { localTransport } from "@/utils/transport-readiness";
 import { sanitizeMarkdownForImport } from "@/utils/sanitizeMarkdown";
 import { normalizePrivateReferenceMarkdown } from "@/utils/clipboard";
@@ -167,6 +168,7 @@ export const CommentComposerEditor = forwardRef<
   const methodsRef = useRef<MDXEditorMethods | null>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const members = useBoardMembersList(boardId);
+  const { activity } = useBoardLive();
   const mentionListId = useId();
   const [mentionOpen, setMentionOpen] = useState(false);
   const [mentionActiveId, setMentionActiveId] = useState<string | null>(null);
@@ -287,20 +289,18 @@ export const CommentComposerEditor = forwardRef<
     if (files.length === 0) return;
     event.preventDefault();
     event.stopPropagation();
-    if (localTransport) {
-      toast.info(t("desktop.commentPasteUnavailable"));
-      return;
-    }
     pasteQuota.clear();
     void (async () => {
       for (const file of files) {
+        // A cancelled or sent draft unmounts its editor. Do not start the
+        // rest of a multi-file paste for an editor that no longer exists.
+        if (localTransport && !methodsRef.current) return;
         try {
           const attachment = await api.uploadAttachment(cardId, file, {
             inline: true,
           });
-          methodsRef.current?.insertMarkdown(
-            embedMarkdown(file, attachment.id),
-          );
+          notifyAttachmentChange(activity, boardId, cardId, "attachment_added");
+          methodsRef.current?.insertMarkdown(embedMarkdown(file, attachment));
         } catch (error) {
           if (pasteQuota.report(error)) return;
           if (
@@ -313,7 +313,11 @@ export const CommentComposerEditor = forwardRef<
                 max: LIMITS.attachmentSize / 1024 / 1024,
               }),
             );
-          } else if (error instanceof ApiError && error.status === 0) {
+          } else if (
+            !localTransport &&
+            error instanceof ApiError &&
+            error.status === 0
+          ) {
             toast.error(t("card.attachments.pasteOffline"));
             return;
           } else {
