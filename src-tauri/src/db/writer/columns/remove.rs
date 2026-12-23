@@ -4,7 +4,7 @@ use sqlx::SqliteConnection;
 
 /// Deleting the last configured Done column can make another column count as Done.
 /// Preserve the workflow itself so restoring a column revives its rules.
-async fn affected_epics(
+pub(in crate::db::writer) async fn affected_epics(
     db: &mut SqliteConnection,
     board: &str,
     column: &str,

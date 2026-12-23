@@ -176,6 +176,15 @@ impl Run {
         if stamped.rows_affected() != results.len() as u64 {
             return Err(WriteError::Corrupt);
         }
+        sqlx::query(
+            "UPDATE CommandPreimage SET runId=?1 WHERE boardId=?2 AND createdAt=?3
+             AND commandId IN (SELECT id FROM Command WHERE runId=?1)",
+        )
+        .bind(&id)
+        .bind(&self.board)
+        .bind(now)
+        .execute(&mut *db)
+        .await?;
         if let Some(session) = &self.actor.session_id {
             let updated = sqlx::query(
                 "UPDATE AgentSession SET currentRunId=?

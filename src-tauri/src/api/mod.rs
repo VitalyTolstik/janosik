@@ -14,6 +14,8 @@ mod restart_tests;
 mod rules_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod undo_tests;
 
 use crate::{
     profile::Profile,

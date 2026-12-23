@@ -8,17 +8,48 @@ mod tests;
 use super::{
     command::{current_version, Mutation},
     input::{self, id, index, text, trim},
-    Command, WriteError,
+    restore, Command, WriteError,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{types::Json, SqliteConnection};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 const LIST_LIMIT: usize = 20;
 const ITEM_LIMIT: usize = 100;
 
-// Old snapshots may contain empty strings. Restore still has to match the
-// retained row, while new titles and edits must be non-blank.
+#[derive(Deserialize)]
+struct Deletion {
+    index: usize,
+    versions: BTreeMap<String, i64>,
+}
+
+async fn deletion(
+    db: &mut SqliteConnection,
+    board: &str,
+    kind: &str,
+    key: &str,
+    version: i64,
+) -> Result<Deletion, WriteError> {
+    let entity = match kind {
+        "DELETE_CHECKLIST" => "checklist",
+        "DELETE_CHECKLIST_ITEM" => "checklistItem",
+        _ => return Err(WriteError::Corrupt),
+    };
+    let data = restore::metadata(db, board, kind, key)
+        .await?
+        .ok_or(WriteError::RestoreTargetMissing)?;
+    let saved: Deletion = serde_json::from_value(data).map_err(|_| WriteError::Corrupt)?;
+    if saved.versions.get(&format!("{entity}:{key}")) != Some(&version) {
+        return Err(WriteError::VersionConflict(
+            current_version(db, board).await?,
+        ));
+    }
+    Ok(saved)
+}
+
+// Old snapshots may contain empty strings. The server keeps its own text
+// on restore, while new titles and edits must be non-blank.
 fn snapshot_text(value: &Value, max: usize) -> Result<&str, WriteError> {
     value
         .as_str()
@@ -39,6 +70,11 @@ pub(super) fn prepare(cmd: &mut Command, at: i64) -> Result<(), WriteError> {
     let mut action = input::base(cmd, at)?;
     let kind = source["type"].as_str().ok_or(WriteError::Invalid)?;
     action["cardId"] = json!(id(&source["cardId"])?);
+    if matches!(kind, "ADD_CHECKLIST" | "ADD_CHECKLIST_ITEM") {
+        if let Some(redo) = source.get("redo") {
+            action["redo"] = json!(redo.as_bool().ok_or(WriteError::Invalid)?);
+        }
+    }
     if !matches!(kind, "ADD_CHECKLIST" | "RESTORE_CHECKLIST") {
         action["checklistId"] = json!(id(&source["checklistId"])?);
     }
@@ -119,7 +155,9 @@ pub(super) async fn apply(
     .fetch_one(&mut *db)
     .await?;
     if !visible {
-        return if matches!(kind, "RESTORE_CHECKLIST" | "RESTORE_CHECKLIST_ITEM") {
+        return if action["redo"] == true
+            || matches!(kind, "RESTORE_CHECKLIST" | "RESTORE_CHECKLIST_ITEM")
+        {
             Err(WriteError::RestoreTargetMissing)
         } else {
             Ok(Mutation::noop())

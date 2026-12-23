@@ -10,7 +10,6 @@ use super::{
     input::{id, trim},
     Command, WriteError, MAX_SAFE_INT,
 };
-use crate::policy::{Operation, PolicyGate};
 use serde_json::{json, Value};
 use sqlx::SqliteConnection;
 
@@ -23,7 +22,7 @@ pub(super) fn prepare(cmd: &mut Command, at: i64) -> Result<(), WriteError> {
 pub(super) async fn apply(
     db: &mut SqliteConnection,
     cmd: &Command,
-    now: i64,
+    _now: i64,
 ) -> Result<Mutation, WriteError> {
     let a = &cmd.action;
     let at = a["at"].as_i64().ok_or(WriteError::Invalid)?;
@@ -35,7 +34,7 @@ pub(super) async fn apply(
         return Err(WriteError::Invalid);
     }
     match a["type"].as_str() {
-        Some("ADD_EPIC" | "RESTORE_EPIC") => insert(db, cmd, at, now).await,
+        Some("ADD_EPIC" | "RESTORE_EPIC") => insert(db, cmd, at).await,
         Some("SET_CARD_EPIC") => assign(db, cmd, at).await,
         Some("DELETE_EPIC") => delete(db, &cmd.board_id, id(&a["epicId"])?, at).await,
         Some("UPDATE_EPIC" | "SET_EPIC_STATUS") => edit::apply(db, cmd, at).await,
@@ -51,45 +50,48 @@ fn changed(key: &str, version: i64, detail: Value) -> Mutation {
     }
 }
 
-async fn insert(
-    db: &mut SqliteConnection,
-    cmd: &Command,
-    at: i64,
-    now: i64,
-) -> Result<Mutation, WriteError> {
+async fn insert(db: &mut SqliteConnection, cmd: &Command, at: i64) -> Result<Mutation, WriteError> {
     let board = &cmd.board_id;
     let epic = &cmd.action["epic"];
     let key = id(&epic["id"])?;
     let owner = epic["ownerId"].as_str();
-    let retained: Option<(bool, bool, i64, Option<String>)> = sqlx::query_as(
-        "SELECT boardId=?,deletedAt IS NOT NULL,issueNumber,ownerId FROM Epic WHERE id=?",
-    )
-    .bind(board)
-    .bind(key)
-    .fetch_optional(&mut *db)
-    .await?;
+    let retained: Option<(bool, bool, Option<String>)> =
+        sqlx::query_as("SELECT boardId=?,deletedAt IS NOT NULL,ownerId FROM Epic WHERE id=?")
+            .bind(board)
+            .bind(key)
+            .fetch_optional(&mut *db)
+            .await?;
     let restore = cmd.action["type"] == "RESTORE_EPIC";
-    let prior = match retained {
-        Some((true, true, number, previous)) => {
-            if !restore {
-                // A redo also revives a row, so ADD cannot bypass restore policy.
-                PolicyGate::check(db, &cmd.actor, Some(board), Operation::Restore, now).await?;
-            }
+    let redo = cmd.action["redo"] == true;
+    match retained {
+        Some((true, true, previous)) if restore || redo => {
             if owner.is_some_and(|user| user != cmd.actor.user_id)
                 && !(restore && owner == previous.as_deref())
             {
                 return Err(WriteError::Invalid);
             }
-            Some(number)
         }
-        None if restore => return Err(WriteError::RestoreTargetMissing),
+        _ if restore || redo => return Err(WriteError::RestoreTargetMissing),
         Some(_) => return Err(WriteError::IdConflict(current_version(db, board).await?)),
         None if owner.is_some_and(|user| user != cmd.actor.user_id) => {
             return Err(WriteError::Invalid)
         }
-        None => None,
+        None => {}
     };
-    let (title, version, number): (String, i64, i64) = if restore {
+    if redo {
+        let count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM Epic WHERE boardId=? AND deletedAt IS NULL")
+                .bind(board)
+                .fetch_one(&mut *db)
+                .await?;
+        if count >= EPICS_PER_BOARD {
+            return Err(WriteError::Wip(
+                String::new(),
+                current_version(db, board).await?,
+            ));
+        }
+    }
+    let (title, version, number): (String, i64, i64) = if restore || redo {
         // Summary snapshots omit the body and can predate the final edit.
         // Restore the retained row, never a client-supplied snapshot.
         sqlx::query_as(
@@ -116,30 +118,20 @@ async fn insert(
                 current_version(db, board).await?,
             ));
         }
-        // An ADD after undo revives the same identity, including its number.
-        let number = match prior {
-            Some(number) => number,
-            None => sqlx::query_scalar(
-                "UPDATE Board SET lastEpicNumber=max(lastEpicNumber,?2)+1
-                 WHERE id=?1 AND max(lastEpicNumber,?2)<?3 RETURNING lastEpicNumber",
-            )
-            .bind(board)
-            .bind(highest)
-            .bind(MAX_SAFE_INT)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(WriteError::Exhausted)?,
-        };
+        let number: i64 = sqlx::query_scalar(
+            "UPDATE Board SET lastEpicNumber=max(lastEpicNumber,?2)+1
+             WHERE id=?1 AND max(lastEpicNumber,?2)<?3 RETURNING lastEpicNumber",
+        )
+        .bind(board)
+        .bind(highest)
+        .bind(MAX_SAFE_INT)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(WriteError::Exhausted)?;
         sqlx::query_as(
             "INSERT INTO Epic(id,boardId,issueNumber,position,title,description,status,ownerId,
                               startDate,dueDate,createdAt,updatedAt,completedAt)
              VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?11,iif(?7='completed',?11,NULL))
-             ON CONFLICT(id) DO UPDATE SET position=excluded.position,title=excluded.title,
-                description=excluded.description,status=excluded.status,ownerId=excluded.ownerId,
-                startDate=excluded.startDate,dueDate=excluded.dueDate,createdAt=excluded.createdAt,
-                updatedAt=excluded.updatedAt,completedAt=excluded.completedAt,
-                deletedAt=NULL,version=Epic.version+1
-             WHERE Epic.boardId=excluded.boardId AND Epic.deletedAt IS NOT NULL
              RETURNING title,version,issueNumber",
         )
         .bind(key)

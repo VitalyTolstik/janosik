@@ -1,28 +1,57 @@
 use super::*;
 
-/// Only rows deleted with this checklist can participate in its restore.
-/// A separate item deletion keeps its original retention window.
+/// The delete receipt identifies every cascaded child. Earlier item deletes
+/// may share its timestamp, and the UI snapshot can omit or invent children.
 async fn revive_items(
     db: &mut SqliteConnection,
-    snapshot: &Value,
+    board: &str,
+    list: &str,
     deleted: i64,
+    saved: &Deletion,
 ) -> Result<Vec<(String, i64)>, WriteError> {
-    let list = id(&snapshot["id"])?;
-    let items = snapshot["items"].as_array().ok_or(WriteError::Invalid)?;
+    let children: BTreeMap<_, _> = saved
+        .versions
+        .iter()
+        .filter_map(|(key, version)| key.strip_prefix("checklistItem:").map(|id| (id, *version)))
+        .collect();
+    if children.len() > ITEM_LIMIT {
+        return Err(WriteError::Wip(
+            String::new(),
+            current_version(db, board).await?,
+        ));
+    }
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT i.id,i.version FROM json_each(?) j JOIN ChecklistItem i ON i.id=j.key
+         WHERE i.checklistId=? AND i.deletedAt=? ORDER BY i.position,i.id",
+    )
+    .bind(Json(&children))
+    .bind(list)
+    .bind(deleted)
+    .fetch_all(&mut *db)
+    .await?;
+    if rows.len() != children.len() {
+        return Err(WriteError::RestoreTargetMissing);
+    }
+    if rows
+        .iter()
+        .any(|(id, version)| children.get(id.as_str()) != Some(version))
+    {
+        return Err(WriteError::VersionConflict(
+            current_version(db, board).await?,
+        ));
+    }
     let mut versions: Vec<(String, i64)> = sqlx::query_as(
         "UPDATE ChecklistItem AS i SET deletedAt=NULL,position=j.key,version=version+1
          FROM json_each(?) j
-         WHERE i.id=j.value->>'id' AND i.checklistId=? AND i.deletedAt=?
-           AND i.text=j.value->>'text' AND i.done=j.value->>'done'
+         WHERE i.id=j.value->>0 AND i.checklistId=? AND i.deletedAt=? AND i.version=j.value->>1
          RETURNING 'checklistItem:'||id,version",
     )
-    .bind(Json(items))
+    .bind(Json(&rows))
     .bind(list)
     .bind(deleted)
     .fetch_all(db)
     .await?;
-    // Missing or mismatched children roll back the entire writer transaction.
-    if versions.len() != items.len() {
+    if versions.len() != rows.len() {
         return Err(WriteError::RestoreTargetMissing);
     }
     versions.sort_unstable();
@@ -36,25 +65,22 @@ async fn insert(
     restore: bool,
 ) -> Result<Mutation, WriteError> {
     let action = &cmd.action;
-    let snapshot = &action["checklist"];
     let key = if restore {
-        id(&snapshot["id"])?
+        id(&action["checklist"]["id"])?
     } else {
         id(&action["newChecklistId"])?
     };
-    let existing: Option<(bool, Option<i64>, bool)> =
-        sqlx::query_as("SELECT cardId=?,deletedAt,title IS ? FROM Checklist WHERE id=?")
+    let existing: Option<(bool, Option<i64>, String, i64)> =
+        sqlx::query_as("SELECT cardId=?,deletedAt,title,version FROM Checklist WHERE id=?")
             .bind(card)
-            .bind(snapshot["title"].as_str())
             .bind(key)
             .fetch_optional(&mut *db)
             .await?;
-    let deleted = match (restore, existing) {
-        (true, Some((true, Some(stamp), true))) => Some(stamp),
-        (true, Some((true, Some(_), false))) => return Err(WriteError::Invalid),
+    let retained = match (restore || action["redo"] == true, existing) {
+        (true, Some((true, Some(stamp), title, version))) => Some((stamp, title, version)),
         (true, _) => return Err(WriteError::RestoreTargetMissing),
         (false, None) => None,
-        (false, Some((true, None, _))) => return Ok(Mutation::noop()),
+        (false, Some((true, None, ..))) => return Ok(Mutation::noop()),
         (false, _) => {
             return Err(WriteError::IdConflict(
                 current_version(db, &cmd.board_id).await?,
@@ -74,11 +100,15 @@ async fn insert(
         ));
     }
     let mut result = Mutation::default();
-    let version = if let Some(stamp) = deleted {
-        let pos = index(&action["index"])?.min(order.len() as u64) as usize;
-        order.insert(pos, key.to_owned());
-        result.versions = revive_items(db, snapshot, stamp).await?;
-        result.detail = Some(json!({"detail":snapshot["title"]}));
+    let version = if let Some((stamp, title, version)) = retained {
+        let saved = deletion(db, &cmd.board_id, "DELETE_CHECKLIST", key, version).await?;
+        order.insert(saved.index.min(order.len()), key.to_owned());
+        result.versions = revive_items(db, &cmd.board_id, key, stamp, &saved).await?;
+        result.detail = Some(if restore {
+            json!({"detail":title})
+        } else {
+            change("checklist", None, Some(&title))
+        });
         sqlx::query_scalar(
             "UPDATE Checklist SET deletedAt=NULL,version=version+1
              WHERE id=? AND cardId=? AND deletedAt=? RETURNING version",

@@ -38,6 +38,7 @@ import {
 } from "@janosik/shared";
 import { api, ApiError, isApiEnabled } from "@/api/client";
 import { BoardViewProvider } from "@/components/board/BoardViewProvider";
+import { desktopHistoryAction, desktopHistoryVersions } from "@/desktop/undo";
 import type { BoardSlotProps } from "@/extensions/contract";
 import { useSlots, useVisibleBoardPanel } from "@/extensions/slots";
 import {
@@ -682,9 +683,12 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       });
   }, []);
 
-  // Per-board entity versions seen in command responses — the basis for the
-  // undo preconditions that stop a stale undo from clobbering foreign text.
+  // Only successful writes by this client advance the undo guards. Never
+  // adopt a foreign version from a conflict or a refreshed snapshot.
   const versionsRef = useRef(new Map<string, Record<string, number>>());
+  // An unseen writer makes every inverse already on this board suspect,
+  // including newer optimistic edits that are still in the outgoing queue.
+  const historyNeedsSnapshot = useRef(new Set<string>());
 
   // TASK-30 realtime bookkeeping. `seqsRef` is the command seq the local
   // state reflects per board; the bridge in the lazy realtime chunk owns
@@ -767,9 +771,17 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   }, [sync, live]);
 
   const mergeVersions = useCallback(
-    (boardId: string, versions: Record<string, number>) => {
-      if (Object.keys(versions).length === 0) return;
+    (boardId: string, versions: Record<string, number>, changed = true) => {
       const current = versionsRef.current.get(boardId) ?? {};
+      // An incomplete receipt cannot authorize a new desktop history step.
+      // A genuine no-op has no versions and leaves the previous step valid.
+      if (
+        localTransport &&
+        changed &&
+        versions[`board:${boardId}`] === undefined
+      )
+        delete current[`board:${boardId}`];
+      if (Object.keys(versions).length === 0) return;
       Object.assign(current, versions);
       versionsRef.current.set(boardId, current);
     },
@@ -782,15 +794,20 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   );
 
   /**
-   * Version preconditions for an undo/redo command: only text edits carry
-   * them (§7.0). Unknown versions are simply omitted — a fresh session that
-   * has not seen the entity since login plays last-write-wins.
+   * Desktop checks every history write against the last committed board.
+   * Web keeps the text-only preconditions from §7.0.
    */
   const preconditionsFor = useCallback(
     (
       boardId: string,
       action: BoardAction,
     ): Record<string, number> | undefined => {
+      if (localTransport)
+        return desktopHistoryVersions(
+          boardId,
+          action,
+          versionsRef.current.get(boardId),
+        );
       const key = textEntityKey(boardId, action);
       if (key === null) return undefined;
       const version = versionsRef.current.get(boardId)?.[key];
@@ -993,6 +1010,14 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const readModelGenerationRef = useRef(new Map<string, number>());
   const readModelBaselineRef = useRef(
     new Map<string, { seq: number; revision: number }>(),
+  );
+  // SQLite advances aggregateRevision and board.version in the same UPDATE.
+  // The initial summary anchors the first write, even on an existing board.
+  const historyRevision = useCallback(
+    (boardId: string) =>
+      versionsRef.current.get(boardId)?.[`board:${boardId}`] ??
+      readModelBaselineRef.current.get(boardId)?.revision,
+    [],
   );
   const readModelCompleteRef = useRef(new Map<string, boolean>());
   const readModelWarnedRef = useRef(new Set<string>());
@@ -1209,7 +1234,14 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           },
           operation,
         );
-        const previous = stateRef.current.find((board) => board.id === boardId);
+        // A later TOUCH_CARD can stamp stale text with the same clock as
+        // the database. Discard cached details after a gap in our writes.
+        const previous =
+          localTransport &&
+          (historyNeedsSnapshot.current.has(boardId) ||
+            historyRevision(boardId) !== summary.aggregateRevision)
+            ? undefined
+            : stateRef.current.find((board) => board.id === boardId);
         return {
           board: boardFromSummary(summary, previous),
           seq: summary.seq,
@@ -1229,7 +1261,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         throw error;
       }
     },
-    [],
+    [historyRevision],
   );
 
   const startReadModelHydration = useCallback(
@@ -1551,20 +1583,44 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     [sync],
   );
 
+  // While a desktop history request is in flight, a new optimistic push
+  // would clear the redo stack before a rejected undo could restore it.
+  const historyWrite = useRef<{
+    boardId: string;
+    done: Promise<void>;
+    release: () => void;
+  } | null>(null);
+  const finishHistoryWrite = useCallback((boardId: string) => {
+    const active = historyWrite.current;
+    if (active?.boardId !== boardId) return;
+    historyWrite.current = null;
+    active.release();
+  }, []);
+
   /**
    * Undo/redo transport (TASK-29): the inverse command rides the same queue
-   * as ordinary commands, with version preconditions for text so a stale
-   * undo is refused instead of overwriting someone else's edit. Responses
-   * feed the version map for the next precondition.
+   * as ordinary commands. Responses feed the version map for the next
+   * precondition. A missing desktop receipt takes the normal conflict path.
    */
   const sendUndoRedo = useCallback(
     async (boardId: string, action: BoardAction): Promise<SendOutcome> => {
+      if (localTransport) {
+        let release!: () => void;
+        const done = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        historyWrite.current = { boardId, done, release };
+      }
       bumpEpoch(boardId);
-      const outcome = await sync.enqueue(
-        boardId,
-        action,
-        preconditionsFor(boardId, action),
-      );
+      const guards = preconditionsFor(boardId, action);
+      const outcome: SendOutcome =
+        localTransport && guards === undefined
+          ? { ok: false, failure: { kind: "version" } }
+          : await sync.enqueue(
+              boardId,
+              localTransport ? desktopHistoryAction(action) : action,
+              guards,
+            );
       if (outcome.ok) {
         mergeVersions(boardId, outcome.versions);
         mergeIssuedKeys(boardId, outcome.issueKeys, outcome.epicIssueNumbers);
@@ -1583,6 +1639,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         // than the optimistic inverse even when the detail was loaded.
         if (
           action.type === "RESTORE_EPIC" ||
+          (localTransport && action.type.startsWith("RESTORE_")) ||
           (settledBoard !== undefined &&
             affectsBlockedFacts(settledBoard, action))
         ) {
@@ -1612,7 +1669,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const historyGatesRef = useRef(new Map<string, Promise<boolean>>());
   /**
    * Hold undo/redo while optimistic steps can still have their inverses
-   * amended (label deletion or inline epic creation and assignment).
+   * amended or still need the desktop writer's board version.
    * A gate chains on the board's previous one. A failed operation drops a
    * waiting press instead of undoing an unrelated older step.
    */
@@ -1635,8 +1692,18 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     };
   }, []);
   const waitForHistory = useCallback(
-    (boardId: string) => historyGatesRef.current.get(boardId),
-    [],
+    function waitForLatest(boardId: string): Promise<boolean> | undefined {
+      const gate = historyGatesRef.current.get(boardId);
+      if (!localTransport || !gate) return gate;
+      sync.flush(boardId);
+      // Another optimistic edit can reach the top of the stack while this
+      // shortcut waits. Its receipt must be in hand before we pop it.
+      return gate.then((ok) => {
+        if (!ok || historyGatesRef.current.get(boardId) === gate) return ok;
+        return waitForLatest(boardId) ?? true;
+      });
+    },
+    [sync],
   );
 
   const {
@@ -1660,6 +1727,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     ...(serverMode
       ? {
           send: sendUndoRedo,
+          onStepSettled: localTransport ? finishHistoryWrite : undefined,
           onSendFailed: showFailure,
           onUncertain: reconcileUncertainCommand,
           onForeignSkipped,
@@ -2059,6 +2127,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     // A fresh hydration replaces everything: history from a previous data
     // set would describe entities that no longer exist.
     clearHistory();
+    if (localTransport) {
+      versionsRef.current.clear();
+      historyNeedsSnapshot.current.clear();
+    }
     apply({ type: "IMPORT_BOARDS", boards });
     if (boards.length > 0) {
       startReadModelHydration(boards[0].id, firstSummary);
@@ -2392,8 +2464,25 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       if (local === undefined) return "skipped";
       const { board: fresh, seq } = snapshot;
       if (seq < (seqsRef.current.get(boardId) ?? 0)) return "stale";
-      const foreignIds = changedEntityIds(local, fresh);
-      if (foreignIds.length > 0) markForeign(boardId, foreignIds);
+      const own = versionsRef.current.get(boardId)?.[`board:${boardId}`];
+      if (
+        localTransport &&
+        snapshot.summary !== null &&
+        (historyNeedsSnapshot.current.delete(boardId) ||
+          historyRevision(boardId) !== snapshot.summary.aggregateRevision)
+      ) {
+        versionsRef.current.delete(boardId);
+        dropHistory(boardId);
+      } else if (
+        !localTransport ||
+        own === undefined ||
+        own !== snapshot.summary?.aggregateRevision
+      ) {
+        // A matching local receipt confirms the snapshot even if a restored
+        // row has newer stamps than the optimistic inverse.
+        const foreignIds = changedEntityIds(local, fresh);
+        if (foreignIds.length > 0) markForeign(boardId, foreignIds);
+      }
       seqsRef.current.set(boardId, seq);
       syncedAtRef.current.set(boardId, Date.now());
       live.attribution.seed(fresh);
@@ -2405,6 +2494,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       serverMode,
       sync,
       markForeign,
+      dropHistory,
+      historyRevision,
       apply,
       live,
       fetchBoardForHydration,
@@ -2920,11 +3011,11 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // the API afterwards; a refusal rolls the optimistic state back and shows
   // a toast (TASK-29).
   const runDispatch = useCallback(
-    (
+    function submit(
       action: BoardAction,
       opts?: DispatchOptions & { shouldSend?: () => Promise<boolean> },
       releasePreimageGate?: (ok: boolean) => void,
-    ): void | Promise<boolean> => {
+    ): void | Promise<boolean> {
       const boardId =
         (action as { boardId?: string }).boardId ?? activeIdRef.current;
       if (!boardId) return;
@@ -2933,6 +3024,19 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         boardId,
         commandId: (action as { commandId?: string }).commandId ?? createId(),
       } as BoardAction;
+      const active = historyWrite.current;
+      if (active?.boardId === boardId) {
+        return active.done.then(() => {
+          if (
+            !aliveRef.current ||
+            !stateRef.current.some((entry) => entry.id === boardId)
+          ) {
+            releasePreimageGate?.(false);
+            return false;
+          }
+          return submit(scoped, opts, releasePreimageGate) ?? false;
+        });
+      }
       const before = stateRef.current.find((b) => b.id === boardId);
       // Two clicks may await the same preimage. After the first removal,
       // skip the second one before it can lower the degree or enter undo.
@@ -2943,6 +3047,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           (link) => link.id === scoped.linkId,
         )
       ) {
+        releasePreimageGate?.(false);
         return Promise.resolve(false);
       }
       apply(scoped);
@@ -2961,7 +3066,12 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       // so an undo would steal the claim instead of restoring it.
       const undoable = scoped.type !== "CLAIM_CARD";
       const after = stateRef.current.find((b) => b.id === boardId);
-      if (undoable && before !== undefined && after !== before) {
+      if (
+        undoable &&
+        before !== undefined &&
+        after !== before &&
+        !historyNeedsSnapshot.current.has(boardId)
+      ) {
         recordStep(boardId, before, scoped);
       }
       if (!serverMode) return;
@@ -2992,7 +3102,24 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         }
         handledOutcomesRef.current.set(outcome, report);
         if (outcome.ok) {
-          mergeVersions(boardId, outcome.versions);
+          // A receipt that skipped a revision cannot bless older inverses
+          // with another writer's versions. The initial local summary is
+          // the baseline until the first mutating command returns.
+          const previous = historyRevision(boardId);
+          const committed = outcome.versions[`board:${boardId}`];
+          if (
+            localTransport &&
+            committed !== undefined &&
+            (previous === undefined || committed !== previous + 1) &&
+            !historyNeedsSnapshot.current.has(boardId)
+          ) {
+            historyNeedsSnapshot.current.add(boardId);
+            versionsRef.current.delete(boardId);
+            dropHistory(boardId);
+            onForeignSkipped();
+          }
+          if (!historyNeedsSnapshot.current.has(boardId))
+            mergeVersions(boardId, outcome.versions, before !== after);
           mergeIssuedKeys(boardId, outcome.issueKeys, outcome.epicIssueNumbers);
           // TASK-200.9: the lock-consistent DELETE_LABEL snapshot from the
           // command response replaces the optimistic (loaded-cards-only)
@@ -3020,8 +3147,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
             (entry) => entry.id === boardId,
           );
           if (
-            settledBoard !== undefined &&
-            affectsBlockedFacts(settledBoard, scoped)
+            historyNeedsSnapshot.current.has(boardId) ||
+            (settledBoard !== undefined &&
+              affectsBlockedFacts(settledBoard, scoped))
           ) {
             scheduleRefetch(boardId);
           }
@@ -3130,6 +3258,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     [
       apply,
       recordStep,
+      dropHistory,
+      historyRevision,
+      onForeignSkipped,
       serverMode,
       sync,
       mergeVersions,
@@ -3223,14 +3354,20 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       const needed = preimageCardIds(action, board).filter((id) =>
         needsPreimage(cardById(board?.cards, id), reverseTarget),
       );
+      // Include detail preflight in the gate. A shortcut during the GET
+      // belongs to this action, even before its optimistic step exists.
+      const release =
+        serverMode && localTransport ? beginHistoryGate(boardId) : undefined;
       if (!serverMode || needed.length === 0) {
         // Local dispatch must stay synchronous: callers/tests rely on the
         // optimistic state being visible when the handler returns.
-        return runDispatch(action, opts);
+        return runDispatch(action, opts, release);
       }
-      return loadCardDetails(boardId, needed, reverseTarget)
+      const submitted = loadCardDetails(boardId, needed, reverseTarget)
         .then((ok) => (ok ? finish(action) : false))
         .catch(fail);
+      if (release) void submitted.then(release, () => release(false));
+      return submitted;
     },
     [
       serverMode,

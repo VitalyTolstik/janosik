@@ -7,7 +7,7 @@ mod tests;
 use super::{
     command::{current_version, Mutation},
     input::{self, id, index, text, trim},
-    Command, WriteError,
+    restore, Command, WriteError,
 };
 use serde_json::{json, Value};
 use sqlx::{types::Json, SqliteConnection};
@@ -57,7 +57,12 @@ pub(super) fn prepare(cmd: &mut Command, at: i64) -> Result<(), WriteError> {
         action["labelId"] = json!(id(&source["labelId"])?);
     }
     match kind {
-        "ADD_LABEL" | "DELETE_LABEL" => {}
+        "ADD_LABEL" => {
+            if let Some(redo) = source.get("redo") {
+                action["redo"] = json!(redo.as_bool().ok_or(WriteError::Invalid)?);
+            }
+        }
+        "DELETE_LABEL" => {}
         "RENAME_LABEL" => action["name"] = json!(text(&source["name"], 50)?),
         "SET_LABEL_COLOR" => action["color"] = json!(color(&source["color"])?),
         "SET_CARD_LABEL" => {
@@ -101,24 +106,20 @@ async fn insert(
     let board = &cmd.board_id;
     let label = &cmd.action["label"];
     let key = id(&label["id"])?;
-    let name = text(&label["name"], 50)?;
-    let color = color(&label["color"])?;
-    let existing: Option<(bool, bool, bool)> = sqlx::query_as(
-        "SELECT boardId=?,deletedAt IS NOT NULL,name=? AND color=? FROM Label WHERE id=?",
-    )
-    .bind(board)
-    .bind(name)
-    .bind(color)
-    .bind(key)
-    .fetch_optional(&mut *db)
-    .await?;
-    match (restore, existing) {
-        (true, Some((true, true, true))) | (false, None) => {}
-        (true, Some((true, true, false))) => return Err(WriteError::Invalid),
+    let redo = cmd.action["redo"] == true;
+    let existing: Option<(bool, Option<i64>, String, i64)> =
+        sqlx::query_as("SELECT boardId=?,deletedAt,name,version FROM Label WHERE id=?")
+            .bind(board)
+            .bind(key)
+            .fetch_optional(&mut *db)
+            .await?;
+    let retained = match (restore || redo, existing) {
+        (true, Some((true, Some(deleted), name, version))) => Some((name, version, deleted)),
         (true, _) => return Err(WriteError::RestoreTargetMissing),
-        (false, Some((true, false, _))) => return Ok(Mutation::noop()),
+        (false, None) => None,
+        (false, Some((true, None, ..))) => return Ok(Mutation::noop()),
         (false, _) => return Err(WriteError::IdConflict(current_version(db, board).await?)),
-    }
+    };
     let mut ids: Vec<String> = sqlx::query_scalar(
         "SELECT id FROM Label WHERE boardId=? AND deletedAt IS NULL ORDER BY position,id",
     )
@@ -132,11 +133,24 @@ async fn insert(
         ));
     }
     let mut result = Mutation::default();
-    let version = if restore {
-        let pos = index(&cmd.action["index"])?.min(ids.len() as u64) as usize;
-        ids.insert(pos, key.to_owned());
-        assignments::apply(db, cmd, key, &mut result).await?;
-        result.detail = Some(json!({"detail":name}));
+    let version = if let Some((name, version, deleted)) = retained {
+        let data = restore::metadata(db, board, "DELETE_LABEL", key)
+            .await?
+            .ok_or(WriteError::RestoreTargetMissing)?;
+        let saved: assignments::Snapshot =
+            serde_json::from_value(data).map_err(|_| WriteError::Corrupt)?;
+        if saved.versions.get(&format!("label:{key}")) != Some(&version) {
+            return Err(WriteError::VersionConflict(
+                current_version(db, board).await?,
+            ));
+        }
+        assignments::apply(db, cmd, key, &mut result, Some((&saved, deleted))).await?;
+        ids.insert(saved.index.min(ids.len()), key.to_owned());
+        result.detail = Some(if redo {
+            change(None, Some(&name))
+        } else {
+            json!({"detail":name})
+        });
         sqlx::query_scalar(
             "UPDATE Label SET deletedAt=NULL,version=version+1
              WHERE id=? AND boardId=? AND deletedAt IS NOT NULL RETURNING version",
@@ -146,6 +160,8 @@ async fn insert(
         .fetch_one(&mut *db)
         .await?
     } else {
+        let name = text(&label["name"], 50)?;
+        let color = color(&label["color"])?;
         ids.push(key.to_owned());
         result.detail = Some(change(None, Some(name)));
         sqlx::query("INSERT INTO Label(id,boardId,name,color) VALUES(?,?,?,?)")
@@ -194,7 +210,7 @@ pub(super) async fn apply(
     let mut result = Mutation::default();
     let (new_name, new_color, deleted) = match kind {
         "SET_CARD_LABEL" => {
-            assignments::apply(db, cmd, key, &mut result).await?;
+            assignments::apply(db, cmd, key, &mut result, None).await?;
             if result.versions.is_empty() {
                 return Ok(Mutation::noop());
             }
@@ -205,7 +221,7 @@ pub(super) async fn apply(
             return Ok(result);
         }
         "DELETE_LABEL" => {
-            assignments::apply(db, cmd, key, &mut result).await?;
+            assignments::apply(db, cmd, key, &mut result, None).await?;
             result.detail = Some(change(Some(&name), None));
             (
                 name.as_str(),

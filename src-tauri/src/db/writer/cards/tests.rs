@@ -60,7 +60,8 @@ fn validate_wire_fields_before_trimming_or_recording() {
     prepare(&mut cmd, 3).unwrap();
     assert_eq!(
         cmd.action,
-        json!({"type":"ARCHIVE_CARD","cardId":"c","boardId":"b","archivedAt":0,"at":3})
+        json!({"type":"ARCHIVE_CARD","cardId":"c","boardId":"b","archivedAt":0,"at":3,
+            "archivedFromColumnId":"outside","cardUpdatedAt":5})
     );
 }
 
@@ -295,6 +296,11 @@ async fn archive_and_recovery_keep_the_key_and_rollback_when_capacity_or_allocat
          UPDATE [Column] SET wipLimit=1 WHERE id='a'",
     ).execute(db).await?;
     let archive = json!({"type":"ARCHIVE_CARD","archivedAt":42,"archivedFromColumnId":"forged"});
+    assert!(matches!(
+        f.send("forged", archive).await,
+        Err(WriteError::VersionConflict(_))
+    ));
+    let archive = json!({"type":"ARCHIVE_CARD","archivedAt":42});
     let saved = f.send("archive", archive.clone()).await?;
     assert_eq!(saved.response["versions"]["column:b"], 1);
     assert_eq!(

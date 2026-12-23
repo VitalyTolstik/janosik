@@ -49,6 +49,12 @@ fn add(key: &str) -> Value {
         "color":"rose","status":"active","issueNumber":999,"createdAt":0,"updatedAt":1}})
 }
 
+fn redo(key: &str) -> Value {
+    let mut action = add(key);
+    action["redo"] = json!(true);
+    action
+}
+
 fn restore(key: &str) -> Value {
     let mut action = add(key);
     action["type"] = json!("RESTORE_EPIC");
@@ -271,7 +277,7 @@ async fn only_an_authorized_restore_can_exceed_the_live_limit() -> Test {
         run(&mut db, "full", forged).await,
         Err(WriteError::Wip(..))
     ));
-    for action in [restore("e1"), add("e1")] {
+    for action in [restore("e1"), redo("e1")] {
         let mut cmd = command("agent", action);
         cmd.actor.token_id = Some("agent".into());
         assert!(matches!(
@@ -298,14 +304,70 @@ async fn only_an_authorized_restore_can_exceed_the_live_limit() -> Test {
         json!({"type":"DELETE_EPIC","epicId":"e2"}),
     )
     .await?;
-    let redone = run(&mut db, "redo", add("e1")).await?;
-    assert_eq!(redone["epicIssueNumbers"], json!({"e1":1}));
+    assert!(matches!(
+        run(&mut db, "plain", add("e1")).await,
+        Err(WriteError::IdConflict(3))
+    ));
+    assert!(matches!(
+        run(&mut db, "fake", redo("e1")).await,
+        Err(WriteError::RestoreTargetMissing)
+    ));
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT lastEpicNumber FROM Board WHERE id='b'")
             .fetch_one(&mut db)
             .await?,
         201
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn redo_reuses_number_membership_and_retained_fields_once() -> Test {
+    let mut db = setup().await?;
+    let mut create = add("launch");
+    create["epic"]["description"] = json!("Original body");
+    create["epic"]["ownerId"] = json!("owner");
+    create["epic"]["dueDate"] = json!(345);
+    run(&mut db, "create", create.clone()).await?;
+    run(
+        &mut db,
+        "attach",
+        json!({"type":"SET_CARD_EPIC","cardId":"c","epicId":"launch"}),
+    )
+    .await?;
+    run(
+        &mut db,
+        "delete",
+        json!({"type":"DELETE_EPIC","epicId":"launch","at":120}),
+    )
+    .await?;
+    assert!(matches!(
+        run(&mut db, "plain", create.clone()).await,
+        Err(WriteError::IdConflict(3))
+    ));
+    assert!(matches!(
+        run(&mut db, "wrong", redo("launch")).await,
+        Err(WriteError::IdConflict(3))
+    ));
+    let mut retry = create.clone();
+    retry["redo"] = json!(true);
+    retry["at"] = json!(250);
+    let result = run(&mut db, "redo", retry.clone()).await?;
+    assert_eq!(result["seq"], 4);
+    assert_eq!(result["versions"], json!({"board:b":4,"epic:launch":2}));
+    assert_eq!(result["epicIssueNumbers"], json!({"launch":1}));
+    assert!(submit(&mut db, command("redo", retry)).await?.replayed);
+    assert!(matches!(
+        run(&mut db, "redo", create).await,
+        Err(WriteError::IdentityConflict)
+    ));
+    assert!(sqlx::query_scalar::<_,bool>(
+        "SELECT e.deletedAt IS NULL AND e.title='Launch' AND e.description='Original body'
+           AND e.ownerId='owner' AND e.status='active' AND e.dueDate=345
+           AND e.createdAt=100 AND e.updatedAt=100 AND e.position=0 AND e.issueNumber=1
+           AND b.lastEpicNumber=1 AND k.id='c' AND k.version=1 AND (SELECT count(*)=4 FROM Command)
+         FROM Epic e JOIN Board b ON b.id=e.boardId JOIN Card k ON k.epicId=e.id WHERE e.id='launch'"
+    ).fetch_one(&mut db).await?);
     Ok(())
 }
 

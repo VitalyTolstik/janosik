@@ -1,5 +1,8 @@
 use super::*;
-use crate::db::{writer::Actor, MIGRATIONS};
+use crate::db::{
+    writer::{command::apply_at, Actor},
+    MIGRATIONS,
+};
 use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions, Connection};
 
 type Test = Result<(), Box<dyn std::error::Error>>;
@@ -11,7 +14,9 @@ async fn setup() -> Result<SqliteConnection, Box<dyn std::error::Error>> {
         .await?;
     MIGRATIONS.run_direct(None, &mut db, false).await?;
     sqlx::raw_sql(
-        "INSERT INTO Board(id,title,updatedAt) VALUES('b','Board',1),('z','Other',1);
+        "INSERT INTO User(id,email) VALUES('owner','owner@example.invalid');
+         INSERT INTO DesktopProfile(id,ownerId) VALUES(1,'owner');
+         INSERT INTO Board(id,title,updatedAt) VALUES('b','Board',1),('z','Other',1);
          INSERT INTO [Column](id,boardId,title,position,updatedAt) VALUES('c','b','To do',0,1),('x','z','Other',0,1);
          INSERT INTO Card(id,columnId,title,position,updatedAt,acceptanceCriteria,definitionOfDone)
            VALUES('a','c','First',0,5,'[]','[]'),('b','c','Second',1,5,'[]','[]'),('z','x','Foreign',0,1,'[]','[]');
@@ -57,6 +62,20 @@ async fn run(db: &mut SqliteConnection, action: Value, at: i64) -> Result<Mutati
     result
 }
 
+async fn submit(db: &mut SqliteConnection, action: Value, at: i64) -> Result<Value, WriteError> {
+    let mut cmd = command(action);
+    cmd.command_id = format!("request-{at}");
+    cmd.action["at"] = json!(at);
+    let mut tx = db.begin().await?;
+    let result = apply_at(&mut tx, cmd, 100, None).await;
+    if result.is_ok() {
+        tx.commit().await?;
+    } else {
+        tx.rollback().await?;
+    }
+    Ok(result?.response)
+}
+
 #[test]
 fn validate_wire_lengths_and_rebuild_nested_snapshots() {
     let item = json!({"id":"item","text":"First","done":true,"version":55,"checklistId":"foreign"});
@@ -73,6 +92,8 @@ fn validate_wire_lengths_and_rebuild_nested_snapshots() {
     );
     for action in [
         json!({"type":"ADD_CHECKLIST","newChecklistId":"new","title":"😀".repeat(51)}),
+        json!({"type":"ADD_CHECKLIST","newChecklistId":"new","title":"New","redo":"true"}),
+        json!({"type":"ADD_CHECKLIST_ITEM","newItemId":"next","text":"Next","redo":1}),
         json!({"type":"RENAME_CHECKLIST_ITEM","itemId":"x","text":"😀".repeat(251)}),
         json!({"type":"SET_CHECKLIST_ITEM_DONE","itemId":"x","done":"false"}),
         json!({"type":"RESTORE_CHECKLIST","index":0,"checklist":{"id":"x","title":"Steps","items":[item,item]}}),
@@ -145,36 +166,27 @@ async fn writes_change_only_the_scoped_rows_and_stamp_the_card_once() -> Test {
 #[tokio::test]
 async fn restore_requires_retained_children_and_never_reparents_a_row() -> Test {
     let mut db = setup().await?;
-    let first = json!({"id":"first","text":"First","done":true});
-    let last = json!({"id":"last","text":"Last","done":false});
-    let list = json!({"id":"list","title":"Steps","items":[last]});
-    let restore = json!({"type":"RESTORE_CHECKLIST","checklist":list,"index":0});
-    let restore_first = json!({"type":"RESTORE_CHECKLIST_ITEM","index":0,"item":first});
+    let first = json!({"id":"first","text":"Outdated","done":false});
+    let list = json!({"id":"list","title":"Outdated","items":[]});
+    let restore = json!({"type":"RESTORE_CHECKLIST","checklist":list,"index":20});
+    let restore_first = json!({"type":"RESTORE_CHECKLIST_ITEM","index":20,"item":first});
     assert!(matches!(
         run(&mut db, restore.clone(), 9).await,
         Err(WriteError::RestoreTargetMissing)
     ));
-    run(
+    submit(
         &mut db,
         json!({"type":"DELETE_CHECKLIST_ITEM","itemId":"first"}),
         10,
     )
     .await?;
-    let deleted = run(&mut db, json!({"type":"DELETE_CHECKLIST"}), 11).await?;
+    let deleted = submit(&mut db, json!({"type":"DELETE_CHECKLIST"}), 11).await?;
     assert_eq!(
-        deleted.versions,
-        [
-            ("card:a".into(), 2),
-            ("checklist:list".into(), 1),
-            ("checklistItem:last".into(), 1)
-        ]
+        deleted["versions"],
+        json!({"board:b":2,"card:a":2,"checklist:list":1,"checklistItem:last":1})
     );
-    let mut missing = restore.clone();
-    missing["checklist"]["items"] = json!([last,{"id":"purged","text":"Missing","done":false}]);
     for bad in [
-        missing,
         json!({"type":"RESTORE_CHECKLIST","cardId":"b","checklist":list,"index":0}),
-        json!({"type":"RESTORE_CHECKLIST","checklist":{"id":"list","title":"Steps","items":[first]},"index":0}),
         restore_first.clone(),
     ] {
         assert!(matches!(
@@ -191,7 +203,16 @@ async fn restore_requires_retained_children_and_never_reparents_a_row() -> Test 
         .fetch_one(&mut db)
         .await?
     );
-    run(&mut db, restore, 13).await?;
+    let revived = submit(&mut db, restore, 13).await?;
+    assert_eq!(
+        revived["versions"],
+        json!({"board:b":3,"card:a":3,"checklist:list":2,"checklistItem:last":2})
+    );
+    assert!(sqlx::query_scalar::<_,bool>(
+        "SELECT (SELECT title='Steps' AND position=0 AND deletedAt IS NULL FROM Checklist WHERE id='list')
+           AND (SELECT deletedAt IS NOT NULL AND version=1 FROM ChecklistItem WHERE id='first')
+           AND (SELECT text='Last' AND deletedAt IS NULL AND version=2 FROM ChecklistItem WHERE id='last')"
+    ).fetch_one(&mut db).await?);
     let mut wrong = restore_first.clone();
     wrong["cardId"] = json!("b");
     wrong["checklistId"] = json!("other");
@@ -210,9 +231,41 @@ async fn restore_requires_retained_children_and_never_reparents_a_row() -> Test 
         ]
     );
     assert!(sqlx::query_scalar::<_,bool>(
-        "SELECT (SELECT done AND position=0 AND deletedAt IS NULL FROM ChecklistItem WHERE id='first')
+        "SELECT (SELECT text='First' AND done AND position=0 AND deletedAt IS NULL FROM ChecklistItem WHERE id='first')
          AND (SELECT position=1 AND deletedAt IS NULL FROM ChecklistItem WHERE id='last')"
     ).fetch_one(&mut db).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn partial_or_changed_cascades_are_never_committed() -> Test {
+    let mut db = setup().await?;
+    submit(&mut db, json!({"type":"DELETE_CHECKLIST"}), 10).await?;
+    let restore = json!({"type":"RESTORE_CHECKLIST","index":0,"checklist":{"id":"list","title":"Steps","items":[]}});
+    sqlx::query("UPDATE ChecklistItem SET version=version+1 WHERE id='last'")
+        .execute(&mut db)
+        .await?;
+    assert!(matches!(
+        submit(&mut db, restore.clone(), 11).await,
+        Err(WriteError::VersionConflict(1))
+    ));
+    sqlx::query("DELETE FROM ChecklistItem WHERE id='last'")
+        .execute(&mut db)
+        .await?;
+    assert!(matches!(
+        submit(&mut db, restore, 12).await,
+        Err(WriteError::RestoreTargetMissing)
+    ));
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT commandSeq=1 AND (SELECT count(*)=1 FROM Command)
+            AND (SELECT version=1 AND deletedAt=10 FROM Checklist WHERE id='list')
+            AND (SELECT version=1 AND deletedAt=10 FROM ChecklistItem WHERE id='first')
+            AND (SELECT version=1 FROM Card WHERE id='a') FROM DesktopProfile"
+        )
+        .fetch_one(&mut db)
+        .await?
+    );
     Ok(())
 }
 
@@ -262,9 +315,7 @@ async fn even_a_trusted_admin_token_cannot_use_add_to_revive_deleted_metadata() 
 
     let mut db = setup().await?;
     sqlx::raw_sql(
-        "INSERT INTO User(id,email) VALUES('owner','owner@example.invalid');
-         INSERT INTO DesktopProfile(id,ownerId) VALUES(1,'owner');
-         INSERT INTO ApiToken(id,userId,name,tokenHash,boardId,scopePreset,trustedCi)
+        "INSERT INTO ApiToken(id,userId,name,tokenHash,boardId,scopePreset,trustedCi)
            VALUES('token','owner','Test','test','b','admin',1);
          INSERT INTO Label(id,boardId,name,color) VALUES('tag','b','Tag','red');",
     )
@@ -296,7 +347,9 @@ async fn even_a_trusted_admin_token_cannot_use_add_to_revive_deleted_metadata() 
         owner.command_id = format!("delete-{i}");
         owner.action["at"] = json!(5);
         execute(&mut db, &Write::Single(owner, None).encode()?).await?;
-        for (request, key) in [(restore, "restore"), (add, "add")] {
+        let mut redo = add.clone();
+        redo["redo"] = json!(true);
+        for (request, key) in [(restore, "restore"), (add, "add"), (redo, "redo")] {
             let mut agent = command(request);
             agent.command_id = format!("{key}-{i}");
             agent.actor.token_id = Some("token".into());
@@ -305,7 +358,7 @@ async fn even_a_trusted_admin_token_cannot_use_add_to_revive_deleted_metadata() 
             let error = execute(&mut db, &Write::Single(agent, None).encode()?)
                 .await
                 .unwrap_err();
-            if key == "restore" {
+            if key != "add" {
                 assert!(matches!(error, WriteError::ScopeDenied));
             } else {
                 assert!(matches!(error,WriteError::IdConflict(seq) if seq==i as i64+1));
@@ -323,5 +376,120 @@ async fn even_a_trusted_admin_token_cannot_use_add_to_revive_deleted_metadata() 
         .fetch_one(&mut db)
         .await?
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn redo_reclaims_a_slot_without_overwriting_a_later_addition() -> Test {
+    let mut db = setup().await?;
+    for (add, undo, append) in [
+        (
+            json!({"type":"ADD_CHECKLIST","newChecklistId":"new","title":"New"}),
+            json!({"type":"DELETE_CHECKLIST","checklistId":"new"}),
+            json!({"type":"ADD_CHECKLIST","newChecklistId":"another","title":"Another"}),
+        ),
+        (
+            json!({"type":"ADD_CHECKLIST_ITEM","newItemId":"next","text":"Next"}),
+            json!({"type":"DELETE_CHECKLIST_ITEM","itemId":"next"}),
+            json!({"type":"ADD_CHECKLIST_ITEM","newItemId":"another","text":"Another"}),
+        ),
+    ] {
+        let start = if add["type"] == "ADD_CHECKLIST" {
+            10
+        } else {
+            20
+        };
+        let mut redo = add.clone();
+        redo["redo"] = json!(true);
+        for (i, action) in [add, undo, append, redo].into_iter().enumerate() {
+            submit(&mut db, action, start + i as i64).await?;
+        }
+    }
+    assert!(sqlx::query_scalar::<_,bool>(
+        "SELECT (SELECT group_concat(id,',' ORDER BY position,id)='list,new,another' FROM Checklist WHERE cardId='a' AND deletedAt IS NULL)
+            AND (SELECT group_concat(id,',' ORDER BY position,id)='first,last,next,another' FROM ChecklistItem WHERE checklistId='list' AND deletedAt IS NULL)
+            AND (SELECT version=0 AND position=2 FROM Checklist WHERE id='another')
+            AND (SELECT version=0 AND position=3 FROM ChecklistItem WHERE id='another')"
+    ).fetch_one(&mut db).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn successive_redos_restore_the_empty_list_before_its_item_once() -> Test {
+    use crate::db::writer::{execute, Write};
+
+    let mut db = setup().await?;
+    let request = |key: &str, action: Value| {
+        let mut cmd = command(action);
+        cmd.command_id = key.into();
+        cmd.action["at"] = json!(5);
+        Write::Single(cmd, None).encode()
+    };
+    let mut list = json!({"type":"ADD_CHECKLIST","newChecklistId":"new","title":" New "});
+    let mut item =
+        json!({"type":"ADD_CHECKLIST_ITEM","checklistId":"new","newItemId":"next","text":" Next "});
+    for (key, action) in [
+        ("list", list.clone()),
+        ("item", item.clone()),
+        (
+            "undo-item",
+            json!({"type":"DELETE_CHECKLIST_ITEM","checklistId":"new","itemId":"next"}),
+        ),
+        (
+            "undo-list",
+            json!({"type":"DELETE_CHECKLIST","checklistId":"new"}),
+        ),
+    ] {
+        execute(&mut db, &request(key, action)?).await?;
+    }
+    assert!(matches!(
+        execute(&mut db, &request("plain-list", list.clone())?).await,
+        Err(WriteError::IdConflict(4))
+    ));
+    list["redo"] = json!(true);
+    let plain = item.clone();
+    item["redo"] = json!(true);
+    assert!(matches!(
+        execute(&mut db, &request("too-soon", item.clone())?).await,
+        Err(WriteError::RestoreTargetMissing)
+    ));
+    let restored = execute(&mut db, &request("redo-list", list)?).await?;
+    assert_eq!(
+        restored.response["versions"],
+        json!({"board:b":5,"card:a":5,"checklist:new":2})
+    );
+    assert!(sqlx::query_scalar::<_,bool>(
+        "SELECT l.deletedAt IS NULL AND l.position=1 AND l.cardId='a' AND l.title='New'
+           AND i.deletedAt IS NOT NULL AND i.version=1
+         FROM Checklist l JOIN ChecklistItem i ON i.checklistId=l.id WHERE l.id='new' AND i.id='next'"
+    ).fetch_one(&mut db).await?);
+    assert!(matches!(
+        execute(&mut db, &request("plain-item", plain.clone())?).await,
+        Err(WriteError::IdConflict(5))
+    ));
+    let mut wrong_parent = item.clone();
+    wrong_parent["checklistId"] = json!("list");
+    assert!(matches!(
+        execute(&mut db, &request("forged", wrong_parent)?).await,
+        Err(WriteError::IdConflict(5))
+    ));
+    let retry = request("redo-item", item)?;
+    let added = execute(&mut db, &retry).await?;
+    assert_eq!(added.response["seq"], 6);
+    assert_eq!(
+        added.response["versions"],
+        json!({"board:b":6,"card:a":6,"checklist:new":2,"checklistItem:next":2})
+    );
+    assert!(execute(&mut db, &retry).await?.replayed);
+    assert!(matches!(
+        execute(&mut db, &request("redo-item", plain)?).await,
+        Err(WriteError::IdentityConflict)
+    ));
+    assert!(sqlx::query_scalar::<_,bool>(
+        "SELECT deletedAt IS NULL AND checklistId='new' AND position=0 AND text='Next' AND NOT done AND version=2
+            AND (SELECT count(*)=6 FROM Command)
+            AND (SELECT version=0 FROM ChecklistItem WHERE id='first')
+         FROM ChecklistItem WHERE id='next'"
+    ).fetch_one(&mut db).await?);
     Ok(())
 }

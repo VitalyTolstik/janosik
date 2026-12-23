@@ -2,6 +2,7 @@
 //! Read the target through its own column in the writer's transaction. Only
 //! archived cards survive deletion of their old column.
 
+mod archive;
 pub(super) mod edit;
 mod placement;
 #[cfg(test)]
@@ -112,6 +113,20 @@ pub(super) fn prepare(cmd: &mut Command, at: i64) -> Result<(), WriteError> {
         }
         _ => return Err(WriteError::Unsupported),
     }
+    if matches!(
+        source["type"].as_str(),
+        Some("ARCHIVE_CARD" | "UNARCHIVE_CARD")
+    ) {
+        if let Some(raw) = source.get("cardUpdatedAt") {
+            action["cardUpdatedAt"] = json!(raw
+                .as_i64()
+                .filter(|n| n.unsigned_abs() <= 8_640_000_000_000_000)
+                .ok_or(WriteError::Invalid)?);
+        }
+        if source["type"] == "ARCHIVE_CARD" && !source["archivedFromColumnId"].is_null() {
+            action["archivedFromColumnId"] = json!(id(&source["archivedFromColumnId"])?);
+        }
+    }
     cmd.action = action;
     Ok(())
 }
@@ -193,15 +208,18 @@ pub(super) async fn apply(
             if card.archived_at.is_some() {
                 return Ok(Mutation::noop());
             }
-            placement::archive(db, cmd, &card, at, &mut result).await?;
+            stamp = placement::archive(db, cmd, &card, at, &mut result).await?;
         }
         "UNARCHIVE_CARD" => {
             let Some(archived_at) = card.archived_at else {
                 return Ok(Mutation::noop());
             };
-            if !placement::unarchive(db, cmd, &card, archived_at, now, &mut result).await? {
+            let Some(recovered) =
+                placement::unarchive(db, cmd, &card, archived_at, now, &mut result).await?
+            else {
                 return Ok(Mutation::noop());
-            }
+            };
+            stamp = recovered;
         }
         "MOVE_CARD" => {
             let Some(updated) = placement::move_card(db, cmd, &card, at, &mut result).await? else {
