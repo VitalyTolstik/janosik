@@ -1,0 +1,49 @@
+# Janosik Lite
+
+Use Lite for personal boards on one computer. The desktop app includes its own backend and SQLite database. You can start without Docker, a server account or an AI agent.
+
+Download [Janosik Lite 1.1.0](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.0) for your computer. The installed app is named **Janosik**.
+
+- Windows x64 — [EXE](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_x64-setup.exe) · [MSI](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_x64_en-US.msi)
+- macOS Apple Silicon — [DMG](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_aarch64.dmg)
+- Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_amd64.AppImage)
+
+Windows packages are unsigned. The Mac app has an ad hoc signature and is not notarized. Compare the SHA-256 checksum with the file for your platform on the release page.
+
+## Run from source
+
+Install Node.js 24 with npm, Git, Rust via rustup and the [Tauri 2 prerequisites for your system](https://v2.tauri.app/start/prerequisites/). The first build needs internet access to fetch dependencies.
+
+```sh
+git clone https://github.com/VitalyTolstik/janosik.git
+cd janosik
+rustup toolchain install 1.96.0 --profile minimal
+npm ci --include-workspace-root -w ui -w brand -w shared -w mcp
+npm run desktop:dev
+```
+
+Keep the terminal open and use the desktop window. The development build uses a separate profile. To move a board to an installed build, [export a local copy](#move-a-board).
+
+## Create your first board
+
+Open **Templates and board files → Choose a template**. Create a board and add a card. You can read and edit it offline. Lite keeps the board in SQLite and attachments in your profile folder.
+
+## Connect an agent
+
+Lite provides a local Streamable HTTP MCP endpoint while the app is running. To work offline with AI, install a local model and a client that supports Streamable HTTP and bearer authentication. A cloud model still needs internet access and may receive board content from your client.
+
+1. Open **Agents → API keys → Connect a chat client**. Choose Codex, Claude Code or Cursor and a client profile. Select **Copy template** and add the entry to the configuration file shown in Lite. Keep any existing server entries.
+2. Under **API keys**, select **Create key**. Give each client profile its own key. Start with **Observer** on one board to test read access.
+3. In the client’s private environment settings, set the variable named in the template to the key alone, without the `Bearer` prefix. For the primary Codex profile, use `JANOSIK_DESKTOP_CODEX_TOKEN`. Keep the key out of your repository and chat.
+4. Restart the client with Lite open. Check that `janosik_list_boards` appears in the tool list and ask the agent to list your boards.
+
+Start Lite before the client and disable automatic reconnection while Lite is closed. Another process could listen on the same port. Use the exact address shown in Lite, for example `http://127.0.0.1:3847/mcp`. If Lite reports a changed address, it has revoked the previous keys. Update each client’s template and create a fresh key for it.
+
+## Move a board
+
+Open **Templates and board files** in Lite. Transfer one board at a time.
+
+- **Between Lite profiles or computers**, select **Download a local copy**. The `.janosik` file includes attachments and current comments. Lite accepts local copies up to 512 MiB.
+- **Between Lite and a server**, use **Download JSON** in Lite or **Export this board** under [Board menu → Data & backups](./guide/en/user-guide/account.md#data-and-backups) on the server. JSON carries the board without attachment files or comments. Lite accepts a single board up to 12 MiB.
+
+In Lite, select the file and choose **Import as a new board**. On a server, use **Import JSON**. Check the new board before removing the original. The copies stay independent. Neither format transfers history, API keys or pending approvals.
