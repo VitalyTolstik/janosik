@@ -8,18 +8,24 @@
 export function BrandMark({
   size = "default",
 }: {
-  size?: "default" | "large" | "compact";
+  size?: "default" | "large" | "compact" | "desktop";
 }) {
+  const desktop = size === "desktop";
   const large = size === "large";
   const compact = size === "compact";
+  const featherSize = large || desktop ? 26 : compact ? 14 : 20;
   return (
     <div
       className={`janosik-brand-tile relative flex shrink-0 items-center justify-center text-primary-foreground shadow-sm ${large ? "h-12 w-12 rounded-2xl" : compact ? "h-6 w-6 rounded-[7px]" : "h-8 w-8 rounded-lg"}`}
     >
       <svg
-        className={`janosik-feather${large ? " janosik-feather-large" : ""}`}
-        width={large ? 26 : compact ? 14 : 20}
-        height={large ? 26 : compact ? 14 : 20}
+        className={
+          desktop
+            ? undefined
+            : `janosik-feather${large ? " janosik-feather-large" : ""}`
+        }
+        width={featherSize}
+        height={featherSize}
         viewBox="0 0 24 24"
         fill="none"
         aria-hidden
@@ -32,7 +38,7 @@ export function BrandMark({
         </defs>
         <path
           d="M14.086 18.412A2 2 0 0112.67 19H5v-7.672a2 2 0 01.586-1.414L11.75 3.75a6 6 0 118.49 8.49z"
-          fill="url(#janosik-feather-grad)"
+          fill={desktop ? "currentColor" : "url(#janosik-feather-grad)"}
         />
         <path
           d="M16 8 2 22"

@@ -1,6 +1,6 @@
 # Desktop API coverage
 
-The desktop target keeps **92** of the **241** Web method/path pairs. The local router currently mounts **84** of those 92. The renderer permits **63** of the 84. **8** target operations are missing. All **149** excluded pairs are absent from the local router and blocked by the renderer.
+The desktop target keeps **92** of the **241** Web method/path pairs. The local router currently mounts **84** of those 92. The renderer permits **65** of the 84. **8** target operations are missing. All **149** excluded pairs are absent from the local router and blocked by the renderer.
 
 The Web contract column shows the operation ID, authentication alternatives and response status codes from [OpenAPI](../contracts/openapi.yaml). It covers 116 pairs across both tables. `Nest` means the path exists only in a [Web controller](../backend/src). The tables omit the common `/api/v1` prefix. Parameter names are interchangeable for matching. Methods and literal segments must agree.
 
@@ -93,11 +93,11 @@ The following references identify test coverage and remaining manual checks. Rel
 | GET | `/auth/config` | LOCAL | getAuthConfig · public · 200, 429 | reads/mod.rs | yes |
 | GET | `/auth/me` | LOCAL | getCurrentUser · UI + PAT · 200, 401, 429 | reads/mod.rs | yes |
 | GET | `/boards` | REST | listBoards · UI + PAT · 200, 401, 429 | reads/mod.rs | yes |
-| POST | `/boards` | REST | createBoard · UI + PAT · 201, 400, 401, 403, 409, 413, 429, 503 | board_lifecycle.rs | no |
+| POST | `/boards` | REST | createBoard · UI + PAT · 201, 400, 401, 403, 409, 413, 429, 503 | board_lifecycle.rs | yes |
 | POST | `/boards/import` | REST | importBoards · UI + PAT · 200, 201, 400, 401, 403, 409, 413, 429 | transfer.rs | yes |
 | GET | `/boards/ready` | REST | listReadyWork · UI + PAT · 200, 400, 401, 429 | overview.rs | no |
 | GET | `/boards/search` | REST | searchWorkspaceMatches · UI + PAT · 200, 400, 401, 429 | overview.rs | yes |
-| DELETE | `/boards/{boardId}` | REST | deleteBoard · UI + PAT · 200, 401, 403, 404, 409, 429 | board_lifecycle.rs | no |
+| DELETE | `/boards/{boardId}` | REST | deleteBoard · UI + PAT · 200, 401, 403, 404, 409, 429 | board_lifecycle.rs | yes |
 | GET | `/boards/{boardId}` | REST | getBoard · UI + PAT · 200, 304, 401, 403, 404, 429, 503 | overview.rs | yes |
 | GET | `/boards/{boardId}/agent-policy` | REST | getAgentPolicy · UI · 200, 401, 403, 404, 429 | approvals.rs | yes |
 | PATCH | `/boards/{boardId}/agent-policy` | REST | updateAgentPolicy · UI · 200, 400, 401, 403, 404, 409, 429 | approvals.rs | yes |
