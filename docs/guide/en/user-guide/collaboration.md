@@ -105,8 +105,8 @@ account panel. Rows without a target stay plain text.
 
 A plain left click marks the row read and then opens its destination. If the
 read request fails, navigation still proceeds and the next refresh reconciles
-the row. Cmd/Ctrl-click and middle-click intentionally leave the row unread
-while opening it in a new browser tab, so you can read it there later.
+the row. In the web app, Cmd/Ctrl-click and middle-click open the row in a
+new browser tab and leave it unread so you can read it there later.
 
 ### Email and digest settings
 
@@ -295,4 +295,5 @@ dialog or menu is open.
 | This cheat sheet | ? |
 | Close overlay / cancel | Esc |
 
-Ctrl+click, Cmd+click or a middle click on a card opens it in a new tab.
+In the web app, Ctrl+click, Cmd+click or a middle click on a card opens it
+in a new tab.
