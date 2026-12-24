@@ -314,7 +314,7 @@ One example is [PR #457](https://github.com/VitalyTolstik/janosik/pull/457). It 
 
 ## Documentation
 
-Janosik 1.1.1 includes [English](./docs/guide/en/README.md) and [Russian](./docs/guide/ru/README.md) guides and uses `@janosik/mcp@1.1.0`. The [installer](./install.sh) follows the latest stable [application release](https://github.com/VitalyTolstik/janosik/releases/latest).
+Janosik 1.1.2 includes [English](./docs/guide/en/README.md) and [Russian](./docs/guide/ru/README.md) guides and uses `@janosik/mcp@1.1.0`. The [installer](./install.sh) follows the latest stable [application release](https://github.com/VitalyTolstik/janosik/releases/latest).
 
 - **Use Janosik** · [Getting started](./docs/guide/en/getting-started.md) · [User guide](./docs/guide/en/user-guide/index.md) · [Administration](./docs/guide/en/admin/index.md)
 - **Use Janosik Lite** · [First launch](./docs/lite.md) · [Connect an agent](./docs/lite.md#connect-an-agent) · [Move a board](./docs/lite.md#move-a-board)
@@ -474,7 +474,7 @@ Rules worth knowing:
    for entering Done or Admin for board administration. The owner's board
    role, read-only setting, workflow and approval rules still apply. Set an
    expiry. Keep the key in the client's secret store.
-2. For Janosik 1.1.1, use Node.js 24 and configure the stdio client to run
+2. For Janosik 1.1.2, use Node.js 24 and configure the stdio client to run
    `npx -y @janosik/mcp@1.1.0`. For a [local build](./mcp/README.md#quick-start),
    use `node` with the absolute path to `mcp/dist/index.js`.
    Set `JANOSIK_URL` to the instance origin, for example

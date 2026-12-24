@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { boardReducer, validateBoardAction, type Board } from "@janosik/shared";
 
-import fixture from "../../../src-tauri/tests/fixtures/board-commands.json";
+import fixture from "../../../shared/test-fixtures/board-commands.json";
 import { withCardIssueKeys } from "@/store/read-model";
 
 it("matches the desktop command trace against the shared reducer after every write", () => {
