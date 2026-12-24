@@ -17,7 +17,7 @@
 | Janosik | Janosik Lite |
 | --- | --- |
 | Agents take tasks and your team reviews the results. Host shared boards with roles and admin tools on your own Docker server. | Work with AI on your own computer without Docker. Edit your boards offline and connect a local model for offline AI. |
-| **[Self-host Janosik](#self-hosting-with-docker-production)** | **[Download Janosik Lite](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.0)** |
+| **[Self-host Janosik](#self-hosting-with-docker-production)** | **[Download Janosik Lite](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.1)** |
 
 [MCP and skill](#working-with-ai-agents) · [Architecture](#architecture) · [About the author](#about-the-author) · [Documentation](#documentation) · [Lite guide](./docs/lite.md)
 
@@ -40,11 +40,11 @@ When an agent says a task is done, what did it actually check? In Janosik, the a
 
 The desktop app runs its own backend. It stores boards in SQLite and attachments in your local profile folder. You can work on your own or connect an agent through the app’s local HTTP MCP endpoint. Offline AI requires a separate local model.
 
-[Download Janosik Lite 1.1.0](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.0) or [run Lite from source](./docs/lite.md#run-from-source). The app is named **Janosik** after installation.
+[Download Janosik Lite 1.1.1](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.1) or [run Lite from source](./docs/lite.md#run-from-source). The app is named **Janosik** after installation.
 
-- Windows x64 — [EXE](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_x64-setup.exe) · [MSI](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_x64_en-US.msi)
-- macOS Apple Silicon — [DMG](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_aarch64.dmg)
-- Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.0/Janosik_1.1.0_amd64.AppImage)
+- Windows x64 — [EXE](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_x64-setup.exe) · [MSI](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_x64_en-US.msi)
+- macOS Apple Silicon — [DMG](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_aarch64.dmg)
+- Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_amd64.AppImage)
 
 See the [Lite guide](./docs/lite.md) for signing information, offline use and agent setup.
 
@@ -314,7 +314,7 @@ One example is [PR #457](https://github.com/VitalyTolstik/janosik/pull/457). It 
 
 ## Documentation
 
-Janosik 1.1.0 includes [English](./docs/guide/en/README.md) and [Russian](./docs/guide/ru/README.md) guides and uses `@janosik/mcp@1.1.0`. The [installer](./install.sh) follows the latest stable [application release](https://github.com/VitalyTolstik/janosik/releases/latest).
+Janosik 1.1.1 includes [English](./docs/guide/en/README.md) and [Russian](./docs/guide/ru/README.md) guides and uses `@janosik/mcp@1.1.0`. The [installer](./install.sh) follows the latest stable [application release](https://github.com/VitalyTolstik/janosik/releases/latest).
 
 - **Use Janosik** · [Getting started](./docs/guide/en/getting-started.md) · [User guide](./docs/guide/en/user-guide/index.md) · [Administration](./docs/guide/en/admin/index.md)
 - **Use Janosik Lite** · [First launch](./docs/lite.md) · [Connect an agent](./docs/lite.md#connect-an-agent) · [Move a board](./docs/lite.md#move-a-board)
@@ -474,7 +474,7 @@ Rules worth knowing:
    for entering Done or Admin for board administration. The owner's board
    role, read-only setting, workflow and approval rules still apply. Set an
    expiry. Keep the key in the client's secret store.
-2. For Janosik 1.1.0, use Node.js 24 and configure the stdio client to run
+2. For Janosik 1.1.1, use Node.js 24 and configure the stdio client to run
    `npx -y @janosik/mcp@1.1.0`. For a [local build](./mcp/README.md#quick-start),
    use `node` with the absolute path to `mcp/dist/index.js`.
    Set `JANOSIK_URL` to the instance origin, for example

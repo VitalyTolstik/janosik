@@ -6,6 +6,21 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.1]
+
+### Added
+
+- Publish Janosik Lite for Windows x64, macOS Apple Silicon and Linux x64 with local SQLite storage and an embedded HTTP MCP server.
+- Document agent access, approvals, sessions and rollback for personal boards.
+
+### Fixed
+
+- Make board and card settings easier to use in narrow side panels.
+- Highlight the selected column style and show which workflow transition is being edited.
+- Preserve workflow drafts until the user chooses to save or discard them.
+
+The npm package `@janosik/mcp` stays at 1.1.0.
+
 ## [1.1.0]
 
 ### Added
@@ -2128,7 +2143,8 @@ calendar and table views, undo/redo, WIP limits, labels, checklists, links,
 priorities, assignees, due dates, i18n (en/ru) and a NestJS + PostgreSQL
 backend.
 
-[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/VitalyTolstik/janosik/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/VitalyTolstik/janosik/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/VitalyTolstik/janosik/releases/tag/v1.0.1
 [1.0.0]: https://github.com/VitalyTolstik/janosik/releases/tag/v1.0.0
