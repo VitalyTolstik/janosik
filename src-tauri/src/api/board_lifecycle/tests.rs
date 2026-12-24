@@ -238,6 +238,233 @@ async fn owner_can_delete_an_archived_board_without_reopening_it() -> Test {
 }
 
 #[tokio::test]
+async fn board_trash_restores_only_its_cascade_and_rejects_stale_requests() -> Test {
+    let dir = tempdir()?;
+    let s = Site::new(dir.path()).await;
+    let db = &s.profile.pool;
+    let board = format!("boards/{}", s.board);
+    let restore_url = format!("boards/deleted/{}/restore", s.board);
+    for id in ["a", "independent"] {
+        checked(&s, with(s.owner(), &add(&s, 0, id).await), 200).await;
+    }
+    checked(
+        &s,
+        with(
+            s.owner(),
+            &json!({"commandId":"old-delete","action":{
+                "type":"DELETE_CARD","cardId":"independent","at":1
+            }}),
+        ),
+        200,
+    )
+    .await;
+    sqlx::raw_sql(
+        "INSERT INTO AgentSession(id,userId,apiTokenId,boardId,currentCardId)
+            SELECT 'old-session',userId,id,boardId,'a' FROM ApiToken WHERE id='token';
+         INSERT INTO ApprovalRequest(id,boardId,requestedBy,requestedByTokenId,agentSessionId,
+             kind,actionType,summary,plan,planHash,expiresAt,status)
+            SELECT 'old-approval',boardId,userId,id,'old-session','commands','DELETE_CARD',
+                'Fixture','{}','fixture',9999999999999,'approved' FROM ApiToken WHERE id='token';
+         UPDATE Card SET claimedBy=(SELECT ownerId FROM DesktopProfile),
+            claimedByTokenId='token',claimedBySessionId='old-session',leaseUntil=9999999999999 WHERE id='a';
+         INSERT INTO Checklist(id,cardId,title,position) VALUES('list','a','Keep',0);
+         INSERT INTO ChecklistItem(id,checklistId,text,position) VALUES('check','list','Keep',0);",
+    )
+    .execute(db)
+    .await?;
+    let file = upload_text(&s, "").await;
+    let listed = || route(s.owner(), Method::GET, "boards/deleted");
+    let restore = |revision: &Value| {
+        with(
+            route(s.owner(), Method::POST, &restore_url),
+            &json!({"revision":revision}),
+        )
+    };
+    checked(&s, route(s.agent(), Method::GET, "boards/deleted"), 403).await;
+    checked(
+        &s,
+        with(
+            route(s.agent(), Method::POST, &restore_url),
+            &json!({"revision":0}),
+        ),
+        403,
+    )
+    .await;
+    checked(&s, route(s.owner(), Method::DELETE, &board), 200).await;
+    let trash = checked(&s, listed(), 200).await;
+    let row = &trash["items"][0];
+    assert_eq!(row["id"], s.board);
+    assert_eq!(row["restorable"], true);
+    let stamp = row["deletedAt"].as_i64().unwrap();
+    // Even if an independent tombstone has the same SQLite millisecond,
+    // it is outside the recorded cascade membership.
+    sqlx::query("UPDATE Card SET deletedAt=? WHERE id='independent'")
+        .bind(stamp)
+        .execute(db)
+        .await?;
+    for _ in 0..2 {
+        checked(&s, restore(&row["revision"]), 200).await;
+    }
+    assert_eq!(checked(&s, listed(), 200).await["items"], json!([]));
+    let restored: bool = sqlx::query_scalar(
+        "SELECT (SELECT deletedAt IS NULL AND claimedBy IS NULL AND claimedByTokenId IS NULL
+                        AND claimedBySessionId IS NULL AND leaseUntil IS NULL FROM Card WHERE id='a')
+              AND (SELECT deletedAt IS NOT NULL FROM Card WHERE id='independent')
+              AND (SELECT deletedAt IS NULL FROM Checklist WHERE id='list')
+              AND (SELECT deletedAt IS NULL FROM ChecklistItem WHERE id='check')
+              AND (SELECT revokedAt IS NOT NULL FROM ApiToken WHERE id='token')
+              AND (SELECT endedAt IS NOT NULL AND currentCardId IS NULL FROM AgentSession WHERE id='old-session')
+              AND (SELECT status='cancelled' FROM ApprovalRequest WHERE id='old-approval')",
+    )
+    .fetch_one(db)
+    .await?;
+    assert!(restored);
+    let retained = s
+        .send(route(
+            s.owner(),
+            Method::GET,
+            &format!("attachments/{file}/content"),
+        ))
+        .await;
+    assert_eq!(retained.status(), 200);
+    checked(&s, route(s.owner(), Method::DELETE, &board), 200).await;
+    assert_eq!(
+        checked(&s, restore(&row["revision"]), 409).await["code"],
+        "version_conflict"
+    );
+    sqlx::query("UPDATE Board SET deletedAt=1 WHERE id=?")
+        .bind(&s.board)
+        .execute(db)
+        .await?;
+    assert_eq!(checked(&s, listed(), 200).await["items"], json!([]));
+    checked(&s, restore(&row["revision"]), 410).await;
+    s.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn legacy_board_trash_does_not_guess_when_a_deletion_stamp_is_ambiguous() -> Test {
+    let dir = tempdir()?;
+    let s = Site::new(dir.path()).await;
+    checked(&s, with(s.owner(), &add(&s, 0, "a").await), 200).await;
+    checked(
+        &s,
+        route(s.owner(), Method::DELETE, &format!("boards/{}", s.board)),
+        200,
+    )
+    .await;
+    let list = || route(s.owner(), Method::GET, "boards/deleted");
+    let stamp = sqlx::query_scalar::<_, i64>("SELECT deletedAt FROM Board")
+        .fetch_one(&s.profile.pool)
+        .await?;
+    // Mirror the legacy schema's retained state. First, a collision makes
+    // the board visible but cannot safely enable the restore action.
+    sqlx::raw_sql(
+        "DELETE FROM BoardDeletion;
+         UPDATE Command SET payload=json_set(payload,'$.at',createdAt-1);
+         UPDATE Board SET deletedAt=(SELECT max(payload->>'at') FROM Command);",
+    )
+    .execute(&s.profile.pool)
+    .await?;
+    let ambiguous = checked(&s, list(), 200).await;
+    let row = &ambiguous["items"][0];
+    assert_eq!(row["restorable"], false);
+    let restore = || {
+        with(
+            route(
+                s.owner(),
+                Method::POST,
+                &format!("boards/deleted/{}/restore", s.board),
+            ),
+            &json!({"revision":row["revision"]}),
+        )
+    };
+    checked(&s, restore(), 404).await;
+    // Keep a timestamp with no command at that instant for the legacy
+    // successful case. All cascade members still have exactly that stamp.
+    let clear =
+        sqlx::query_scalar::<_, i64>("SELECT max(?1,(SELECT max(createdAt) FROM Command))+1")
+            .bind(stamp)
+            .fetch_one(&s.profile.pool)
+            .await?;
+    for table in ["Board", "[Column]", "Card"] {
+        let query = format!("UPDATE {table} SET deletedAt=?");
+        sqlx::query(sqlx::AssertSqlSafe(query))
+            .bind(clear)
+            .execute(&s.profile.pool)
+            .await?;
+    }
+    assert_eq!(
+        checked(&s, list(), 200).await["items"][0]["restorable"],
+        true
+    );
+    checked(&s, restore(), 200).await;
+    assert!(
+        sqlx::query_scalar::<_, bool>("SELECT deletedAt IS NULL FROM Card WHERE id='a'")
+            .fetch_one(&s.profile.pool)
+            .await?
+    );
+    s.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn deleted_comment_on_an_archived_card_with_a_deleted_origin_can_be_restored() -> Test {
+    let dir = tempdir()?;
+    let s = Site::new(dir.path()).await;
+    let create = add(&s, 0, "a").await;
+    let column = create["action"]["columnId"].as_str().unwrap();
+    checked(&s, with(s.owner(), &create), 200).await;
+    checked(
+        &s,
+        with(
+            route(s.owner(), Method::POST, "cards/a/comments"),
+            &json!({"text":"Keep this comment","commandId":"parked"}),
+        ),
+        201,
+    )
+    .await;
+    checked(&s, route(s.owner(), Method::DELETE, "comments/parked"), 200).await;
+    for (id, action) in [
+        (
+            "archive-card",
+            json!({"type":"ARCHIVE_CARD","cardId":"a","at":1}),
+        ),
+        (
+            "delete-origin",
+            json!({"type":"DELETE_COLUMN","columnId":column,"at":1}),
+        ),
+    ] {
+        checked(
+            &s,
+            with(s.owner(), &json!({"commandId":id,"action":action})),
+            200,
+        )
+        .await;
+    }
+    let list = format!("boards/{}/deleted", s.board);
+    let items = checked(&s, route(s.owner(), Method::GET, &list), 200).await;
+    assert!(items["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|item| item["id"] == "parked"));
+    let restore = format!("{list}/comments/parked/restore");
+    checked(&s, route(s.owner(), Method::POST, &restore), 200).await;
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT m.deletedAt IS NULL AND k.archivedAt IS NOT NULL AND c.deletedAt IS NOT NULL
+         FROM Comment m JOIN Card k ON k.id=m.cardId JOIN [Column] c ON c.id=k.columnId
+         WHERE m.id='parked'"
+        )
+        .fetch_one(&s.profile.pool)
+        .await?
+    );
+    s.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn comment_and_file_restore_require_matching_deletions_and_available_bytes() -> Test {
     let dir = tempdir()?;
     let s = Site::new(dir.path()).await;

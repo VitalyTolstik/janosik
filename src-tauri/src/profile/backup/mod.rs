@@ -23,6 +23,8 @@ type Result<T> = std::result::Result<T, BackupError>;
 pub enum BackupError {
     #[error("desktop_backup_invalid")]
     Invalid,
+    #[error("desktop_backup_missing_original")]
+    MissingOriginal,
     #[error("desktop_backup_no_space")]
     NoSpace,
     #[error("desktop_backup_io")]
@@ -119,9 +121,16 @@ async fn snapshot(conn: &mut SqliteConnection, root: &Path, backups: &Path) -> R
     let inventory = verify::inspect(&db).await?;
     let root = root.to_owned();
     let backups = backups.to_owned();
+    let (staging, mut inventory, uploads, missing) = tokio::task::spawn_blocking(move || {
+        let (uploads, missing) = files::capture_uploads(&root, staging.path(), &inventory)?;
+        Ok::<_, BackupError>((staging, inventory, uploads, missing))
+    })
+    .await??;
+    inventory.without_missing_thumbnails(&missing)?;
+    verify::clear_thumbnails(&db, &missing).await?;
     tokio::task::spawn_blocking(move || {
         fs::File::options().write(true).open(db)?.sync_all()?;
-        files::capture(&root, staging.path(), inventory)?;
+        files::finish_capture(staging.path(), inventory, uploads)?;
         publish(staging, &backups, &cuid2::create_id())
     })
     .await?
@@ -145,11 +154,18 @@ enum Mode<'a> {
     Upgrade(&'a Path),
 }
 
-async fn prepare_database(path: &Path, manifest: &files::Manifest, mode: Mode<'_>) -> Result<()> {
-    let before = verify::inspect(path).await?;
+async fn prepare_database(
+    path: &Path,
+    manifest: &files::Manifest,
+    missing: &[String],
+    mode: Mode<'_>,
+) -> Result<()> {
+    let mut before = verify::inspect(path).await?;
     if !before.matches(manifest) {
         return Err(BackupError::Invalid);
     }
+    before.without_missing_thumbnails(missing)?;
+    verify::clear_thumbnails(path, missing).await?;
     let pool = db::open_staged(path).await?;
     let result = async {
         let mut conn = pool.acquire().await?;
@@ -184,20 +200,20 @@ async fn activate(base: &Path, source: &Path, mode: Mode<'_>) -> Result<PathBuf>
     let staging = Builder::new().prefix(".restore-").tempdir_in(&profiles)?;
     storage::private_dir(staging.path())?;
     let source = source.to_owned();
-    let (staging, manifest) = tokio::task::spawn_blocking(move || {
-        let manifest = files::stage(
+    let (staging, manifest, missing) = tokio::task::spawn_blocking(move || {
+        let (manifest, missing) = files::stage(
             &source,
             staging.path(),
             fs2::available_space(staging.path())?,
         )?;
-        Ok::<_, BackupError>((staging, manifest))
+        Ok::<_, BackupError>((staging, manifest, missing))
     })
     .await??;
     let db = staging.path().join(DATABASE);
     if let Mode::Upgrade(root) = mode {
         crate::shutdown::drafts::carry_to_upgrade(root, staging.path())?;
     }
-    prepare_database(&db, &manifest, mode).await?;
+    prepare_database(&db, &manifest, &missing, mode).await?;
     fs::File::options().write(true).open(db)?.sync_all()?;
     select_staged(base, staging, previous)
 }

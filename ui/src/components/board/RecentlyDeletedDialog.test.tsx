@@ -11,6 +11,8 @@ import { I18nProvider } from "@/i18n";
 const hoisted = vi.hoisted(() => ({
   listDeleted: vi.fn(),
   restoreDeleted: vi.fn(),
+  listDeletedDesktopBoards: vi.fn(),
+  restoreDeletedDesktopBoard: vi.fn(),
 }));
 
 vi.mock("@/api/client", async (importOriginal) => {
@@ -20,16 +22,23 @@ vi.mock("@/api/client", async (importOriginal) => {
     api: {
       listDeleted: hoisted.listDeleted,
       restoreDeleted: hoisted.restoreDeleted,
+      listDeletedDesktopBoards: hoisted.listDeletedDesktopBoards,
+      restoreDeletedDesktopBoard: hoisted.restoreDeletedDesktopBoard,
     },
   };
 });
 
-function renderDialog(slots = prepareSlots({})) {
+function renderDialog(
+  slots = prepareSlots({}),
+  options: { boardId?: string; onBoardRestored?: () => Promise<void> } = {
+    boardId: "b-1",
+  },
+) {
   return render(
     <I18nProvider>
       <ToastProvider>
         <SlotsContext.Provider value={slots}>
-          <RecentlyDeletedDialog open onOpenChange={() => {}} boardId="b-1" />
+          <RecentlyDeletedDialog open onOpenChange={() => {}} {...options} />
         </SlotsContext.Provider>
       </ToastProvider>
     </I18nProvider>,
@@ -82,6 +91,47 @@ describe("RecentlyDeletedDialog", () => {
   beforeEach(() => {
     hoisted.listDeleted.mockReset();
     hoisted.restoreDeleted.mockReset();
+    hoisted.listDeletedDesktopBoards.mockReset();
+    hoisted.restoreDeletedDesktopBoard.mockReset();
+  });
+
+  it("offers board recovery in Lite without an active board and labels unavailable rows", async () => {
+    const { id, title, deletedAt, purgeAt } = card;
+    const board = {
+      type: "boards",
+      id,
+      title,
+      deletedAt,
+      purgeAt,
+      revision: 7,
+      restorable: true,
+    };
+    const unavailable = {
+      ...board,
+      id: "older",
+      title: "Older board",
+      restorable: false,
+    };
+    hoisted.listDeletedDesktopBoards
+      .mockResolvedValueOnce({ ...page, items: [board, unavailable] })
+      .mockResolvedValueOnce({ ...page, items: [unavailable] });
+    hoisted.restoreDeletedDesktopBoard.mockResolvedValue(undefined);
+    const onBoardRestored = vi.fn().mockResolvedValue(undefined);
+    renderDialog(prepareSlots({}), { onBoardRestored });
+    const disabled = await screen.findByRole("button", {
+      name: /restore older board/i,
+    });
+    expect(disabled).toBeDisabled();
+    expect(
+      screen.getByText(/saved data needed to restore/i),
+    ).toBeInTheDocument();
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: /restore retired card/i }));
+    expect(hoisted.restoreDeletedDesktopBoard).toHaveBeenCalledWith(id, 7);
+    expect(onBoardRestored).toHaveBeenCalledOnce();
+    expect(hoisted.listDeleted).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByText(title)).toBeNull());
   });
 
   it("keeps a refused restore in its original row with an explicit retry", async () => {

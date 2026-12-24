@@ -5,6 +5,7 @@ pub(crate) mod attachments;
 pub(crate) mod batch;
 pub(crate) mod board_lifecycle;
 mod cards;
+pub(crate) use cards::at_capacity;
 mod checklists;
 mod claims;
 mod columns;
@@ -299,6 +300,7 @@ enum Write {
     Revert(runs::Revert),
     Transfer(transfer::Import),
     BoardLifecycle(board_lifecycle::Update),
+    PurgeAttachments,
 }
 
 impl Write {
@@ -331,6 +333,7 @@ impl Write {
             | Write::Session(_)
             | Write::Revert(_)
             | Write::Transfer(_)
+            | Write::PurgeAttachments
             | Write::BoardLifecycle(_) => &mut [],
         };
         for command in commands {
@@ -365,6 +368,7 @@ impl Write {
                 | Self::Token(_)
                 | Self::Session(_)
                 | Self::Revert(_)
+                | Self::PurgeAttachments
                 | Self::BoardLifecycle(_) => return Err(WriteError::TooLarge),
             }
         }
@@ -389,6 +393,7 @@ impl Write {
             Self::Revert(revert) => runs::apply(db, revert, now).await,
             Self::Transfer(import) => transfer::apply(db, import, now).await,
             Self::BoardLifecycle(update) => board_lifecycle::apply(db, update, now).await,
+            Self::PurgeAttachments => attachments::purge_expired(db, now).await,
         }
     }
 }
@@ -519,6 +524,14 @@ impl Writer {
 
     pub(crate) fn events(&self) -> &crate::events::Hub {
         &self.hub
+    }
+
+    pub(crate) async fn purge_expired_attachments(
+        &self,
+    ) -> Result<Vec<(String, Option<String>)>, WriteError> {
+        let reply = self.queue.enqueue(Write::PurgeAttachments.encode()?)?;
+        let receipt = reply.await.map_err(|_| WriteError::Closed)??;
+        serde_json::from_value(receipt.response).map_err(|_| WriteError::Corrupt)
     }
 
     #[cfg(test)]

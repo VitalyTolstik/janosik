@@ -1,6 +1,7 @@
 pub(crate) mod api;
 pub mod db;
 mod events;
+mod locale;
 mod media;
 mod notifications;
 pub mod policy;
@@ -18,28 +19,54 @@ async fn start<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     root: &std::path::Path,
 ) -> Result<bool, String> {
-    let Some(listener) = api::listen()
-        .await
-        .map_err(|e| format!("Не удалось открыть локальный порт. {e}"))?
+    use locale::startup;
+    let Some(listener) = api::listen().await.map_err(|e| {
+        format!(
+            "{} ({e})",
+            startup(
+                "Could not open a local port.",
+                "Не удалось открыть локальный порт."
+            )
+        )
+    })?
     else {
         return Ok(false);
     };
     let profile = profile::Profile::open(root)
         .await
-        .map_err(|e| format!("Не удалось открыть профиль. {e}"))?;
+        .map_err(|e| {
+            let message = match e {
+                profile::ProfileError::MissingOriginal => startup(
+                    "An original attachment is missing. Recover the missing file in your profile or restore from an intact backup before retrying.",
+                    "Отсутствует исходный файл вложения. Верните файл в профиль или восстановите данные из полной резервной копии и повторите попытку.",
+                ),
+                _ => startup("Could not open the local profile.", "Не удалось открыть локальный профиль."),
+            };
+            format!("{message} ({e})")
+        })?;
     let profile = std::sync::Arc::new(profile);
     let server = api::serve_profile(listener, profile.clone())
         .await
-        .map_err(|e| format!("Не удалось запустить локальный сервер. {e}"))?;
+        .map_err(|e| {
+            format!(
+                "{} ({e})",
+                startup(
+                    "Could not start the local server.",
+                    "Не удалось запустить локальный сервер."
+                )
+            )
+        })?;
     let tray = tray::install(app).await;
     let stop = server.shutdown_signal();
     app.manage(shutdown::Host::new(app, server, profile.clone(), tray));
-    window::open_main(app).map_err(|_| "Не удалось открыть окно Janosik.".to_owned())?;
-    // Housekeeping may be retried on the next launch. Never gate the window
-    // on directory size, or release the profile lock while cleaning it.
-    tokio::spawn(async move {
-        let _ = media::collect_orphans(&profile, &stop).await;
-    });
+    window::open_main(app).map_err(|_| {
+        startup(
+            "Could not open the Janosik window.",
+            "Не удалось открыть окно Janosik.",
+        )
+        .to_owned()
+    })?;
+    tokio::spawn(media::maintain_uploads(profile, stop));
     Ok(true)
 }
 

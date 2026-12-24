@@ -143,19 +143,24 @@ pub(crate) async fn listen() -> io::Result<Option<AsyncListener>> {
 }
 
 async fn ask_retry() -> bool {
+    use crate::locale::startup;
+    let retry = startup("Retry", "Повторить");
     let answer = AsyncMessageDialog::new()
         .set_title("Janosik Lite")
-        .set_description("Освободите один из портов 3847–3849.")
+        .set_description(startup(
+            "Free one of the ports 3847–3849 and try again.",
+            "Освободите один из портов 3847–3849 и повторите попытку.",
+        ))
         .set_level(MessageLevel::Warning)
         .set_buttons(MessageButtons::OkCancelCustom(
-            "Повторить".into(),
-            "Выйти".into(),
+            retry.into(),
+            startup("Quit", "Выйти").into(),
         ))
         .show()
         .await;
     match answer {
         MessageDialogResult::Ok => true,
-        MessageDialogResult::Custom(text) => text == "Повторить",
+        MessageDialogResult::Custom(text) => text == retry,
         _ => false,
     }
 }

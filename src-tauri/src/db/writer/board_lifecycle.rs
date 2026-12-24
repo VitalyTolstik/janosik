@@ -12,6 +12,35 @@ use std::path::PathBuf;
 
 pub(crate) const RETENTION_DAYS: i64 = 30;
 const DAY: i64 = 86_400_000;
+pub(crate) const RETENTION_MS: i64 = RETENTION_DAYS * DAY;
+
+// Restore in parent-first order; the delete cascade runs in reverse so its
+// predicates still see the live parents. Links can have retained tombstones
+// at either end, so their membership is scoped by board rather than card.
+const MEMBERS: [(&str, &str, &str); 7] = [
+    ("[Column]", "boardId=?2 AND id<>'orphan:'||?2", ""),
+    (
+        "Card",
+        "columnId IN (SELECT id FROM [Column] WHERE boardId=?2)",
+        ",claimedBy=NULL,claimedByTokenId=NULL,claimedBySessionId=NULL,leaseUntil=NULL",
+    ),
+    (
+        "Checklist",
+        "cardId IN (SELECT k.id FROM Card k JOIN [Column] c ON c.id=k.columnId
+                    WHERE c.boardId=?2 AND k.deletedAt IS NULL)",
+        "",
+    ),
+    (
+        "ChecklistItem",
+        "checklistId IN (SELECT l.id FROM Checklist l JOIN Card k ON k.id=l.cardId
+                         JOIN [Column] c ON c.id=k.columnId WHERE c.boardId=?2
+                         AND k.deletedAt IS NULL AND l.deletedAt IS NULL)",
+        "",
+    ),
+    ("CardLink", "boardId=?2", ""),
+    ("Label", "boardId=?2", ""),
+    ("Epic", "boardId=?2", ",version=version+1"),
+];
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Update {
@@ -26,6 +55,10 @@ pub(crate) enum Change {
         key: Option<String>,
     },
     Delete(String),
+    RestoreBoard {
+        board: String,
+        revision: i64,
+    },
     Restore {
         board: String,
         kind: String,
@@ -51,6 +84,7 @@ pub(super) async fn apply(db: &mut SqliteConnection, update: Update, now: i64) -
             PolicyGate::check(db, &actor, Some(&board), Operation::DeleteBoard, now).await?;
             delete_board(db, &actor, &board, now).await
         }
+        Change::RestoreBoard { board, revision } => restore::board(db, &board, revision, now).await,
         Change::Restore {
             board,
             kind,
@@ -91,22 +125,53 @@ async fn delete_board(db: &mut SqliteConnection, actor: &Actor, board: &str, now
             currentRunId=NULL,currentCardId=NULL WHERE boardId=?2 AND endedAt IS NULL",
         "UPDATE ApprovalRequest SET status='cancelled',decidedAt=?1
             WHERE boardId=?2 AND status IN ('pending','approved') AND consumedAt IS NULL",
-        "UPDATE ChecklistItem SET deletedAt=?1 WHERE deletedAt IS NULL AND checklistId IN (
-            SELECT l.id FROM Checklist l JOIN Card k ON k.id=l.cardId JOIN [Column] c ON c.id=k.columnId
-            WHERE c.boardId=?2 AND k.deletedAt IS NULL AND l.deletedAt IS NULL)",
-        "UPDATE Checklist SET deletedAt=?1 WHERE deletedAt IS NULL AND cardId IN (
-            SELECT k.id FROM Card k JOIN [Column] c ON c.id=k.columnId
-            WHERE c.boardId=?2 AND k.deletedAt IS NULL)",
-        "UPDATE CardLink SET deletedAt=?1 WHERE boardId=?2 AND deletedAt IS NULL",
-        "UPDATE Card SET deletedAt=?1,claimedBy=NULL,claimedByTokenId=NULL,
-            claimedBySessionId=NULL,leaseUntil=NULL WHERE deletedAt IS NULL
-            AND columnId IN (SELECT id FROM [Column] WHERE boardId=?2)",
-        "UPDATE [Column] SET deletedAt=?1 WHERE boardId=?2 AND deletedAt IS NULL",
-        "UPDATE Label SET deletedAt=?1 WHERE boardId=?2 AND deletedAt IS NULL",
-        "UPDATE Epic SET deletedAt=?1,version=version+1 WHERE boardId=?2 AND deletedAt IS NULL",
-        "UPDATE Board SET deletedAt=?1 WHERE id=?2 AND deletedAt IS NULL",
     ] {
-        sqlx::query(statement).bind(now).bind(board).execute(&mut *db).await?;
+        sqlx::query(statement)
+            .bind(now)
+            .bind(board)
+            .execute(&mut *db)
+            .await?;
     }
+    let mut members = serde_json::Map::new();
+    for (table, scope, changes) in MEMBERS.into_iter().rev() {
+        // Identifiers and predicates come only from the fixed cascade above.
+        let sql = format!(
+            "UPDATE {table} SET deletedAt=?1{changes}
+                           WHERE deletedAt IS NULL AND ({scope}) RETURNING id"
+        );
+        let ids: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(now)
+            .bind(board)
+            .fetch_all(&mut *db)
+            .await?;
+        members.insert(table.to_owned(), json!(ids));
+    }
+    sqlx::query("INSERT INTO BoardDeletion(boardId,deletedAt,members) VALUES(?,?,?)")
+        .bind(board)
+        .bind(now)
+        .bind(sqlx::types::Json(members))
+        .execute(&mut *db)
+        .await?;
+    set_deleted(db, board, Some(now)).await?;
     ok(false)
+}
+
+async fn set_deleted(
+    db: &mut SqliteConnection,
+    board: &str,
+    deleted: Option<i64>,
+) -> Result<(), WriteError> {
+    let updated = sqlx::query(
+        "UPDATE Board SET deletedAt=?,aggregateRevision=aggregateRevision+1
+         WHERE id=? AND aggregateRevision<?",
+    )
+    .bind(deleted)
+    .bind(board)
+    .bind(super::MAX_SAFE_INT)
+    .execute(db)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err(WriteError::Exhausted);
+    }
+    Ok(())
 }

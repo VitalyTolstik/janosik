@@ -6,6 +6,72 @@ use crate::{
 use sqlx::types::Json;
 use std::path::Path;
 
+pub(super) async fn board(
+    db: &mut SqliteConnection,
+    board: &str,
+    revision: i64,
+    now: i64,
+) -> Reply {
+    let deleted: Option<i64> = sqlx::query_scalar("SELECT deletedAt FROM Board WHERE id=?")
+        .bind(board)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or(WriteError::RestoreTargetMissing)?;
+    let Some(deleted) = deleted else {
+        return ok(true);
+    };
+    if retention_expired(deleted, now) {
+        return Err(WriteError::RetentionExpired);
+    }
+    let (current, restorable) = sqlx::query_as::<_, (i64, bool)>(
+        "SELECT aggregateRevision,restorable FROM BoardTrash WHERE id=?",
+    )
+    .bind(board)
+    .fetch_one(&mut *db)
+    .await?;
+    if !restorable {
+        return Err(WriteError::RestoreTargetMissing);
+    }
+    if current != revision {
+        return Err(WriteError::VersionConflict(
+            command::current_version(db, board).await?,
+        ));
+    }
+    let members = sqlx::query_scalar::<_, Json<Value>>(
+        "SELECT members FROM BoardDeletion WHERE boardId=? AND deletedAt=?",
+    )
+    .bind(board)
+    .bind(deleted)
+    .fetch_optional(&mut *db)
+    .await?;
+    for (table, scope, _) in MEMBERS {
+        // Comments and attachments were hidden by their parents, not marked
+        // deleted by the cascade. Reuse those rows without touching their
+        // own tombstones, access records or the retained command preimages.
+        let ids = match &members {
+            Some(Json(rows)) => Some(rows[table].as_array().ok_or(WriteError::Corrupt)?),
+            None => None,
+        };
+        let sql = format!(
+            "UPDATE {table} SET deletedAt=NULL
+                          WHERE deletedAt=?1 AND ({scope}) AND
+                             (?3 IS NULL OR id IN (SELECT value FROM json_each(?3)))"
+        );
+        sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(deleted)
+            .bind(board)
+            .bind(ids.map(Json))
+            .execute(&mut *db)
+            .await?;
+    }
+    set_deleted(db, board, None).await?;
+    sqlx::query("DELETE FROM BoardDeletion WHERE boardId=?")
+        .bind(board)
+        .execute(db)
+        .await?;
+    ok(false)
+}
+
 pub(super) async fn item(
     db: &mut SqliteConnection,
     actor: &Actor,
@@ -22,7 +88,7 @@ pub(super) async fn item(
             WHERE c.boardId=? AND k.id=?",
         "columns" => "SELECT deletedAt,0 FROM [Column] WHERE boardId=? AND id=? AND id NOT LIKE 'orphan:%'",
         "comments" => "SELECT m.deletedAt,0 FROM Comment m JOIN Card k ON k.id=m.cardId JOIN [Column] c ON c.id=k.columnId
-            WHERE c.boardId=? AND m.id=? AND c.deletedAt IS NULL AND k.deletedAt IS NULL",
+            WHERE c.boardId=? AND m.id=? AND (c.deletedAt IS NULL OR k.archivedAt IS NOT NULL) AND k.deletedAt IS NULL",
         "attachments" => "SELECT a.deletedAt,0 FROM Attachment a JOIN Card k ON k.id=a.cardId
             JOIN [Column] c ON c.id=k.columnId AND c.boardId=a.boardId
             WHERE c.boardId=? AND a.id=? AND c.deletedAt IS NULL AND k.deletedAt IS NULL
@@ -164,7 +230,7 @@ async fn comment_body(
             "SELECT a.id,a.storedName,a.mimeType,a.sizeBytes,a.thumbnailName FROM Attachment a
              JOIN Card k ON a.cardId=k.id JOIN [Column] c ON c.id=k.columnId AND c.boardId=a.boardId
              WHERE a.boardId=? AND a.id IN (SELECT value FROM json_each(?))
-             AND a.deletedAt IS NULL AND k.deletedAt IS NULL AND c.deletedAt IS NULL",
+             AND a.deletedAt IS NULL AND k.deletedAt IS NULL AND (c.deletedAt IS NULL OR k.archivedAt IS NOT NULL)",
         )
         .bind(board)
         .bind(Json(&refs))

@@ -230,8 +230,11 @@ async fn failed_snapshot_releases_queue_and_ordinary_start_skips_backups() -> Te
     let dir = tempdir()?;
     let base = dir.path();
     let p = fixture(base).await?;
-    fs::remove_file(base.join("uploads/thumb.jpg"))?;
-    assert!(p.backup().await.is_err());
+    fs::remove_file(base.join("uploads/saved.jpg"))?;
+    assert!(matches!(
+        p.backup().await,
+        Err(BackupError::MissingOriginal)
+    ));
     tokio::time::timeout(
         std::time::Duration::from_secs(3),
         p.writer().submit(rename(&p, "available").await),
@@ -311,6 +314,65 @@ async fn check_migrated_history(p: &Profile, owner: &str) -> TestResult {
         .fetch_one(&p.pool)
         .await?
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn upgrade_clears_a_missing_thumbnail_only_in_the_validated_copy() -> TestResult {
+    let dir = tempdir()?;
+    let base = dir.path();
+    let owner = create_v1_profile(base).await?;
+    let original_db = fs::read(base.join(DATABASE))?;
+    fs::remove_file(base.join("uploads/thumb.jpg"))?;
+    let p = Profile::open(base).await?;
+    assert_ne!(p.root(), base);
+    check_migrated_history(&p, &owner).await?;
+    assert_eq!(
+        sqlx::query_scalar::<_, Option<String>>("SELECT thumbnailName FROM Attachment")
+            .fetch_one(&p.pool)
+            .await?,
+        None
+    );
+    assert!(fs::read(base.join(DATABASE))? == original_db);
+    assert!(p.backup().await.is_ok());
+    p.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn missing_original_blocks_upgrade_and_leaves_the_source_selected() -> TestResult {
+    let dir = tempdir()?;
+    let base = dir.path();
+    create_v1_profile(base).await?;
+    let original_db = fs::read(base.join(DATABASE))?;
+    fs::remove_file(base.join("uploads/saved.jpg"))?;
+    assert!(matches!(
+        Profile::open(base).await,
+        Err(ProfileError::MissingOriginal)
+    ));
+    assert!(!base.join(POINTER).exists());
+    assert!(fs::read(base.join(DATABASE))? == original_db);
+    assert_eq!(fs::read_dir(base.join("backups"))?.count(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn restore_can_omit_a_thumbnail_from_an_existing_manifest() -> TestResult {
+    let dir = tempdir()?;
+    let p = fixture(dir.path()).await?;
+    let copy = p.backup().await?;
+    p.close().await;
+    fs::remove_file(copy.join("uploads/thumb.jpg"))?;
+    Profile::restore(dir.path(), &copy).await?;
+    let p = Profile::open(dir.path()).await?;
+    assert_eq!(fs::read(p.root().join("uploads/saved.jpg"))?, b"old");
+    assert_eq!(
+        sqlx::query_scalar::<_, Option<String>>("SELECT thumbnailName FROM Attachment")
+            .fetch_one(&p.pool)
+            .await?,
+        None
+    );
+    p.close().await;
     Ok(())
 }
 

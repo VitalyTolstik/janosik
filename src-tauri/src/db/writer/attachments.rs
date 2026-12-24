@@ -295,6 +295,38 @@ struct Stored {
     deleted: bool,
 }
 
+pub(super) async fn purge_expired(db: &mut SqliteConnection, now: i64) -> Reply {
+    // Drop only independently tombstoned attachments past their restore
+    // deadline. Keep any retained undo/revert preimage or active receipt
+    // usable. Recoverable parent rows can still contain old inline links.
+    let removed = sqlx::query_as::<_, (String, Option<String>)>(
+        "DELETE FROM Attachment WHERE id IN (
+           SELECT a.id FROM Attachment a WHERE a.deletedAt<?1
+             AND NOT EXISTS (SELECT 1 FROM CommandPreimage p WHERE p.boardId=a.boardId
+                 AND instr(p.data,'/attachments/'||a.id||'/content')>0)
+             AND NOT EXISTS (SELECT 1 FROM IdempotencyRecord r WHERE r.scope='upload_attachment'
+                 AND r.resourceId=a.id AND r.expiresAt>?2)
+             AND NOT EXISTS (SELECT 1 FROM Card k JOIN [Column] c ON c.id=k.columnId
+                 WHERE c.boardId=a.boardId AND (k.deletedAt IS NULL OR k.deletedAt>=?1)
+                 AND instr(k.description,'/attachments/'||a.id||'/content')>0)
+             AND NOT EXISTS (SELECT 1 FROM Comment m JOIN Card k ON k.id=m.cardId
+                 JOIN [Column] c ON c.id=k.columnId WHERE c.boardId=a.boardId
+                 AND (m.deletedAt IS NULL OR m.deletedAt>=?1)
+                 AND (k.deletedAt IS NULL OR k.deletedAt>=?1)
+                 AND instr(m.text,'/attachments/'||a.id||'/content')>0)
+           ORDER BY a.deletedAt,a.id LIMIT 64
+         ) RETURNING storedName,thumbnailName",
+    )
+    .bind(now.saturating_sub(super::board_lifecycle::RETENTION_MS))
+    .bind(now)
+    .fetch_all(db)
+    .await?;
+    Ok(Receipt {
+        response: json!(removed),
+        replayed: removed.is_empty(),
+    })
+}
+
 async fn remove(
     db: &mut SqliteConnection,
     actor: &Actor,

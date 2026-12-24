@@ -52,6 +52,7 @@ import type {
   CreateShareRequest,
   CreateUserTokenRequest,
   CreateUserTokenResponse,
+  DeletedBoardItemDto,
   DeletedBoardItemsDto,
   DeletedItemType,
   DeleteAccountRequest,
@@ -341,6 +342,12 @@ async function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
  */
 export type RefreshFailureReason =
   "anonymous" | "offline" | "server" | "rateLimited";
+
+export type DeletedDesktopBoard = Omit<DeletedBoardItemDto, "type"> & {
+  type: "boards";
+  revision: number;
+  restorable: boolean;
+};
 
 export class ApiClient {
   private accessToken: string | null = null;
@@ -1482,10 +1489,26 @@ export class ApiClient {
     boardId: string,
     type: DeletedItemType,
     itemId: string,
-  ): Promise<{ status: "ok" }> {
-    return this.request<{ status: "ok" }>(
+  ): Promise<{ status: "ok"; unavailableAttachmentIds?: string[] }> {
+    return this.request(
       `/boards/${encodeURIComponent(boardId)}/deleted/${type}/${encodeURIComponent(itemId)}/restore`,
       { method: "POST", body: {} },
+    );
+  }
+
+  listDeletedDesktopBoards(): Promise<
+    Omit<DeletedBoardItemsDto, "items"> & { items: DeletedDesktopBoard[] }
+  > {
+    return this.request("/boards/deleted");
+  }
+
+  restoreDeletedDesktopBoard(boardId: string, revision: number): Promise<void> {
+    return this.request(
+      `/boards/deleted/${encodeURIComponent(boardId)}/restore`,
+      {
+        method: "POST",
+        body: { revision },
+      },
     );
   }
 

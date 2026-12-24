@@ -154,6 +154,41 @@ async fn cleanup_is_deferred_batched_and_skips_active_or_recoverable_files() -> 
         media::collect_orphans(&s.profile, &Default::default()).await?;
         assert_eq!(files(&s), expected);
     }
+    let id = item["id"].as_str().unwrap();
+    sqlx::query("UPDATE Attachment SET deletedAt=1 WHERE id=?")
+        .bind(id)
+        .execute(&s.profile.pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO CommandPreimage(commandId,boardId,data)
+         SELECT 'retained-undo',boardId,json_object('description',?1) FROM Attachment WHERE id=?2",
+    )
+    .bind(format!("/api/v1/attachments/{id}/content"))
+    .bind(id)
+    .execute(&s.profile.pool)
+    .await?;
+    assert!(s
+        .profile
+        .writer()
+        .purge_expired_attachments()
+        .await?
+        .is_empty());
+    sqlx::query("DELETE FROM CommandPreimage WHERE commandId='retained-undo'")
+        .execute(&s.profile.pool)
+        .await?;
+    assert_eq!(
+        s.profile.writer().purge_expired_attachments().await?.len(),
+        1
+    );
+    assert!(s
+        .profile
+        .writer()
+        .purge_expired_attachments()
+        .await?
+        .is_empty());
+    media::collect_orphans(&s.profile, &Default::default()).await?;
+    expected.retain(|name| *name != original && *name != thumb);
+    assert_eq!(files(&s), expected);
     assert_eq!(fs::read(uploads.join("notes.txt"))?, b"user");
     drop(partial);
     s.close().await;

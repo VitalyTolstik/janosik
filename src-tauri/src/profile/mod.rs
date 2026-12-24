@@ -28,6 +28,8 @@ pub enum ProfileError {
     Incomplete,
     #[error("desktop_profile_recovery_required")]
     Recovery,
+    #[error("desktop_backup_missing_original")]
+    MissingOriginal,
     #[error(transparent)]
     Open(#[from] db::OpenError),
     #[error("desktop_profile_initialization_failed")]
@@ -63,7 +65,10 @@ impl Profile {
             Err(db::OpenError::BackupRequired) => {
                 root = backup::upgrade(base, &root)
                     .await
-                    .map_err(|_| ProfileError::Recovery)?;
+                    .map_err(|error| match error {
+                        backup::BackupError::MissingOriginal => ProfileError::MissingOriginal,
+                        _ => ProfileError::Recovery,
+                    })?;
                 db::open_existing(&root.join("janosik.db")).await?
             }
             result => result?,

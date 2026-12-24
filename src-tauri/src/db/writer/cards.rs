@@ -5,6 +5,7 @@
 mod archive;
 pub(super) mod edit;
 mod placement;
+pub(crate) use placement::at_capacity;
 #[cfg(test)]
 mod tests;
 

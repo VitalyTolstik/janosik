@@ -82,8 +82,17 @@ export class Recovery {
     if (!this.active) void this.flush().catch(this.onFailure);
   };
 
-  async flush(): Promise<void> {
-    if (this.saved !== this.revision) await this.load();
+  async flush(allowUnreadCopy = false): Promise<void> {
+    if (this.saved !== this.revision) {
+      try {
+        await this.load();
+      } catch (error) {
+        // Only after the editor drain confirmed persistence: an old unreadable
+        // copy must stay on disk, but it is no longer blocking current edits.
+        if (allowUnreadCopy && this.rows.size === 0) return;
+        throw error;
+      }
+    }
     while (this.saved !== this.revision) {
       if (!this.active) {
         const revision = this.revision;
@@ -187,7 +196,7 @@ export function lifecycle(
       let saved = false;
       try {
         const ready = await local.drain();
-        await recovery.flush();
+        await recovery.flush(ready);
         saved = ready;
       } catch {
         // Keep the window and the in-memory draft alive when storage fails.

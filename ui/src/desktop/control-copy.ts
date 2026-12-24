@@ -14,6 +14,8 @@ export const controlCopy = {
     failure:
       "Some edits could not be saved. Check free space and review your changes before retrying.",
     recovery: "Recovered drafts",
+    unreadableCopy:
+      "An earlier draft copy could not be read. It was kept. You can still quit after saving your current edits.",
     hint: "Copy the text back into the editor. Nothing is submitted automatically.",
     discard: "Discard this copy",
     title: "Card title",
@@ -38,6 +40,8 @@ export const controlCopy = {
     failure:
       "Часть правок не сохранена. Проверьте свободное место и свои изменения перед повторной попыткой.",
     recovery: "Восстановленные черновики",
+    unreadableCopy:
+      "Не удалось прочитать старую копию черновиков. Она сохранена. Сохраните текущие изменения, чтобы выйти.",
     hint: "Скопируйте текст в редактор. Приложение не отправляет черновики автоматически.",
     discard: "Удалить эту копию",
     title: "Заголовок карточки",

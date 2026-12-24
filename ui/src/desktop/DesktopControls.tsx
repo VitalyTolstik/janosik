@@ -101,7 +101,10 @@ export function DesktopControls() {
         if (!active) return;
       }
       setHost({ invoke, recovery, status });
-      const prior = await recovery.load();
+      const prior = await recovery.load().catch(() => {
+        if (active) toast.error(messages.current.unreadableCopy);
+        return [];
+      });
       if (active && prior.length) {
         setDrafts(prior);
         setOpen(true);

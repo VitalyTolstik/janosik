@@ -19,6 +19,7 @@ pub(super) struct Params {
 struct Page {
     boards: Vec<Value>,
     cards: Vec<SqlJson<Value>>,
+    next_expiry: Option<i64>,
 }
 
 async fn load(
@@ -64,17 +65,28 @@ async fn load(
         }
         boards.push(json!({"id":board["id"],"title":board["title"],"archived":board["archived"],"seq":board["seq"]}));
     }
-    let cards = if initial.is_empty() {
+    let candidates = if initial.is_empty() {
         vec![]
     } else {
-        sqlx::query_scalar::<_, SqlJson<Value>>(include_str!("ready/cards.sql"))
+        sqlx::query_as::<_, (Option<i64>, SqlJson<Value>)>(include_str!("ready/cards.sql"))
             .bind(SqlJson(initial))
             .bind(SqlJson(done))
             .bind(limit as i64)
             .fetch_all(db)
             .await?
     };
-    Ok(Page { boards, cards })
+    // Ready rows sort first, followed by the nearest eligible lease expiry.
+    let next_expiry = candidates.iter().find_map(|(expiry, _)| *expiry);
+    let cards = candidates
+        .into_iter()
+        .take_while(|(expiry, _)| expiry.is_none())
+        .map(|(_, card)| card)
+        .collect();
+    Ok(Page {
+        boards,
+        cards,
+        next_expiry,
+    })
 }
 
 pub(super) async fn workspace(
@@ -134,11 +146,13 @@ pub(super) async fn board(
     };
     let deadline = Instant::now() + Duration::from_millis(wait);
     let mut previous = snap.seq;
-    let mut resync = false;
-    // Recheck the sequence immediately after subscribing. No commit can
-    // disappear in the gap between the initial read and the first wait.
+    let mut fresh = true;
+    let mut next_expiry = page.next_expiry;
+    // Check again after subscribing, including wall-clock changes without a
+    // command. Time-driven reads must bypass the sequence/revision cache.
     loop {
         let mut current = reads::snapshot(&state, &principal, &board).await?;
+        let sampled = Instant::now();
         let now = sqlx::query_scalar("SELECT CAST(unixepoch('subsec')*1000 AS INTEGER)")
             .fetch_one(&mut *current.tx)
             .await?;
@@ -151,11 +165,15 @@ pub(super) async fn board(
         )
         .await?;
         let seq = current.seq;
-        if Instant::now() >= deadline {
-            current.tx.commit().await?;
-            return reply(None, seq, limit, true);
-        }
-        if resync || (seq > previous && relevant(&mut current.tx, &board, previous, seq).await?) {
+        let timed_out = Instant::now() >= deadline;
+        if fresh || timed_out || next_expiry.is_some_and(|expiry| expiry <= now) {
+            let refreshed = load(&mut current.tx, Some(&board), limit).await?;
+            if refreshed.available()? {
+                current.tx.commit().await?;
+                return reply(Some(&refreshed), seq, limit, true);
+            }
+            next_expiry = refreshed.next_expiry;
+        } else if seq > previous && relevant(&mut current.tx, &board, previous, seq).await? {
             // Access is checked on this reader's own snapshot, including
             // when a different authorized reader materialized the page.
             let slot = waiters.slot(&board, seq, current.revision)?;
@@ -166,14 +184,24 @@ pub(super) async fn board(
                 current.tx.commit().await?;
                 return reply(Some(refreshed), seq, limit, true);
             }
+            next_expiry = refreshed.next_expiry;
         }
         previous = seq;
         current.tx.commit().await?;
-        resync = loop {
+        if timed_out {
+            return reply(None, seq, limit, true);
+        }
+        let wake = next_expiry
+            .map(|expiry| {
+                sampled
+                    + Duration::from_millis(expiry.saturating_sub(now).clamp(1, wait as i64) as u64)
+            })
+            .map_or(deadline, |expiry| expiry.min(deadline));
+        fresh = loop {
             tokio::select! {
                 biased;
                 _=state.lifecycle.stop.cancelled()=>return Err(WriteError::Closed),
-                _=tokio::time::sleep_until(deadline)=>break false,
+                _=tokio::time::sleep_until(wake)=>break true,
                 event=sub.recv()=>match event{
                     Delivery::Json(_)=>continue,
                     Delivery::Command(seq) if seq<=previous=>continue,

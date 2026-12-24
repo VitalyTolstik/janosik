@@ -257,6 +257,88 @@ fn candidate(name: &str) -> bool {
     id.is_some_and(|s| !s.starts_with(SESSION.as_str()))
 }
 
+pub(crate) async fn maintain_uploads(
+    profile: std::sync::Arc<crate::profile::Profile>,
+    stop: CancellationToken,
+) {
+    use std::time::Duration;
+    while !stop.is_cancelled() {
+        // Bound the cleanup work and yield to foreground writes between
+        // batches. Removing the row releases references before file GC.
+        loop {
+            let removed = tokio::select! {
+                biased;
+                () = stop.cancelled() => return,
+                result = profile.writer().purge_expired_attachments() => result,
+            };
+            let Ok(files) = removed else {
+                break;
+            };
+            if files.is_empty() {
+                break;
+            }
+            // A current-session file is safe to consider only when the
+            // writer just retired its committed row. New uploads never
+            // reuse that generated name. Other references still pin it.
+            let names = files
+                .into_iter()
+                .flat_map(|(original, thumb)| std::iter::once(original).chain(thumb))
+                .filter(|name| generated(name))
+                .collect();
+            if remove_unreferenced(&profile, &stop, names).await.is_err() {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+        let _ = collect_orphans(&profile, &stop).await;
+        tokio::select! {
+            () = stop.cancelled() => return,
+            () = tokio::time::sleep(Duration::from_secs(3600)) => {}
+        }
+    }
+}
+
+async fn remove_unreferenced(
+    profile: &crate::profile::Profile,
+    stop: &CancellationToken,
+    names: Vec<String>,
+) -> Result<(), ProfileError> {
+    if names.is_empty() || stop.is_cancelled() {
+        return Ok(());
+    }
+    let unused = sqlx::query_scalar::<_, String>(
+        "SELECT n.value FROM json_each(?) n WHERE
+         NOT EXISTS(SELECT 1 FROM Attachment WHERE storedName=n.value COLLATE NOCASE)
+         AND NOT EXISTS(SELECT 1 FROM Attachment WHERE thumbnailName=n.value COLLATE NOCASE
+                        AND thumbnailName IS NOT NULL)",
+    )
+    .bind(sqlx::types::Json(names))
+    .fetch_all(&profile.pool)
+    .await?;
+    if !unused.is_empty() {
+        let root = profile.root().to_path_buf();
+        // Keep the profile lock until the current removal has finished.
+        // Dropping a blocking task's handle would let it outlive the lock.
+        let stop = stop.clone();
+        tokio::task::spawn_blocking(move || -> io::Result<()> {
+            let dir = directory(&root)?;
+            for name in unused {
+                if stop.is_cancelled() {
+                    break;
+                }
+                if let Ok(file) = regular(&dir, &name) {
+                    drop(file);
+                    let _ = fs::remove_file(dir.join(name));
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|_| ProfileError::UnsafePath)??;
+    }
+    Ok(())
+}
+
 /// Only after opening the window. Keep the profile lock, but no SQL connection
 /// across file I/O or sleeps. Tombstoned originals are still needed by undo.
 pub(crate) async fn collect_orphans(
@@ -289,38 +371,7 @@ pub(crate) async fn collect_orphans(
         if stop.is_cancelled() {
             return Ok(());
         }
-        if !names.is_empty() {
-            let unused = sqlx::query_scalar::<_, String>(
-                "SELECT n.value FROM json_each(?) n WHERE
-                 NOT EXISTS(SELECT 1 FROM Attachment WHERE storedName=n.value COLLATE NOCASE)
-                 AND NOT EXISTS(SELECT 1 FROM Attachment WHERE thumbnailName=n.value COLLATE NOCASE
-                                AND thumbnailName IS NOT NULL)",
-            )
-            .bind(sqlx::types::Json(names))
-            .fetch_all(&profile.pool)
-            .await?;
-            if !unused.is_empty() {
-                let root = profile.root().to_path_buf();
-                // Keep the profile lock until the current removal has finished.
-                // Dropping a blocking task's handle would let it outlive the lock.
-                let stop = stop.clone();
-                tokio::task::spawn_blocking(move || -> io::Result<()> {
-                    let dir = directory(&root)?;
-                    for name in unused {
-                        if stop.is_cancelled() {
-                            break;
-                        }
-                        if let Ok(file) = regular(&dir, &name) {
-                            drop(file);
-                            let _ = fs::remove_file(dir.join(name));
-                        }
-                    }
-                    Ok(())
-                })
-                .await
-                .map_err(|_| ProfileError::UnsafePath)??;
-            }
-        }
+        remove_unreferenced(profile, stop, names).await?;
         if finished {
             return Ok(());
         }

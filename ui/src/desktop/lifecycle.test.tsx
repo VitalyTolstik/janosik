@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 function native(local = localTransport!) {
-  const disk = { drafts: [] as Draft[], full: false };
+  const disk = { drafts: [] as Draft[], full: false, corrupt: false };
   const actions: unknown[] = [];
   const invoke: Invoke = async <T,>(
     cmd: string,
@@ -37,6 +37,9 @@ function native(local = localTransport!) {
   ) => {
     const args = params as Record<string, unknown> | undefined;
     if (cmd === "desktop_drafts") {
+      if (disk.corrupt && !Array.isArray(args?.update)) {
+        throw new Error("unreadable old file");
+      }
       if (Array.isArray(args?.update)) {
         if (disk.full) throw new Error("storage error");
         disk.drafts = structuredClone(args.update);
@@ -210,4 +213,33 @@ it("refuses a timeout or an unsuccessful non-command write, and tolerates system
   const denied = vi.fn().mockRejectedValue(new Error("denied"));
   expect(await setNotifications(denied, true)).toBe(false);
   expect(denied).toHaveBeenCalledTimes(1);
+});
+
+it("quits after current edits are confirmed without replacing an unreadable old copy", async () => {
+  const local = new LocalTransport();
+  local.registerDrain(async () => true);
+  const { actions, disk, handle } = native(local);
+  disk.drafts = [{ cardId: "old", field: "title", text: "old bytes" }];
+  disk.corrupt = true;
+  local.recordDraft("current", "description", "pending");
+  await handle({ type: "prepare", id: "pending", goal: "quit" });
+  expect(actions.at(-1)).toEqual({
+    type: "answer",
+    id: "pending",
+    saved: false,
+  });
+  await handle({ type: "failed", goal: "quit" });
+  local.registerDrain(async () => {
+    local.recordDraft("current", "description", null, "pending");
+    return true;
+  });
+  await handle({ type: "prepare", id: "committed", goal: "quit" });
+  expect(actions.at(-1)).toEqual({
+    type: "answer",
+    id: "committed",
+    saved: true,
+  });
+  expect(disk.drafts).toEqual([
+    { cardId: "old", field: "title", text: "old bytes" },
+  ]);
 });

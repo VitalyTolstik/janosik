@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 pub(super) use snapshot::{capture, metadata, persist};
 
 pub(super) fn retention_expired(deleted_at: i64, now: i64) -> bool {
-    deleted_at < now.saturating_sub(super::board_lifecycle::RETENTION_DAYS * 86_400_000)
+    deleted_at < now.saturating_sub(super::board_lifecycle::RETENTION_MS)
 }
 
 // Check the actual tombstones, never action.at or a client-supplied snapshot.

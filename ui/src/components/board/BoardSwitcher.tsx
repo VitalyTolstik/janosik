@@ -188,7 +188,11 @@ export function BoardSwitcher({
           onEscapeKeyDown={(event) => {
             // The inline empty-board form owns Escape while it is open:
             // cancel it, do not dismiss the whole switcher.
-            if (document.activeElement?.closest("[data-switcher-empty-form]")) {
+            if (
+              document.activeElement?.closest(
+                "[data-switcher-empty-form],[data-switcher-confirm]",
+              )
+            ) {
               event.preventDefault();
             }
           }}
@@ -479,9 +483,30 @@ function BoardSwitcherPanel({
     navigate(routes.board(id));
   };
 
+  const focusRowAction = (id: string | undefined, action: string) => {
+    window.requestAnimationFrame(() => {
+      const row = id === undefined ? null : document.getElementById(rowId(id));
+      const button = row?.querySelector<HTMLButtonElement>(
+        `[data-switcher-action="${action}"]`,
+      );
+      (button ?? searchRef.current)?.focus();
+    });
+  };
+
+  const cancelArchive = (id: string) => {
+    setConfirmArchiveId(null);
+    focusRowAction(id, "archive");
+  };
+
+  const cancelDelete = (id: string) => {
+    setConfirmDeleteId(null);
+    focusRowAction(id, "delete");
+  };
+
   const handleArchive = (target: Board) => {
     setConfirmArchiveId(null);
     archiveBoard(target.id);
+    focusRowAction(target.id, "restore");
     // If the active board just got archived, move to the first active one
     // (the context redirect also covers this, but navigating here keeps
     // the popover's state predictable).
@@ -504,6 +529,9 @@ function BoardSwitcherPanel({
 
   const handleDeleteArchived = (target: Board) => {
     setConfirmDeleteId(null);
+    const index = filteredArchived.indexOf(target);
+    const nearby = filteredArchived[index + 1] ?? filteredArchived[index - 1];
+    focusRowAction(nearby?.id, "delete");
     // REST delete in server mode; a refusal surfaces as a toast.
     void removeBoard(target.id);
   };
@@ -730,7 +758,13 @@ function BoardSwitcherPanel({
                         </button>
                       </span>
                     ) : isConfirming ? (
-                      <span className="flex items-center gap-1">
+                      <span
+                        className="flex items-center gap-1"
+                        data-switcher-confirm
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") cancelArchive(b.id);
+                        }}
+                      >
                         <span className="text-ui-meta text-muted-foreground">
                           {t("board.switcher.archiveConfirm")}
                         </span>
@@ -745,11 +779,12 @@ function BoardSwitcherPanel({
                           <Check size={14} />
                         </button>
                         <button
+                          autoFocus
                           aria-label={t("common.cancel")}
                           className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-hover"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setConfirmArchiveId(null);
+                            cancelArchive(b.id);
                           }}
                         >
                           <X size={14} />
@@ -783,6 +818,7 @@ function BoardSwitcherPanel({
                           )}
                           {canManage ? (
                             <button
+                              data-switcher-action="archive"
                               aria-label={t("board.switcher.archive")}
                               className="no-hover:opacity-100 absolute inset-0 flex items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-warning/10 hover:text-(--chip-warning) focus-visible:opacity-100 group-hover/row:opacity-100"
                               onClick={(e) => {
@@ -870,6 +906,7 @@ function BoardSwitcherPanel({
               return (
                 <div
                   key={b.id}
+                  id={rowId(b.id)}
                   className="group/archived flex flex-wrap items-center gap-2.5 rounded-lg px-2 py-1.5"
                 >
                   <span
@@ -912,7 +949,13 @@ function BoardSwitcherPanel({
                       </button>
                     </span>
                   ) : isConfirming ? (
-                    <span className="flex w-full min-w-0 items-center justify-end gap-1">
+                    <span
+                      className="flex w-full min-w-0 items-center justify-end gap-1"
+                      data-switcher-confirm
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") cancelDelete(b.id);
+                      }}
+                    >
                       <span className="min-w-0 whitespace-normal break-words text-right text-ui-label leading-tight text-muted-foreground">
                         {t("board.switcher.deleteConfirm")}
                       </span>
@@ -927,11 +970,12 @@ function BoardSwitcherPanel({
                         <Check size={14} />
                       </button>
                       <button
+                        autoFocus
                         aria-label={t("common.cancel")}
                         className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-hover"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setConfirmDeleteId(null);
+                          cancelDelete(b.id);
                         }}
                       >
                         <X size={14} />
@@ -942,6 +986,7 @@ function BoardSwitcherPanel({
                       {roleOf(b.id) === "ADMIN" ? (
                         <>
                           <button
+                            data-switcher-action="restore"
                             aria-label={t("board.switcher.restore")}
                             className="no-hover:opacity-100 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-primary/10 hover:text-primary focus-visible:opacity-100 group-hover/archived:opacity-100"
                             onClick={(e) => {
@@ -952,6 +997,7 @@ function BoardSwitcherPanel({
                             <ArchiveRestore size={14} />
                           </button>
                           <button
+                            data-switcher-action="delete"
                             aria-label={t("board.switcher.delete")}
                             className="no-hover:opacity-100 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-0 transition-opacity hover:bg-danger/10 hover:text-(--chip-red) focus-visible:opacity-100 group-hover/archived:opacity-100"
                             onClick={(e) => {
