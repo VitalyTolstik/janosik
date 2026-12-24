@@ -1,6 +1,6 @@
 {
   "name": "@janosik/brand",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "private": true,
   "description": "Janosik brand system — design tokens (CSS + TS) and logo assets.",
   "license": "AGPL-3.0-or-later",

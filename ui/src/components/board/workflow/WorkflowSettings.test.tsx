@@ -296,7 +296,10 @@ describe("WorkflowSettings rail", () => {
       },
     });
     fireEvent.click(screen.getByTestId("workflow-rail-doing"));
-    fireEvent.click(screen.getByTestId("workflow-row-main-review"));
+    const review = screen.getByTestId("workflow-row-main-review");
+    expect(review).toHaveAccessibleName(/Review forward/);
+    expect(review).toHaveAccessibleDescription(/Add a rule to move to/);
+    fireEvent.click(review);
     expect(screen.getByTestId("workflow-inspector-title")).toHaveTextContent(
       "Doing→Review",
     );
