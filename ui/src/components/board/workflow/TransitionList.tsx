@@ -163,10 +163,10 @@ export function TransitionList({
                 disabled={!transition && !canEdit}
                 aria-pressed={transition ? enabled : undefined}
                 aria-current={selected ? "true" : undefined}
-                aria-label={
+                aria-description={
                   !transition && canEdit
                     ? t("workflow.openDestination", { column: column.title })
-                    : `${column.title}. ${directionLabel}. ${summary}`
+                    : undefined
                 }
                 data-testid={`${testIdPrefix}-row-main-${column.id}`}
                 onClick={() => {

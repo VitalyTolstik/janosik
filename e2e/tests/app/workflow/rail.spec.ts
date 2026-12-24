@@ -194,7 +194,9 @@ test("the desktop workspace fits the matrix above its inspector", async ({
   board,
 }) => {
   await page.setViewportSize({ width: 1465, height: 1243 });
-  for (const name of ["Backlog", "In progress", "Blocked", "Review", "Done"]) {
+  const backlog = await board.column("Backlog");
+  const doing = await board.column("In progress");
+  for (const name of ["Blocked", "Review", "Done"]) {
     await board.column(name);
   }
   await board.open(page);
@@ -203,6 +205,8 @@ test("the desktop workspace fits the matrix above its inspector", async ({
   const box = await dialog.boundingBox();
   expect(box?.width ?? 0).toBeCloseTo(1465 * 0.38, 0);
   const inspector = dialog.getByTestId("workflow-inspector");
+  await expect(inspector).toHaveCount(0);
+  await dialog.getByTestId(`workflow-cell-${backlog}-${doing}`).click();
   await expect(inspector).toBeVisible();
   expect(
     await inspector.evaluate((element) => element.getBoundingClientRect().top),
@@ -253,16 +257,18 @@ test("reduced motion removes rail and inspector transitions", async ({
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await board.column("Backlog");
-  await board.column("Doing");
+  const doing = await board.column("Doing");
   await board.open(page);
 
   const dialog = await openBoardSettings(page);
+  await dialog.getByTestId(`workflow-allow-${doing}`).click();
   const rail = dialog
     .getByTestId("workflow-rail")
     .locator('[role="tab"]')
     .first();
   const inspector = dialog.getByTestId("workflow-inspector");
   await expect(rail).toBeVisible();
+  await expect(inspector).toBeVisible();
   expect(
     await rail.evaluate(
       (element) => getComputedStyle(element).transitionProperty,
