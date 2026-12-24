@@ -3,7 +3,7 @@ use image::{
     codecs::png::PngEncoder, DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader,
     Limits,
 };
-use std::io::{BufReader, Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 
 const MAX_SIDE: u32 = 8192;
 const MAX_PIXELS: u64 = 16 * 1024 * 1024;
@@ -78,22 +78,12 @@ pub(super) fn generate(file: &mut File, mime: &str) -> Result<Option<Vec<u8>>, W
         "image/bmp" => ImageFormat::Bmp,
         _ => return Ok(None),
     };
-    let mut limits = Limits::default();
-    limits.max_image_width = Some(MAX_SIDE);
-    limits.max_image_height = Some(MAX_SIDE);
-    limits.max_alloc = Some(MAX_DECODED);
-    let mut reader = ImageReader::with_format(BufReader::new(file), format);
-    reader.limits(limits.clone());
-    let mut decoder = reader.into_decoder().map_err(|_| INVALID)?;
-    let (width, height) = decoder.dimensions();
-    dimensions(width, height)?;
-    // max_alloc alone is advisory for some codecs. Charge the exact output
-    // buffer before allocation and leave only the balance for the decoder.
-    limits.reserve(decoder.total_bytes()).map_err(|_| INVALID)?;
-    decoder.set_limits(limits).map_err(|_| INVALID)?;
-    let source = DynamicImage::from_decoder(decoder).map_err(|_| INVALID)?;
+    let source = decode(BufReader::new(file), format)?;
     let scaled = source
-        .thumbnail(width.min(THUMB_SIDE), height.min(THUMB_SIDE))
+        .thumbnail(
+            source.width().min(THUMB_SIDE),
+            source.height().min(THUMB_SIDE),
+        )
         .into_rgba8();
     let mut png = Vec::new();
     PngEncoder::new(&mut png)
@@ -105,4 +95,24 @@ pub(super) fn generate(file: &mut File, mime: &str) -> Result<Option<Vec<u8>>, W
         )
         .map_err(|_| WriteError::Corrupt)?;
     Ok(Some(png))
+}
+
+pub(super) fn decode<R: BufRead + Seek>(
+    source: R,
+    format: ImageFormat,
+) -> Result<DynamicImage, WriteError> {
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(MAX_SIDE);
+    limits.max_image_height = Some(MAX_SIDE);
+    limits.max_alloc = Some(MAX_DECODED);
+    let mut reader = ImageReader::with_format(source, format);
+    reader.limits(limits.clone());
+    let mut decoder = reader.into_decoder().map_err(|_| INVALID)?;
+    let (width, height) = decoder.dimensions();
+    dimensions(width, height)?;
+    // max_alloc alone is advisory for some codecs. Charge the exact output
+    // buffer before allocation and leave only the balance for the decoder.
+    limits.reserve(decoder.total_bytes()).map_err(|_| INVALID)?;
+    decoder.set_limits(limits).map_err(|_| INVALID)?;
+    DynamicImage::from_decoder(decoder).map_err(|_| INVALID)
 }

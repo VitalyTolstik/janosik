@@ -271,8 +271,9 @@ async fn a_late_failure_rolls_back_the_data_sequence_and_key() -> Result {
     let dir = tempdir()?;
     let profile = Profile::open(dir.path()).await?;
     let board = board(&profile).await;
-    sqlx::query(
-        "CREATE TRIGGER reject_detail BEFORE INSERT ON CommandDetail
+    sqlx::raw_sql(
+        "UPDATE Board SET title='Before command';
+         CREATE TRIGGER reject_detail BEFORE INSERT ON CommandDetail
                  BEGIN SELECT RAISE(ABORT,'simulated late failure'); END",
     )
     .execute(&profile.pool)
@@ -288,7 +289,7 @@ async fn a_late_failure_rolls_back_the_data_sequence_and_key() -> Result {
     )
     .fetch_one(&profile.pool)
     .await?;
-    assert_eq!(original, ("Моя доска".into(), 0, 0, 0, 0, 0));
+    assert_eq!(original, ("Before command".into(), 0, 0, 0, 0, 0));
     sqlx::query("DROP TRIGGER reject_detail")
         .execute(&profile.pool)
         .await?;

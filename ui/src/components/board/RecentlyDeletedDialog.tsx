@@ -10,6 +10,7 @@ import {
 import {
   ArchiveRestore,
   FileText,
+  Kanban,
   Loader2,
   MessageSquare,
   RotateCcw,
@@ -20,9 +21,8 @@ import {
   LIMITS,
   type DeletedBoardItemDto,
   type DeletedBoardItemsDto,
-  type DeletedItemType,
 } from "@janosik/shared";
-import { ApiError, api } from "@/api/client";
+import { ApiError, api, type DeletedDesktopBoard } from "@/api/client";
 import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,12 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate, useHour12, useI18n, type MessageKey } from "@/i18n";
 
-const TYPE_ORDER: DeletedItemType[] = [
+type DeletedItem = DeletedBoardItemDto | DeletedDesktopBoard;
+type DeletedPage = Omit<DeletedBoardItemsDto, "items"> & {
+  items: DeletedItem[];
+};
+const TYPE_ORDER: DeletedItem["type"][] = [
+  "boards",
   "cards",
   "columns",
   "comments",
@@ -44,16 +49,18 @@ const TYPE_ORDER: DeletedItemType[] = [
 ];
 
 const TYPE_ICON = {
+  boards: Kanban,
   cards: StickyNote,
   columns: Rows3,
   comments: MessageSquare,
   attachments: FileText,
-} satisfies Record<DeletedItemType, typeof StickyNote>;
+} satisfies Record<DeletedItem["type"], typeof StickyNote>;
 
 interface RecentlyDeletedDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   boardId?: string;
+  onBoardRestored?: () => Promise<void>;
   /** Data & backups trigger, so closing returns focus there. */
   returnFocusRef?: RefObject<HTMLElement>;
 }
@@ -72,8 +79,10 @@ export function RecentlyDeletedDialog({
   onOpenChange,
   boardId,
   returnFocusRef,
+  onBoardRestored,
 }: RecentlyDeletedDialogProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const { t } = useI18n();
   const workspace = useOptionalWorkspacePanel();
   if (workspace) {
@@ -85,12 +94,15 @@ export function RecentlyDeletedDialog({
         title={t("deleted.title")}
         icon={ArchiveRestore}
         testId="deleted-workspace-panel"
+        closeRef={closeRef}
+        containFocus
       >
-        {boardId !== undefined ? (
+        {boardId !== undefined || onBoardRestored ? (
           <RecentlyDeletedContent
             key={boardId}
             boardId={boardId}
-            titleRef={titleRef}
+            closeRef={closeRef}
+            onBoardRestored={onBoardRestored}
             embedded
           />
         ) : null}
@@ -115,9 +127,14 @@ export function RecentlyDeletedDialog({
           target.focus();
         }}
       >
-        {boardId === undefined ? null : (
-          <RecentlyDeletedContent boardId={boardId} titleRef={titleRef} />
-        )}
+        {boardId !== undefined || onBoardRestored ? (
+          <RecentlyDeletedContent
+            key={boardId}
+            boardId={boardId}
+            titleRef={titleRef}
+            onBoardRestored={onBoardRestored}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -126,11 +143,15 @@ export function RecentlyDeletedDialog({
 function RecentlyDeletedContent({
   boardId,
   titleRef,
+  closeRef,
   embedded = false,
+  onBoardRestored,
 }: {
-  boardId: string;
-  titleRef: RefObject<HTMLHeadingElement>;
+  boardId?: string;
+  titleRef?: RefObject<HTMLHeadingElement>;
+  closeRef?: RefObject<HTMLButtonElement>;
   embedded?: boolean;
+  onBoardRestored?: () => Promise<void>;
 }) {
   const { t, lang } = useI18n();
   const hour12 = useHour12();
@@ -141,22 +162,40 @@ function RecentlyDeletedContent({
   // "first"/"title" or a `type:id` key to focus once the refetched list has
   // rendered. Restore and retry are async, so focus is applied after data.
   const pendingFocusRef = useRef<string | null>(null);
-  const [data, setData] = useState<DeletedBoardItemsDto | null>(null);
+  const [data, setData] = useState<DeletedPage | null>(null);
   const [error, setError] = useState(false);
+  const [partial, setPartial] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const feedback = useQuotaFeedback();
   const [refusedKey, setRefusedKey] = useState<string>();
+  const [unavailableKeys, setUnavailableKeys] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   const load = useCallback(async () => {
-    try {
-      const next = await api.listDeleted(boardId);
-      if (!aliveRef.current) return;
-      setData(next);
-      setError(false);
-    } catch {
-      if (aliveRef.current) setError(true);
+    const [scoped, workspace] = await Promise.allSettled([
+      boardId === undefined ? undefined : api.listDeleted(boardId),
+      onBoardRestored ? api.listDeletedDesktopBoards() : undefined,
+    ]);
+    if (!aliveRef.current) return;
+    const items = scoped.status === "fulfilled" ? scoped.value : undefined;
+    const boards =
+      workspace.status === "fulfilled" ? workspace.value : undefined;
+    const page = items ?? boards;
+    if (!page) {
+      setError(true);
+      return;
     }
-  }, [boardId]);
+    // The last live board might disappear between rendering and reading its
+    // trash. Keep the independent workspace recovery list available.
+    setPartial(scoped.status === "rejected" || workspace.status === "rejected");
+    setData({
+      ...page,
+      items: [...(boards?.items ?? []), ...(items?.items ?? [])],
+      truncated: Boolean(items?.truncated || boards?.truncated),
+    });
+    setError(false);
+  }, [boardId, onBoardRestored]);
 
   const retry = () => {
     setError(false);
@@ -187,7 +226,7 @@ function RecentlyDeletedContent({
     if (root !== null && pending !== "title") {
       const buttons = Array.from(
         root.querySelectorAll<HTMLButtonElement>(
-          '[data-testid="deleted-restore"]',
+          '[data-testid="deleted-restore"]:not(:disabled)',
         ),
       );
       target =
@@ -196,14 +235,14 @@ function RecentlyDeletedContent({
           : (buttons.find((button) => button.dataset.deletedKey === pending) ??
             null);
     }
-    (target ?? titleRef.current)?.focus();
-  }, [data, busyKey, titleRef]);
+    (target ?? closeRef?.current ?? titleRef?.current)?.focus();
+  }, [data, busyKey, closeRef, titleRef]);
 
   useEffect(() => {
     if (error) retryRef.current?.focus();
   }, [error]);
 
-  const restore = async (item: DeletedBoardItemDto) => {
+  const restore = async (item: DeletedItem) => {
     const key = `${item.type}:${item.id}`;
     const all = TYPE_ORDER.flatMap((type) =>
       (data?.items ?? []).filter((row) => row.type === type),
@@ -217,9 +256,19 @@ function RecentlyDeletedContent({
     feedback.clear();
     setRefusedKey(undefined);
     try {
-      await api.restoreDeleted(boardId, item.type, item.id);
+      let incomplete = false;
+      if (item.type === "boards") {
+        await api.restoreDeletedDesktopBoard(item.id, item.revision);
+        void onBoardRestored?.().catch(() =>
+          toast.error(t("deleted.refreshFailed")),
+        );
+      } else if (boardId !== undefined) {
+        const result = await api.restoreDeleted(boardId, item.type, item.id);
+        incomplete = Boolean(result?.unavailableAttachmentIds?.length);
+      }
       if (!aliveRef.current) return;
-      toast.success(t("deleted.restored"));
+      if (incomplete) toast.info(t("deleted.restoredMissingFiles"));
+      else toast.success(t("deleted.restored"));
       // Refetch, so a restored comment/file can surface newly eligible rows
       // instead of only removing the restored one locally.
       pendingFocusRef.current = nextFocus;
@@ -233,7 +282,24 @@ function RecentlyDeletedContent({
       }
       if (
         cause instanceof ApiError &&
-        (cause.status === 410 || cause.status === 404)
+        cause.code === "attachment_original_unavailable"
+      ) {
+        toast.error(t("deleted.originalUnavailable"));
+        pendingFocusRef.current = key;
+      } else if (
+        onBoardRestored &&
+        cause instanceof ApiError &&
+        cause.code === "restore_target_missing"
+      ) {
+        setUnavailableKeys((prior) => new Set(prior).add(key));
+        toast.error(t("deleted.cannotRestore"));
+        pendingFocusRef.current = nextFocus;
+        await load();
+      } else if (
+        cause instanceof ApiError &&
+        (cause.status === 410 ||
+          cause.status === 404 ||
+          (item.type === "boards" && cause.code === "version_conflict"))
       ) {
         const message = t(
           cause.status === 410 ? "deleted.expired" : "deleted.stale",
@@ -263,26 +329,45 @@ function RecentlyDeletedContent({
     items: (data?.items ?? []).filter((item) => item.type === type),
   })).filter((section) => section.items.length > 0);
 
-  const Title = embedded ? "h3" : DialogTitle;
   const Description = embedded ? "p" : DialogDescription;
   return (
     <>
       <DialogHeader>
-        <Title
-          ref={titleRef}
-          tabIndex={-1}
-          className={embedded ? "sr-only" : "focus:outline-none"}
-        >
-          {t("deleted.title")}
-        </Title>
+        {!embedded ? (
+          <DialogTitle
+            ref={titleRef}
+            tabIndex={-1}
+            className="focus:outline-none"
+          >
+            {t("deleted.title")}
+          </DialogTitle>
+        ) : null}
         <Description className="text-ui-body text-muted-foreground">
           {error
             ? t("deleted.unavailable")
             : data === null
               ? t("deleted.loading")
-              : t("deleted.description", { days: data.retentionDays })}
+              : t(
+                  onBoardRestored
+                    ? "deleted.desktopDescription"
+                    : "deleted.description",
+                  {
+                    days: data.retentionDays,
+                  },
+                )}
         </Description>
       </DialogHeader>
+
+      {!error && partial ? (
+        <div className="flex items-center gap-2">
+          <p role="status" className="text-ui-meta text-muted-foreground">
+            {t("deleted.partial")}
+          </p>
+          <Button variant="outline" size="sm" onClick={retry}>
+            {t("deleted.retry")}
+          </Button>
+        </div>
+      ) : null}
 
       <span role="status" aria-live="polite" className="sr-only">
         {busyKey === null ? "" : t("deleted.restoring")}
@@ -328,7 +413,7 @@ function RecentlyDeletedContent({
           </div>
         ) : sections.length === 0 ? (
           <p className="flex h-full items-center justify-center py-10 text-center text-ui-body text-muted-foreground">
-            {t("deleted.empty")}
+            {t(onBoardRestored ? "deleted.emptyWorkspace" : "deleted.empty")}
           </p>
         ) : (
           <>
@@ -345,6 +430,9 @@ function RecentlyDeletedContent({
                     {items.map((item) => {
                       const key = `${item.type}:${item.id}`;
                       const meta = rowMeta(item, t, lang, hour12);
+                      const unavailable =
+                        unavailableKeys.has(key) ||
+                        (item.type === "boards" && !item.restorable);
                       return (
                         <li
                           key={key}
@@ -362,6 +450,11 @@ function RecentlyDeletedContent({
                               {meta}
                             </p>
                             {refusedKey === key ? feedback.alert : null}
+                            {unavailable ? (
+                              <p className="mt-1 text-ui-meta text-muted-foreground">
+                                {t("deleted.cannotRestore")}
+                              </p>
+                            ) : null}
                           </div>
                           <Button
                             variant="outline"
@@ -378,7 +471,7 @@ function RecentlyDeletedContent({
                               title: item.title || t("deleted.untitled"),
                             })}
                             aria-busy={busyKey === key}
-                            disabled={busyKey !== null}
+                            disabled={busyKey !== null || unavailable}
                             onClick={() => void restore(item)}
                           >
                             {busyKey === key ? (
@@ -397,7 +490,12 @@ function RecentlyDeletedContent({
             })}
             {data.truncated ? (
               <p className="px-1 py-2 text-ui-label text-muted-foreground">
-                {t("deleted.truncated", { limit: data.limit })}
+                {t(
+                  onBoardRestored
+                    ? "deleted.desktopTruncated"
+                    : "deleted.truncated",
+                  { limit: data.limit },
+                )}
               </p>
             ) : null}
           </>
@@ -408,7 +506,7 @@ function RecentlyDeletedContent({
 }
 
 function rowMeta(
-  item: DeletedBoardItemDto,
+  item: DeletedItem,
   t: (key: MessageKey, params?: Record<string, string | number>) => string,
   lang: string,
   hour12: boolean,

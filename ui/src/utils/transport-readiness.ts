@@ -1,3 +1,5 @@
+import type { CommentKind } from "@janosik/shared";
+
 export type DraftField = "title" | "description" | "comment";
 type RecordDraft = (
   cardId: string,
@@ -5,6 +7,47 @@ type RecordDraft = (
   text: string | null,
   expected?: string,
 ) => void;
+
+export interface CommentEditDraft {
+  cardId: string;
+  commentId: string;
+  field: "commentEdit";
+  text: string;
+  kind: CommentKind;
+  /** Original value for each changed field. Old copies have no baseline. */
+  base?: CommentEditBase;
+}
+
+export interface CommentEditBase {
+  text?: string;
+  kind?: CommentKind;
+}
+
+export function sameCommentEdit(
+  prior: CommentEditDraft | undefined,
+  draft: CommentEditDraft,
+): boolean {
+  return (
+    prior !== undefined &&
+    prior.text === draft.text &&
+    prior.kind === draft.kind &&
+    prior.base?.text === draft.base?.text &&
+    prior.base?.kind === draft.base?.kind
+  );
+}
+
+interface CommentEdits {
+  read(
+    cardId: string,
+    commentId: string,
+  ): Promise<CommentEditDraft | undefined>;
+  save(draft: CommentEditDraft): void;
+  clear(draft: CommentEditDraft): void;
+}
+
+export function commentEditKey(cardId: string, commentId: string) {
+  return JSON.stringify([cardId, commentId]);
+}
 
 /** Owned by one desktop profile. Only the local API lifecycle changes this. */
 export class LocalTransport {
@@ -14,6 +57,14 @@ export class LocalTransport {
   private failures = 0;
   private prepare?: () => Promise<boolean>;
   private record?: RecordDraft;
+  private commentEdits?: CommentEdits;
+  private readonly earlyEdits = new Map<
+    string,
+    {
+      draft: CommentEditDraft;
+      cancelled: boolean;
+    }
+  >();
   private hidden = false;
 
   isReady = (): boolean => this.ready;
@@ -34,10 +85,46 @@ export class LocalTransport {
   }
 
   recordDraft: RecordDraft = (...args) => this.record?.(...args);
-  registerDrafts(record: RecordDraft) {
+  readCommentEdit(cardId: string, commentId: string) {
+    if (this.commentEdits) return this.commentEdits.read(cardId, commentId);
+    const early = this.earlyEdits.get(commentEditKey(cardId, commentId));
+    return early && !early.cancelled ? Promise.resolve(early.draft) : undefined;
+  }
+  saveCommentEdit(draft: CommentEditDraft) {
+    if (this.commentEdits) this.commentEdits.save(draft);
+    else
+      this.earlyEdits.set(commentEditKey(draft.cardId, draft.commentId), {
+        draft,
+        cancelled: false,
+      });
+  }
+  clearCommentEdit(draft: CommentEditDraft) {
+    if (this.commentEdits) this.commentEdits.clear(draft);
+    else {
+      const key = commentEditKey(draft.cardId, draft.commentId);
+      const prior = this.earlyEdits.get(key);
+      if (sameCommentEdit(prior?.draft, draft)) {
+        this.earlyEdits.set(key, { draft, cancelled: true });
+      }
+    }
+  }
+  registerDrafts(record: RecordDraft, commentEdits?: CommentEdits) {
     this.record = record;
+    this.commentEdits = commentEdits;
+    if (commentEdits) {
+      // Transfer early cancellations as well as edits, so an older disk
+      // copy cannot return when the native listener finishes binding.
+      for (const { draft, cancelled } of this.earlyEdits.values()) {
+        commentEdits.save(draft);
+        if (cancelled) commentEdits.clear(draft);
+      }
+      this.earlyEdits.clear();
+    }
     return () => {
-      if (this.record === record) this.record = undefined;
+      if (this.record === record) {
+        this.record = undefined;
+        this.commentEdits = undefined;
+      }
     };
   }
 

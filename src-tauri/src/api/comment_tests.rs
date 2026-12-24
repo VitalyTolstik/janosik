@@ -61,6 +61,54 @@ async fn counts(s: &Site) -> (i64, i64, i64, i64, i64, i64) {
 }
 
 #[tokio::test]
+async fn guarded_comment_edits_preserve_newer_fields_and_reject_a_conflicting_write() -> Test {
+    let dir = tempdir()?;
+    let site = fixture(dir.path()).await;
+    let original = "[Attachment](/api/v1/attachments/file/content)";
+    send(
+        &site,
+        request(
+            site.owner(),
+            Method::POST,
+            POST,
+            json!({"text":original,"commandId":"key"}),
+        ),
+        201,
+    )
+    .await;
+    let patch = |data| request(site.owner(), Method::PATCH, ITEM, data);
+    send(&site, patch(json!({"text":"Attachment removed"})), 200).await;
+    let kind = send(
+        &site,
+        patch(json!({"kind":"question","expectedKind":"note"})),
+        200,
+    )
+    .await;
+    assert_eq!(kind["text"], "Attachment removed");
+    assert_eq!(kind["kind"], "question");
+    let before = counts(&site).await;
+    let conflict = send(
+        &site,
+        patch(json!({"text":"My stale draft","expectedText":original})),
+        409,
+    )
+    .await;
+    assert_eq!(conflict["code"], "comment_edit_conflict");
+    assert_eq!(conflict["text"], "Attachment removed");
+    assert_eq!(counts(&site).await, before);
+    let text = send(
+        &site,
+        patch(json!({"text":"A reviewed edit","expectedText":"Attachment removed"})),
+        200,
+    )
+    .await;
+    assert_eq!(text["kind"], "question");
+    assert_eq!(text["text"], "A reviewed edit");
+    site.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn rejected_inbox_or_revision_rolls_back_comment_card_activity_and_key() -> Test {
     for table in ["AttentionNotification", "Board", "IdempotencyRecord"] {
         let dir = tempdir()?;

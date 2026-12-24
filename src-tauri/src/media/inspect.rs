@@ -120,6 +120,10 @@ pub(crate) fn inspect_image_header(file: &mut File, expected: &str) -> Result<()
     verify(file, expected, "image")
 }
 
+pub(super) fn valid_thumbnail(bytes: &[u8]) -> bool {
+    thumbnail::decode(std::io::Cursor::new(bytes), image::ImageFormat::Png).is_ok()
+}
+
 pub(crate) fn inspect_video(file: &mut File, expected: &str) -> Result<&'static str, WriteError> {
     verify(file, expected, "video")?;
     extension(expected).ok_or(INVALID)

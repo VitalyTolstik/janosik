@@ -1,6 +1,14 @@
 import type { AuthUserDto } from "@janosik/shared";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { Archive, Bot, FileImage, Inbox, Redo2, Undo2 } from "lucide-react";
+import {
+  Archive,
+  Bot,
+  FileImage,
+  Inbox,
+  Redo2,
+  Trash2,
+  Undo2,
+} from "lucide-react";
 import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import {
   registerImagePreview,
@@ -23,6 +31,7 @@ import { ArchiveDialog } from "@/components/board/ArchiveDialog";
 import { BoardShellSkeleton } from "@/components/board/BoardSkeleton";
 import { BoardSwitcher } from "@/components/board/BoardSwitcher";
 import { BoardTitle } from "@/components/board/BoardTitle";
+import { RecentlyDeletedDialog } from "@/components/board/RecentlyDeletedDialog";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
@@ -153,6 +162,39 @@ function EmbeddedImagePanel() {
   );
 }
 
+function TrashButton({ boardId }: { boardId?: string }) {
+  const { t } = useI18n();
+  const { refreshBoards } = useBoard();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const label = t("deleted.title");
+  return (
+    <>
+      <Button
+        ref={trigger}
+        type="button"
+        size="icon"
+        variant="ghost"
+        className="size-8"
+        aria-label={label}
+        title={label}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen(true)}
+      >
+        <Trash2 aria-hidden="true" size={16} />
+      </Button>
+      <RecentlyDeletedDialog
+        boardId={boardId}
+        open={open}
+        onOpenChange={setOpen}
+        returnFocusRef={trigger}
+        onBoardRestored={refreshBoards}
+      />
+    </>
+  );
+}
+
 function Workspace() {
   const { t } = useI18n();
   const {
@@ -200,6 +242,7 @@ function Workspace() {
               </>
             )}
           {board && <ArchiveButton key={board.id} boardId={board.id} />}
+          <TrashButton boardId={board?.id} />
           <BoardTransfer
             boardId={board?.id}
             onImported={(id) => navigate(routes.board(id))}

@@ -1,10 +1,10 @@
 # Desktop API coverage
 
-The desktop target keeps **92** of the **241** Web method/path pairs. The local router currently mounts **84** of those 92. The renderer permits **65** of the 84. **8** target operations are missing. All **149** excluded pairs are absent from the local router and blocked by the renderer.
+The desktop target keeps **92** of the **241** Web method/path pairs. The local router mounts **86** operations: **84** Web pairs and **2** desktop-only board-trash operations. The renderer permits **69** of the 86. **8** target operations are missing. All **149** excluded pairs are absent from the local router and blocked by the renderer.
 
 The Web contract column shows the operation ID, authentication alternatives and response status codes from [OpenAPI](../contracts/openapi.yaml). It covers 116 pairs across both tables. `Nest` means the path exists only in a [Web controller](../backend/src). The tables omit the common `/api/v1` prefix. Parameter names are interchangeable for matching. Methods and literal segments must agree.
 
-**REST** is the intended shared contract. **LOCAL** adapts identity, configuration and probes to a single profile. **SSE** streams events. The Axum column identifies the registration module under [src-tauri/src/api](../src-tauri/src/api). **Renderer** answers whether [clientFetch](../ui/src/desktop/transport.ts) accepts a representative request. A yes does not establish a visible control, permission for a principal, or support for every query option. The tests below cover those separately.
+**REST** is the intended shared contract. **LOCAL** adapts identity, configuration and probes to a single profile. **SSE** streams events. **DESKTOP** marks local operations with no Web counterpart. The Axum column identifies the registration module under [src-tauri/src/api](../src-tauri/src/api). **Renderer** answers whether [clientFetch](../ui/src/desktop/transport.ts) accepts a representative request. A yes does not establish a visible control, permission for a principal, or support for every query option. The tests below cover those separately.
 
 ## Check the inventory
 
@@ -32,7 +32,7 @@ This is a route inventory. It cannot prove runtime authorization, shape equivale
 - Board snapshots return sequence and revision information. A comment or file change can advance the aggregate revision without a command. The UI reads summary and card pages and reconnects via SSE and a fresh snapshot. Command sequence numbers need not be contiguous across boards. The server may request a resync for lag or when a delta exceeds 5,000 commands or 16 MiB. The renderer sends `presence=0` on board streams. Board SSE accepts scoped credentials. Personal events require the owner.
 - Board search includes descriptions, live checklist items, comments and visible filenames, with a complete ID list and at most 200 explanations. Workspace reference search returns identities only. Card faces and ready-work snapshots serve API and MCP clients without a WebView call. A single-board ready poll accepts waits up to 60 seconds. Held polls and SSE use the same local hub with 32 slots per profile and at most 16 per board. Authorized readers can share a post-wake projection for the same board, sequence and revision for one second. A timeout returns 204 with the current sequence. The global ready endpoint returns a snapshot only.
 - [Streamable HTTP MCP](../src-tauri/src/api/mcp/transport.rs) uses `/mcp` outside the REST inventory. It requires a PAT and uses the same profile and board permissions. See the [tool catalog](../src-tauri/src/api/mcp/catalog.json) and [SDK client check](../scripts/desktop/mcp-client.ts). Batch commands count individually against the token budget. The local renderer has no path to the MCP endpoint through its REST transport.
-- Desktop seeds the first board and the owner can import or create another. [Board lifecycle](../src-tauri/src/api/board_lifecycle.rs) requires the owner for creation, soft deletion and trash access. Restoration checks retention and uses the existing command writer or a retained record with its dependencies present. Label assignments use a scoped board read. Local undo uses the preimage captured by the writer.
+- Desktop seeds the first board and the owner can import or create another. [Board lifecycle](../src-tauri/src/api/board_lifecycle.rs) requires the owner for creation, soft deletion and trash access. The profile-wide trash lists deleted boards even when no live board remains. Restore a board by submitting the `revision` from that list. Restoration checks retention and uses the existing command writer or a retained record with its dependencies present. Label assignments use a scoped board read. Local undo uses the preimage captured by the writer.
 - **Missing account operations (8).** Profile editing, avatar read and upload, four asynchronous account export operations and permanent deletion of revoked token records have no handlers. Board transfer does not produce an account export. Revocation and replacement are available. The Desktop UI omits the corresponding Web account controls.
 
 ## Review evidence
@@ -94,6 +94,8 @@ The following references identify test coverage and remaining manual checks. Rel
 | GET | `/auth/me` | LOCAL | getCurrentUser · UI + PAT · 200, 401, 429 | reads/mod.rs | yes |
 | GET | `/boards` | REST | listBoards · UI + PAT · 200, 401, 429 | reads/mod.rs | yes |
 | POST | `/boards` | REST | createBoard · UI + PAT · 201, 400, 401, 403, 409, 413, 429, 503 | board_lifecycle.rs | yes |
+| GET | `/boards/deleted` | DESKTOP | Desktop only | board_lifecycle.rs | yes |
+| POST | `/boards/deleted/{boardId}/restore` | DESKTOP | Desktop only | board_lifecycle.rs | yes |
 | POST | `/boards/import` | REST | importBoards · UI + PAT · 200, 201, 400, 401, 403, 409, 413, 429 | transfer.rs | yes |
 | GET | `/boards/ready` | REST | listReadyWork · UI + PAT · 200, 400, 401, 429 | overview.rs | no |
 | GET | `/boards/search` | REST | searchWorkspaceMatches · UI + PAT · 200, 400, 401, 429 | overview.rs | yes |
@@ -101,8 +103,8 @@ The following references identify test coverage and remaining manual checks. Rel
 | GET | `/boards/{boardId}` | REST | getBoard · UI + PAT · 200, 304, 401, 403, 404, 429, 503 | overview.rs | yes |
 | GET | `/boards/{boardId}/agent-policy` | REST | getAgentPolicy · UI · 200, 401, 403, 404, 429 | approvals.rs | yes |
 | PATCH | `/boards/{boardId}/agent-policy` | REST | updateAgentPolicy · UI · 200, 400, 401, 403, 404, 409, 429 | approvals.rs | yes |
-| GET | `/boards/{boardId}/deleted` | REST | listDeletedBoardItems · UI + PAT · 200, 401, 403, 404, 429 | board_lifecycle.rs | no |
-| POST | `/boards/{boardId}/deleted/{itemType}/{itemId}/restore` | REST | restoreDeletedBoardItem · UI + PAT · 200, 400, 401, 403, 404, 409, 410, 429 | board_lifecycle.rs | no |
+| GET | `/boards/{boardId}/deleted` | REST | listDeletedBoardItems · UI + PAT · 200, 401, 403, 404, 429 | board_lifecycle.rs | yes |
+| POST | `/boards/{boardId}/deleted/{itemType}/{itemId}/restore` | REST | restoreDeletedBoardItem · UI + PAT · 200, 400, 401, 403, 404, 409, 410, 429 | board_lifecycle.rs | yes |
 | GET | `/boards/{boardId}/epics/{epicId}` | REST | getBoardEpicDetail · UI + PAT · 200, 304, 401, 403, 404, 429, 503 | reads/mod.rs | yes |
 | GET | `/boards/{boardId}/export` | REST | exportBoard · UI + PAT · 200, 401, 403, 404, 413, 429 | transfer.rs | yes |
 | GET | `/boards/{boardId}/labels/{labelId}/assignments` | REST | listLabelAssignments · UI + PAT · 200, 401, 403, 404, 429 | board_lifecycle.rs | no |

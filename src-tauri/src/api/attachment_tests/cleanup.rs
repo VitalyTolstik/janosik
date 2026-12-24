@@ -154,6 +154,102 @@ async fn cleanup_is_deferred_batched_and_skips_active_or_recoverable_files() -> 
         media::collect_orphans(&s.profile, &Default::default()).await?;
         assert_eq!(files(&s), expected);
     }
+    let id = item["id"].as_str().unwrap();
+    sqlx::query("UPDATE Attachment SET deletedAt=1 WHERE id=?")
+        .bind(id)
+        .execute(&s.profile.pool)
+        .await?;
+    sqlx::raw_sql(
+        "INSERT INTO Board(id,title,updatedAt) VALUES('other','Other',1);
+         INSERT INTO [Column](id,boardId,title,position,updatedAt) VALUES('other-column','other','Start',0,1);
+         INSERT INTO Card(id,columnId,title,position,updatedAt,acceptanceCriteria,definitionOfDone)
+           VALUES('other-card','other-column','Reference',0,1,'[]','[]');",
+    )
+    .execute(&s.profile.pool)
+    .await?;
+    let link = format!(r"[Download](/api/v1/attach&#109;ents&sol;{id}\/content)");
+    let expired_name = "jd-000000000000000000000077.png";
+    fs::write(uploads.join(expired_name), b"unreferenced fixture")?;
+    sqlx::query(
+        "INSERT INTO Attachment(id,cardId,boardId,fileName,storedName,mimeType,sizeBytes,uploadedById,deletedAt)
+         SELECT 'unreferenced',cardId,boardId,'old.png',?1,'image/png',20,uploadedById,1
+           FROM Attachment WHERE id=?2",
+    )
+    .bind(expired_name)
+    .bind(id)
+    .execute(&s.profile.pool)
+    .await?;
+    sqlx::query("UPDATE Card SET description=? WHERE id='other-card'")
+        .bind(&link)
+        .execute(&s.profile.pool)
+        .await?;
+    assert_eq!(
+        s.profile.writer().purge_expired_attachments().await?,
+        [(expired_name.to_owned(), None)]
+    );
+    media::collect_orphans(&s.profile, &Default::default()).await?;
+    assert_eq!(files(&s), expected);
+    sqlx::query("UPDATE Card SET description=NULL WHERE id='other-card'")
+        .execute(&s.profile.pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO Comment(id,cardId,authorId,text,updatedAt)
+         SELECT 'other-comment','other-card',ownerId,?,1 FROM DesktopProfile",
+    )
+    .bind(&link)
+    .execute(&s.profile.pool)
+    .await?;
+    assert!(s
+        .profile
+        .writer()
+        .purge_expired_attachments()
+        .await?
+        .is_empty());
+    sqlx::query("DELETE FROM Comment WHERE id='other-comment'")
+        .execute(&s.profile.pool)
+        .await?;
+    sqlx::query("UPDATE Card SET description=? WHERE id='other-card'")
+        .bind(&link)
+        .execute(&s.profile.pool)
+        .await?;
+    let mut edit = crate::api::create_tests::with(
+        s.owner(),
+        &json!({"commandId":"retained-undo","action":{
+            "type":"UPDATE_CARD","cardId":"other-card","description":"","at":1
+        }}),
+    );
+    *edit.uri_mut() = "/api/v1/boards/other/commands".parse()?;
+    send(&s, edit, 200).await;
+    let preserved: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM CommandPreimage p, json_tree(p.data) leaf
+           WHERE p.commandId='retained-undo' AND p.boardId='other' AND leaf.atom=?)",
+    )
+    .bind(&link)
+    .fetch_one(&s.profile.pool)
+    .await?;
+    assert!(preserved);
+    assert!(s
+        .profile
+        .writer()
+        .purge_expired_attachments()
+        .await?
+        .is_empty());
+    sqlx::query("DELETE FROM CommandPreimage WHERE commandId='retained-undo'")
+        .execute(&s.profile.pool)
+        .await?;
+    assert_eq!(
+        s.profile.writer().purge_expired_attachments().await?.len(),
+        1
+    );
+    assert!(s
+        .profile
+        .writer()
+        .purge_expired_attachments()
+        .await?
+        .is_empty());
+    media::collect_orphans(&s.profile, &Default::default()).await?;
+    expected.retain(|name| *name != original && *name != thumb);
+    assert_eq!(files(&s), expected);
     assert_eq!(fs::read(uploads.join("notes.txt"))?, b"user");
     drop(partial);
     s.close().await;

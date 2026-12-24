@@ -2786,17 +2786,15 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   );
 
   /**
-   * The account's membership was revoked (TASK-36): the server sent the
-   * `membership` frame on our stream, or the stream itself answered 403 on
-   * reconnect. Forget the board right away — its roster, role and resume
-   * point go with it — and let the routing effect move the user to another
-   * board or the empty state. The reducer keeps the last board by design,
-   * so a revoked *only* board is replaced explicitly.
+   * Forget a board after the server confirms deletion or loss of access.
+   * Clear its role, history and resume point and let routing fall back to
+   * another board or the empty state. The offline reducer keeps the last
+   * board by design, so explicitly clear the local list if it was the last board.
    */
   const revokeBoard = useCallback(
     (
       boardId: string,
-      reason: "access" | "deleted" | "left" = "access",
+      reason: "access" | "deleted" | "left" | "confirmed-delete" = "access",
     ): boolean => {
       // The SSE frame and the DELETE response race. Whichever lands second
       // must be a no-op instead of a duplicate toast/navigation.
@@ -2833,7 +2831,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       });
       if (reason === "left") {
         toast.success(t("board.members.leftToast"));
-      } else {
+      } else if (reason !== "confirmed-delete") {
         setRecoveryNotice(reason === "deleted" ? "deleted" : "access");
       }
       return true;
@@ -3913,12 +3911,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         return trackBoardMutation(() => api.deleteBoard(boardId))
           .then(() => {
             if (!aliveRef.current) return;
-            apply({ type: "REMOVE_BOARD", boardId });
-            dropHistory(boardId);
-            setRoles((prev) => {
-              const { [boardId]: _removed, ...rest } = prev;
-              return rest;
-            });
+            revokeBoard(boardId, "confirmed-delete");
           })
           .catch(() => {
             toast.error(t("sync.rejected"));
@@ -3933,7 +3926,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         dropHistory(boardId);
       }
     },
-    [apply, dropHistory, serverMode, toast, t, trackBoardMutation],
+    [apply, dropHistory, revokeBoard, serverMode, toast, t, trackBoardMutation],
   );
 
   const archiveBoard = useCallback(

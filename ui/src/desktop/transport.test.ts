@@ -17,6 +17,37 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("allows only the local trash list and restore methods", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("ok"));
+  vi.stubGlobal("fetch", request);
+  const close = bindSession(session);
+  try {
+    const board = "/api/v1/boards/board-1/deleted";
+    const workspace = "/api/v1/boards/deleted";
+    await clientFetch(board);
+    await clientFetch(workspace);
+    await clientFetch(`${board}/comments/old%20comment/restore`, {
+      method: "POST",
+    });
+    await clientFetch(`${workspace}/old-board/restore`, { method: "POST" });
+    await expect(
+      clientFetch(`${board}/unknown/old/restore`, { method: "POST" }),
+    ).rejects.toThrow();
+    await expect(
+      clientFetch(`${board}/comments/old%2Fcomment/restore`, {
+        method: "POST",
+      }),
+    ).rejects.toThrow();
+    await expect(
+      clientFetch(`${workspace}/old-board/restore`),
+    ).rejects.toThrow();
+    await expect(clientFetch(`${board}?include=all`)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(4);
+  } finally {
+    close();
+  }
+});
+
 it("refuses an untrusted bootstrap before starting a request", async () => {
   const request = vi.fn();
   vi.stubGlobal("fetch", request);

@@ -54,7 +54,11 @@ import { useBoardLive, useBoardMember } from "@/store/board-live";
 import { AgentAttribution } from "@/components/agents/AgentAttribution";
 import { userInitials, userLabel } from "@/utils/avatar";
 import { createId } from "@/utils/id";
-import { localTransport } from "@/utils/transport-readiness";
+import {
+  localTransport,
+  type CommentEditBase,
+  type CommentEditDraft,
+} from "@/utils/transport-readiness";
 
 // MDXEditor rides the description's lazy boundary (TASK-19): both comment
 // components live in one on-demand module, so the dialog chunk stays lean.
@@ -1720,11 +1724,30 @@ function CommentRow({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(comment.text);
   const [editKind, setEditKind] = useState(comment.kind);
+  const [storedEdit, setStoredEdit] = useState<CommentEditDraft>();
+  const [serverConflict, setServerConflict] = useState<{
+    source: CommentDto;
+    text: string;
+    kind: CommentKind;
+  }>();
   const [saving, setSaving] = useState(false);
   const [editorNonce, setEditorNonce] = useState(0);
   const editButtonRef = useRef<HTMLButtonElement | null>(null);
   const editRef = useRef<HTMLDivElement>(null);
-  const editQuota = useCommentQuota(draft, "comment-edit-counter");
+  const live = serverConflict?.source === comment ? serverConflict : comment;
+  const base = storedEdit?.base;
+  const legacy = storedEdit !== undefined && base === undefined;
+  const editText = localTransport
+    ? storedEdit && (legacy || base?.text !== undefined)
+      ? storedEdit.text
+      : live.text
+    : draft;
+  const shownKind = localTransport
+    ? storedEdit && (legacy || base?.kind !== undefined)
+      ? storedEdit.kind
+      : live.kind
+    : editKind;
+  const editQuota = useCommentQuota(editText, "comment-edit-counter");
   const wasEditingRef = useRef(false);
   // “Edited” is the history trigger (TASK-185.4). Like the inline editor, it
   // returns keyboard focus to itself when the overlay closes.
@@ -1754,24 +1777,73 @@ function CommentRow({
     wasEditingRef.current = editing;
   }, [editing]);
 
-  const unchanged =
-    draft.trim() === comment.text.trim() && editKind === comment.kind;
+  const textChanged = editText.trim() !== live.text.trim();
+  const kindChanged = shownKind !== live.kind;
+  const needsReview =
+    legacy ||
+    (base?.text !== undefined && base.text !== live.text && textChanged) ||
+    (base?.kind !== undefined && base.kind !== live.kind && kindChanged);
   const canSave =
     !saving &&
-    !unchanged &&
-    draft.trim().length > 0 &&
-    draft.trim().length <= LIMITS.comment;
+    !needsReview &&
+    (textChanged || kindChanged) &&
+    editText.trim().length > 0 &&
+    editText.trim().length <= LIMITS.comment;
+
+  const remember = (
+    text: string,
+    kind: CommentKind,
+    nextBase: CommentEditBase,
+  ) => {
+    if (nextBase.text === undefined && nextBase.kind === undefined) {
+      if (storedEdit) localTransport?.clearCommentEdit(storedEdit);
+      setStoredEdit(undefined);
+      return;
+    }
+    const next = {
+      cardId,
+      commentId: comment.id,
+      field: "commentEdit" as const,
+      text,
+      kind,
+      base: nextBase,
+    };
+    setStoredEdit(next);
+    localTransport?.saveCommentEdit(next);
+  };
 
   const startEdit = () => {
     if (!own || readOnly || pending) return;
-    setDraft(comment.text);
-    setEditKind(comment.kind);
-    setEditorNonce((nonce) => nonce + 1);
-    setEditing(true);
+    const openEdit = (saved?: CommentEditDraft) => {
+      setStoredEdit(saved);
+      setServerConflict(undefined);
+      setDraft(comment.text);
+      setEditKind(comment.kind);
+      setEditorNonce((nonce) => nonce + 1);
+      setEditing(true);
+    };
+    const recovered = localTransport?.readCommentEdit(cardId, comment.id);
+    if (recovered) {
+      void recovered.then(openEdit);
+    } else {
+      openEdit();
+    }
+  };
+
+  const acceptReview = () => {
+    // A legacy copy has no information about which fields were edited.
+    // Only an explicit review of both displayed versions creates a baseline.
+    remember(editText, shownKind, {
+      text: textChanged ? live.text : undefined,
+      kind: kindChanged ? live.kind : undefined,
+    });
   };
 
   const cancelEdit = () => {
     if (saving) return;
+    if (storedEdit) localTransport?.clearCommentEdit(storedEdit);
+    setStoredEdit(undefined);
+    setServerConflict(undefined);
     editQuota.reset();
     setEditing(false);
     setDraft(comment.text);
@@ -1779,25 +1851,47 @@ function CommentRow({
   };
 
   const saveEdit = async () => {
-    const text = draft.trim();
+    const text = editText.trim();
     if (!canSave || text.length === 0) return;
     editQuota.reset();
     setSaving(true);
     try {
       // Send only what changed: a kind-only save keeps the old text (and its
       // attachment reconciliation) out of the PATCH body.
-      const textChanged = text !== comment.text.trim();
-      const kindChanged = editKind !== comment.kind;
-      const saved = await api.updateComment(
-        comment.id,
-        textChanged ? text : undefined,
-        kindChanged ? editKind : undefined,
-      );
-      onUpdated(saved);
-      setEditing(false);
-      setDraft(saved.text);
-      setEditKind(saved.kind);
+      const submitted = storedEdit;
+      const nextText = textChanged ? text : undefined;
+      const nextKind = kindChanged ? shownKind : undefined;
+      const request = localTransport
+        ? api.updateComment(comment.id, nextText, nextKind, {
+            text: textChanged ? base?.text : undefined,
+            kind: kindChanged ? base?.kind : undefined,
+          })
+        : api.updateComment(comment.id, nextText, nextKind);
+      const updating = request.then((saved) => {
+        if (submitted) localTransport?.clearCommentEdit(submitted);
+        setStoredEdit(undefined);
+        setServerConflict(undefined);
+        onUpdated(saved);
+        setEditing(false);
+        setDraft(saved.text);
+        setEditKind(saved.kind);
+      });
+      localTransport?.trackEditor(updating.then(() => true));
+      await updating;
     } catch (error) {
+      if (
+        localTransport &&
+        error instanceof ApiError &&
+        error.code === "comment_edit_conflict"
+      ) {
+        const current = error.body as { text?: unknown; kind?: unknown } | null;
+        const kind = COMMENT_KINDS.find((value) => current?.kind === value);
+        if (typeof current?.text === "string" && kind) {
+          setServerConflict({ source: comment, text: current.text, kind });
+        }
+        toast.error(t("comment.editConflict"));
+        return;
+      }
       // Keep the editor and the draft: the author can retry without
       // retyping, and the row below still shows the stored text.
       if (
@@ -1961,34 +2055,85 @@ function CommentRow({
         <div className="mt-0.5 text-foreground/90">
           {editing ? (
             <div ref={editRef} className="space-y-2">
-              <Suspense fallback={<Skeleton className="h-9 rounded-md" />}>
-                <CommentComposerEditor
-                  key={editorNonce}
-                  cardId={cardId}
-                  boardId={boardId}
-                  value={draft}
-                  describedBy={editQuota.describedBy}
-                  onChange={(value) => {
-                    // While the PATCH is in flight the draft is frozen, so a
-                    // late keystroke cannot diverge from what is being saved.
-                    if (!saving) {
-                      editQuota.clear();
-                      setDraft(value);
+              {needsReview ? (
+                <div role="alert" className="space-y-2 rounded-md border p-2">
+                  <p>
+                    {t(
+                      legacy
+                        ? "comment.editLegacyDraft"
+                        : "comment.editConflict",
+                    )}
+                  </p>
+                  <p className="text-muted-foreground">
+                    {t("comment.editPublished")} · {kindLabel(live.kind, t)}
+                  </p>
+                  <p className="whitespace-pre-wrap break-words">{live.text}</p>
+                  <p className="text-muted-foreground">
+                    {t("comment.editDraft")} · {kindLabel(shownKind, t)}
+                  </p>
+                  <p className="whitespace-pre-wrap break-words">{editText}</p>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={acceptReview}
+                  >
+                    {t("comment.editUseDraft")}
+                  </Button>
+                </div>
+              ) : (
+                <Suspense fallback={<Skeleton className="h-9 rounded-md" />}>
+                  <CommentComposerEditor
+                    key={
+                      localTransport ? (base?.text ?? live.text) : editorNonce
                     }
-                  }}
-                  onSubmit={() => void saveEdit()}
-                  onCancel={cancelEdit}
-                  autoFocus
-                  placeholder={t("comment.placeholder")}
-                />
-              </Suspense>
+                    cardId={cardId}
+                    boardId={boardId}
+                    value={editText}
+                    describedBy={editQuota.describedBy}
+                    onChange={(value) => {
+                      // While the PATCH is in flight the draft is frozen, so a
+                      // late keystroke cannot diverge from what is being saved.
+                      if (!saving) {
+                        editQuota.clear();
+                        if (localTransport) {
+                          const original = base?.text ?? live.text;
+                          remember(value, shownKind, {
+                            ...base,
+                            text:
+                              value.trim() === original.trim()
+                                ? undefined
+                                : original,
+                          });
+                        } else {
+                          setDraft(value);
+                        }
+                      }
+                    }}
+                    onSubmit={() => void saveEdit()}
+                    onCancel={cancelEdit}
+                    autoFocus
+                    placeholder={t("comment.placeholder")}
+                  />
+                </Suspense>
+              )}
               {editQuota.alert}
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <CommentKindPicker
-                    kind={editKind}
-                    disabled={saving}
-                    onChange={setEditKind}
+                    kind={shownKind}
+                    disabled={saving || needsReview}
+                    onChange={(kind) => {
+                      if (localTransport) {
+                        const original = base?.kind ?? live.kind;
+                        remember(editText, kind, {
+                          ...base,
+                          kind: kind === original ? undefined : original,
+                        });
+                      } else {
+                        setEditKind(kind);
+                      }
+                    }}
                     testId="comment-edit-kind"
                   />
                   <Button
@@ -2016,7 +2161,7 @@ function CommentRow({
                 </div>
                 {editQuota.counter ?? (
                   <LimitCounter
-                    length={draft.length}
+                    length={editText.length}
                     limit={LIMITS.comment}
                     testId="comment-edit-counter"
                   />

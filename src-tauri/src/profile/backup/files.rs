@@ -182,23 +182,48 @@ fn transfer(
     })
 }
 
-pub(super) fn capture(
+fn absent(path: &Path) -> Result<bool> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error.into()),
+    }
+}
+
+pub(super) fn capture_uploads(
     source: &Path,
     dest: &Path,
-    inventory: super::verify::Inventory,
-) -> Result<()> {
-    let database = transfer(&dest.join("janosik.db"), None, None, u64::MAX)?;
+    inventory: &super::verify::Inventory,
+) -> Result<(BTreeMap<String, DigestEntry>, Vec<String>)> {
     let from = source.join("uploads");
     let to = dest.join("uploads");
     storage::check_entry(&from, true)?;
     storage::private_dir(&to)?;
     let mut uploads = BTreeMap::new();
-    for (name, size) in inventory.uploads {
-        check_name(&name)?;
-        let digest = transfer(&from.join(&name), Some(&to.join(&name)), size, MAX_UPLOAD)?;
-        uploads.insert(name, digest);
+    let mut missing = Vec::new();
+    for (name, size) in &inventory.uploads {
+        check_name(name)?;
+        let input = from.join(name);
+        if absent(&input)? {
+            if size.is_some() {
+                return Err(BackupError::MissingOriginal);
+            }
+            missing.push(name.clone());
+            continue;
+        }
+        let digest = transfer(&input, Some(&to.join(name)), *size, MAX_UPLOAD)?;
+        uploads.insert(name.clone(), digest);
     }
     sync_dir(&to)?;
+    Ok((uploads, missing))
+}
+
+pub(super) fn finish_capture(
+    dest: &Path,
+    inventory: super::verify::Inventory,
+    uploads: BTreeMap<String, DigestEntry>,
+) -> Result<()> {
+    let database = transfer(&dest.join("janosik.db"), None, None, u64::MAX)?;
     let manifest = Manifest {
         format: 1,
         schema: inventory.schema,
@@ -222,7 +247,7 @@ fn check_only(dir: &Path, names: &[&str]) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn stage(source: &Path, dest: &Path, available: u64) -> Result<Manifest> {
+pub(super) fn stage(source: &Path, dest: &Path, available: u64) -> Result<(Manifest, Vec<String>)> {
     check_only(source, &["manifest.json", "janosik.db", "uploads"])?;
     let manifest: Manifest = read_json(&source.join("manifest.json"))?;
     if manifest.format != 1
@@ -264,9 +289,17 @@ pub(super) fn stage(source: &Path, dest: &Path, available: u64) -> Result<Manife
     if actual != manifest.database {
         return Err(BackupError::Invalid);
     }
+    let mut missing = Vec::new();
     for (name, expected) in &manifest.uploads {
+        let input = from.join(name);
+        if absent(&input)? {
+            // The caller must verify this is an optional derivative against
+            // the checksum-verified database before activating the copy.
+            missing.push(name.clone());
+            continue;
+        }
         let actual = transfer(
-            &from.join(name),
+            &input,
             Some(&to.join(name)),
             Some(expected.bytes),
             MAX_UPLOAD,
@@ -276,5 +309,5 @@ pub(super) fn stage(source: &Path, dest: &Path, available: u64) -> Result<Manife
         }
     }
     sync_dir(&to)?;
-    Ok(manifest)
+    Ok((manifest, missing))
 }

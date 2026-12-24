@@ -224,6 +224,31 @@ async fn ready_poll_holds_no_reader_and_releases_the_subscription_after_commit()
 }
 
 #[tokio::test]
+async fn ready_poll_wakes_for_a_lease_expiry_without_a_command() -> Test {
+    let dir = tempdir()?;
+    let site = Site::new(dir.path()).await;
+    sqlx::query(
+        "INSERT INTO Card(id,columnId,title,position,claimedBy,leaseUntil,updatedAt,acceptanceCriteria,definitionOfDone)
+         SELECT 'leased',c.id,'Waiting',0,p.ownerId,CAST(unixepoch('subsec')*1000 AS INTEGER)+1200,1,'[]','[]'
+         FROM [Column] c CROSS JOIN DesktopProfile p WHERE c.boardId=? AND c.position=0",
+    )
+    .bind(&site.board)
+    .execute(&site.profile.pool)
+    .await?;
+    let mut req = site.agent();
+    *req.method_mut() = Method::GET;
+    *req.body_mut() = Body::empty();
+    *req.uri_mut() = format!("/api/v1/boards/{}/ready?wait=5000&since=0", site.board).parse()?;
+    let wake = tokio::time::timeout(std::time::Duration::from_secs(4), site.send(req)).await?;
+    assert_eq!(wake.status(), 200);
+    assert_eq!(wake.headers()["x-board-seq"], "0");
+    assert_eq!(wake.headers()["x-ready-held"], "1");
+    assert_eq!(value(wake).await["cards"][0]["id"], "leased");
+    site.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn workspace_reads_bind_unscoped_keys_to_the_authenticated_session_board() -> Test {
     let dir = tempdir()?;
     let site = Site::new(dir.path()).await;

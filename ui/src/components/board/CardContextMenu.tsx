@@ -51,6 +51,7 @@ import { api, isApiEnabled } from "@/api/client";
 import { useCommentQuota } from "./use-comment-quota";
 import { useChecklistInput, type AddEntry } from "./use-checklist-input";
 import { appShareUrl } from "@/utils/app-path";
+import { localTransport } from "@/utils/transport-readiness";
 import { useAuth } from "@/auth/AuthContext";
 import {
   COVER_COLOR_KEYS,
@@ -589,19 +590,21 @@ function CardContextMenuBody({
         <Link2 className="-rotate-45" />
         {t("card.copyLink")}
       </ContextMenuItem>
-      <ContextMenuItem
-        onClick={() =>
-          window.open(
-            appShareUrl(cardPath(boardId, cardId, card.issueKey)),
-            "_blank",
-            "noopener,noreferrer",
-          )
-        }
-        data-testid="ctx-open-new-tab"
-      >
-        <ArrowUpRight />
-        {t("card.menu.openNewTab")}
-      </ContextMenuItem>
+      {!localTransport && (
+        <ContextMenuItem
+          onClick={() =>
+            window.open(
+              appShareUrl(cardPath(boardId, cardId, card.issueKey)),
+              "_blank",
+              "noopener,noreferrer",
+            )
+          }
+          data-testid="ctx-open-new-tab"
+        >
+          <ArrowUpRight />
+          {t("card.menu.openNewTab")}
+        </ContextMenuItem>
+      )}
 
       {!readOnlyMenu && (onDuplicate || onArchive) ? (
         <ContextMenuSeparator />

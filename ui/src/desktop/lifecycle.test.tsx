@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 function native(local = localTransport!) {
-  const disk = { drafts: [] as Draft[], full: false };
+  const disk = { drafts: [] as Draft[], full: false, corrupt: false };
   const actions: unknown[] = [];
   const invoke: Invoke = async <T,>(
     cmd: string,
@@ -37,6 +37,9 @@ function native(local = localTransport!) {
   ) => {
     const args = params as Record<string, unknown> | undefined;
     if (cmd === "desktop_drafts") {
+      if (disk.corrupt && !Array.isArray(args?.update)) {
+        throw new Error("unreadable old file");
+      }
       if (Array.isArray(args?.update)) {
         if (disk.full) throw new Error("storage error");
         disk.drafts = structuredClone(args.update);
@@ -52,6 +55,84 @@ function native(local = localTransport!) {
   onTestFinished(session.dispose);
   return { disk, actions, invoke, recovery, failed, handle: session.handle };
 }
+
+it("does not restore cancelled draft keys when the first disk read finishes late", async () => {
+  let resolve!: (items: Draft[]) => void;
+  let disk: Draft[] = [
+    { field: "description", cardId: "cancelled", text: "Older description" },
+    { field: "description", cardId: "keep", text: "Keep this description" },
+    {
+      field: "commentEdit",
+      cardId: "card",
+      commentId: "cancelled",
+      text: "Older edit",
+      kind: "note",
+    },
+    {
+      field: "commentEdit",
+      cardId: "card",
+      commentId: "keep",
+      text: "Keep this edit",
+      kind: "note",
+    },
+    {
+      field: "commentEdit",
+      cardId: "card",
+      commentId: "early",
+      text: "Older edit from before binding",
+      kind: "note",
+    },
+  ];
+  const reading = new Promise<Draft[]>((complete) => {
+    resolve = complete;
+  });
+  const writes: Draft[][] = [];
+  const invoke: Invoke = async <T,>(
+    _command: string,
+    args?: Parameters<Invoke>[1],
+  ) => {
+    if (args && "update" in args && Array.isArray(args.update)) {
+      disk = structuredClone(args.update);
+      writes.push(disk);
+      return [] as T;
+    }
+    return (await reading) as T;
+  };
+  const local = new LocalTransport();
+  const early = {
+    field: "commentEdit" as const,
+    cardId: "card",
+    commentId: "early",
+    kind: "note" as const,
+    text: "Cancelled before attaching",
+    base: { text: "Published" },
+  };
+  local.saveCommentEdit(early);
+  local.clearCommentEdit(early);
+  const recovery = new Recovery(invoke, vi.fn());
+  const session = lifecycle(local, recovery, invoke, vi.fn(), vi.fn());
+  onTestFinished(session.dispose);
+  const load = recovery.load();
+  recovery.record("cancelled", "description", "New description");
+  recovery.record("cancelled", "description", null, "New description");
+  const edit = {
+    field: "commentEdit" as const,
+    cardId: "card",
+    commentId: "cancelled",
+    text: "New edit",
+    kind: "note" as const,
+    base: { text: "Published" },
+  };
+  recovery.commentEdits.save(edit);
+  recovery.commentEdits.clear(edit);
+  expect(writes).toEqual([]);
+  const remaining = [disk[1], disk[3]];
+  resolve(disk);
+  expect(await load).toEqual(remaining);
+  await recovery.flush();
+  expect(writes).toEqual([remaining]);
+  expect(disk).toEqual(remaining);
+});
 
 it("keeps the editor, text and caret across ten hides and acknowledges the last 100 ms edit", async () => {
   const server = fixture();
@@ -210,4 +291,33 @@ it("refuses a timeout or an unsuccessful non-command write, and tolerates system
   const denied = vi.fn().mockRejectedValue(new Error("denied"));
   expect(await setNotifications(denied, true)).toBe(false);
   expect(denied).toHaveBeenCalledTimes(1);
+});
+
+it("quits after current edits are confirmed without replacing an unreadable old copy", async () => {
+  const local = new LocalTransport();
+  local.registerDrain(async () => true);
+  const { actions, disk, handle } = native(local);
+  disk.drafts = [{ cardId: "old", field: "title", text: "old bytes" }];
+  disk.corrupt = true;
+  local.recordDraft("current", "description", "pending");
+  await handle({ type: "prepare", id: "pending", goal: "quit" });
+  expect(actions.at(-1)).toEqual({
+    type: "answer",
+    id: "pending",
+    saved: false,
+  });
+  await handle({ type: "failed", goal: "quit" });
+  local.registerDrain(async () => {
+    local.recordDraft("current", "description", null, "pending");
+    return true;
+  });
+  await handle({ type: "prepare", id: "committed", goal: "quit" });
+  expect(actions.at(-1)).toEqual({
+    type: "answer",
+    id: "committed",
+    saved: true,
+  });
+  expect(disk.drafts).toEqual([
+    { cardId: "old", field: "title", text: "old bytes" },
+  ]);
 });

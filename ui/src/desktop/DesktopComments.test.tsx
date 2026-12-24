@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, afterEach, expect, it, vi } from "vitest";
+import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
 import {
   LIMITS,
   mentionHref,
@@ -18,7 +18,11 @@ import {
 import { api } from "@/api/client";
 import { clearCommentDrafts } from "@/components/board/use-comment-draft";
 import { resetInboxSummary } from "@/utils/inbox-summary-events";
+import { localTransport } from "@/utils/transport-readiness";
 import { desktopPanel, fixture, openDesktop } from "./card-test-fixture";
+import { lifecycle, Recovery, type Draft } from "./lifecycle";
+import type { Invoke } from "./notifications";
+import type { CommentEditDraft } from "@/utils/transport-readiness";
 
 vi.hoisted(() => {
   vi.stubEnv("MODE", "desktop");
@@ -78,6 +82,295 @@ afterEach(() => {
 
 const inbox = "/api/v1/users/me/notifications";
 const comments = "/api/v1/cards/task/comments";
+
+it("recovers an unsent edit and kind on restart without publishing on quit", async () => {
+  const server = fixture();
+  const comment: CommentDto = {
+    id: "existing-comment",
+    cardId: "task",
+    authorId: "user-1",
+    actorType: "human",
+    kind: "note",
+    text: "Published text",
+    createdAt: 1,
+  };
+  server.seedComments("task", [comment]);
+  let rejectPatch = false;
+  let patches = 0;
+  const handle: typeof fetch = (input, init) => {
+    if (
+      new URL(String(input)).pathname === "/api/v1/comments/existing-comment" &&
+      init?.method === "PATCH"
+    ) {
+      patches++;
+      if (rejectPatch)
+        return Promise.resolve(
+          Response.json({ code: "version_conflict" }, { status: 409 }),
+        );
+    }
+    return server.handle(input, init);
+  };
+  let disk: Draft[] = [];
+  const answers: unknown[] = [];
+  const invoke: Invoke = async <T,>(
+    name: string,
+    args?: Parameters<Invoke>[1],
+  ) => {
+    if (name === "desktop_drafts") {
+      if (args && "update" in args && Array.isArray(args.update)) {
+        disk = structuredClone(args.update);
+      }
+      return structuredClone(disk) as T;
+    }
+    if (args && "action" in args) answers.push(args.action);
+    return undefined as T;
+  };
+  const attach = () => {
+    const recovery = new Recovery(invoke, vi.fn());
+    const session = lifecycle(
+      localTransport!,
+      recovery,
+      invoke,
+      vi.fn(),
+      vi.fn(),
+    );
+    onTestFinished(session.dispose);
+    return { session, recovery };
+  };
+  const edit = async () => {
+    const row = within(await screen.findByTestId("comment"));
+    fireEvent.click(row.getByTestId("comment-edit"));
+    return { row, input: await row.findByRole("textbox") };
+  };
+  await openDesktop(handle);
+  fireEvent.click(screen.getByTestId("card-title"));
+  const first = await edit();
+  fireEvent.change(first.input, { target: { value: "Private revision" } });
+  fireEvent.click(first.row.getByTestId("comment-edit-kind"));
+  fireEvent.click(
+    await screen.findByTestId("comment-edit-kind-option-question"),
+  );
+  // Even typing before the native listener finishes binding must be retained.
+  const { session } = attach();
+  await act(() =>
+    session.handle({ type: "prepare", id: "quit", goal: "quit" }),
+  );
+  expect(answers.at(-1)).toEqual({ type: "answer", id: "quit", saved: true });
+  expect(patches).toBe(0);
+  expect(server.commentsByCard.get("task")?.[0].text).toBe("Published text");
+  expect(disk).toEqual([
+    {
+      field: "commentEdit",
+      cardId: "task",
+      commentId: comment.id,
+      text: "Private revision",
+      kind: "question",
+      base: { text: "Published text", kind: "note" },
+    },
+  ]);
+  session.dispose();
+  cleanup();
+  server.closeEvents("b");
+
+  const restarted = attach();
+  await openDesktop(handle);
+  fireEvent.click(screen.getByTestId("card-title"));
+  const restored = await edit();
+  expect(restored.input).toHaveValue("Private revision");
+  expect(restored.row.getByTestId("comment-edit-kind")).toHaveTextContent(
+    "Question",
+  );
+  rejectPatch = true;
+  fireEvent.click(restored.row.getByTestId("comment-edit-save"));
+  await waitFor(() =>
+    expect(restored.row.getByTestId("comment-edit-save")).toBeEnabled(),
+  );
+  expect(patches).toBe(1);
+  expect(disk).toHaveLength(1);
+  rejectPatch = false;
+  fireEvent.click(restored.row.getByTestId("comment-edit-save"));
+  await waitFor(() =>
+    expect(server.commentsByCard.get("task")?.[0]).toMatchObject({
+      text: "Private revision",
+      kind: "question",
+    }),
+  );
+  await waitFor(() => expect(disk).toEqual([]));
+
+  const cancelled = await edit();
+  fireEvent.change(cancelled.input, { target: { value: "Discard this edit" } });
+  await restarted.recovery.flush();
+  expect(disk).toHaveLength(1);
+  fireEvent.click(cancelled.row.getByTestId("comment-edit-cancel"));
+  await restarted.recovery.flush();
+  expect(disk).toEqual([]);
+  expect(patches).toBe(2);
+});
+
+async function reopenCommentEdit(
+  edit: CommentEditDraft,
+  published: Pick<CommentDto, "text" | "kind">,
+  patchResponse?: (body: Record<string, unknown>) => Response | undefined,
+) {
+  const server = fixture();
+  const live: CommentDto = {
+    id: edit.commentId,
+    cardId: edit.cardId,
+    authorId: "user-1",
+    actorType: "human",
+    createdAt: 1,
+    ...published,
+  };
+  server.seedComments(edit.cardId, [live]);
+  let disk: Draft[] = [edit];
+  const invoke: Invoke = async <T,>(
+    _name: string,
+    args?: Parameters<Invoke>[1],
+  ) => {
+    if (args && "update" in args && Array.isArray(args.update)) {
+      disk = structuredClone(args.update);
+    }
+    return structuredClone(disk) as T;
+  };
+  const recovery = new Recovery(invoke, vi.fn());
+  const session = lifecycle(
+    localTransport!,
+    recovery,
+    invoke,
+    vi.fn(),
+    vi.fn(),
+  );
+  onTestFinished(session.dispose);
+  const patches: Record<string, unknown>[] = [];
+  await openDesktop((input, init) => {
+    if (
+      init?.method === "PATCH" &&
+      new URL(String(input)).pathname === `/api/v1/comments/${edit.commentId}`
+    ) {
+      const body = JSON.parse(String(init.body));
+      patches.push(body);
+      const override = patchResponse?.(body);
+      if (override) return Promise.resolve(override);
+    }
+    return server.handle(input, init);
+  });
+  fireEvent.click(screen.getByTestId("card-title"));
+  const row = within(await screen.findByTestId("comment"));
+  fireEvent.click(row.getByTestId("comment-edit"));
+  return {
+    row,
+    patches,
+    recovery,
+    saved: () => server.commentsByCard.get(edit.cardId)?.[0],
+  };
+}
+
+const draftIdentity = {
+  field: "commentEdit" as const,
+  cardId: "task",
+  commentId: "existing",
+};
+
+it("merges a recovered kind-only draft with published text whose attachment link was removed", async () => {
+  const { row, patches, saved } = await reopenCommentEdit(
+    {
+      ...draftIdentity,
+      text: "[Attachment](/api/v1/attachments/sample/content)",
+      kind: "question",
+      base: { kind: "note" },
+    },
+    { text: "Attachment removed", kind: "note" },
+  );
+  expect(await row.findByRole("textbox")).toHaveValue("Attachment removed");
+  fireEvent.click(row.getByTestId("comment-edit-save"));
+  await waitFor(() =>
+    expect(saved()).toMatchObject({
+      text: "Attachment removed",
+      kind: "question",
+    }),
+  );
+  expect(patches).toEqual([{ kind: "question", expectedKind: "note" }]);
+});
+
+it("merges a recovered text-only draft with the current published kind", async () => {
+  const { row, patches, saved } = await reopenCommentEdit(
+    {
+      ...draftIdentity,
+      text: "My revision",
+      kind: "note",
+      base: { text: "Original text" },
+    },
+    { text: "Original text", kind: "evidence" },
+  );
+  expect(await row.findByRole("textbox")).toHaveValue("My revision");
+  expect(row.getByTestId("comment-edit-kind")).toHaveTextContent("Evidence");
+  fireEvent.click(row.getByTestId("comment-edit-save"));
+  await waitFor(() =>
+    expect(saved()).toMatchObject({ text: "My revision", kind: "evidence" }),
+  );
+  expect(patches).toEqual([
+    { text: "My revision", expectedText: "Original text" },
+  ]);
+});
+
+it.each([
+  { base: { text: "Original text" }, message: /same field changed/ },
+  { base: undefined, message: /older draft does not record/ },
+])(
+  "requires review when the baseline is stale or unavailable ($message)",
+  async ({ base, message }) => {
+    const { row, patches } = await reopenCommentEdit(
+      { ...draftIdentity, text: "My revision", kind: "note", base },
+      { text: "Published later", kind: "note" },
+    );
+    expect(await row.findByText(message)).toBeVisible();
+    expect(row.getByText("Published later")).toBeVisible();
+    expect(row.getByText("My revision")).toBeVisible();
+    expect(row.getByTestId("comment-edit-save")).toBeDisabled();
+    expect(patches).toEqual([]);
+    fireEvent.click(
+      row.getByRole("button", { name: "Continue editing with my draft" }),
+    );
+    expect(await row.findByRole("textbox")).toHaveValue("My revision");
+    fireEvent.click(row.getByTestId("comment-edit-save"));
+    await waitFor(() =>
+      expect(patches).toEqual([
+        { text: "My revision", expectedText: "Published later" },
+      ]),
+    );
+  },
+);
+
+it("shows the new published version when a guarded PATCH races a newer write", async () => {
+  const { row, patches, recovery } = await reopenCommentEdit(
+    {
+      ...draftIdentity,
+      text: "My revision",
+      kind: "note",
+      base: { text: "Original text" },
+    },
+    { text: "Original text", kind: "note" },
+    () =>
+      Response.json(
+        {
+          code: "comment_edit_conflict",
+          text: "Changed during save",
+          kind: "status",
+        },
+        { status: 409 },
+      ),
+  );
+  await row.findByRole("textbox");
+  fireEvent.click(row.getByTestId("comment-edit-save"));
+  expect(await row.findByText("Changed during save")).toBeVisible();
+  expect(row.getByTestId("comment-edit-save")).toBeDisabled();
+  expect(patches).toEqual([
+    { text: "My revision", expectedText: "Original text" },
+  ]);
+  expect(recovery.list()).toMatchObject([
+    { text: "My revision", base: { text: "Original text" } },
+  ]);
+});
 
 // The web fake handles persistence. Desktop also gets a board frame after
 // the commit, independently of when the caller receives its HTTP response.

@@ -174,6 +174,7 @@ async function renderer(rows) {
     for (const { method, path, id } of rows) {
       const concrete = path
         .replaceAll("{issueKey}", "JAN-001")
+        .replaceAll("{itemType}", "cards")
         .replace(/\{[^}]+\}/g, "example");
       const query = path.endsWith("/search")
         ? "?q=example"
@@ -206,7 +207,7 @@ assert.deepEqual(
 );
 const rows = [
   ...source.matchAll(
-    /^\| (GET|POST|DELETE|PUT|PATCH) \| `([^`]+)` \| (REST|SSE|LOCAL|OFF) \|.*$/gm,
+    /^\| (GET|POST|DELETE|PUT|PATCH) \| `([^`]+)` \| (REST|SSE|LOCAL|DESKTOP|OFF) \|.*$/gm,
   ),
 ].map(([line, method, path, profile]) => ({
   line,
@@ -216,16 +217,20 @@ const rows = [
   id: key(method, path),
 }));
 const ids = new Set(rows.map((r) => r.id));
+const webIds = new Set(
+  rows.filter((r) => r.profile !== "DESKTOP").map((r) => r.id),
+);
 const web = nest();
 const contract = openapi();
 const local = axum();
 const ui = await renderer(rows);
+const webMounted = [...local.keys()].filter((id) => webIds.has(id)).length;
 assert.equal(contract.size, 116, "Reconcile the documented OpenAPI coverage");
 assert(
   source.includes("mounts **" + local.size + "**") &&
     source.includes("permits **" + ui.size + "**") &&
     source.includes(
-      "**" + (92 - local.size) + "** target operations are missing",
+      "**" + (92 - webMounted) + "** target operations are missing",
     ),
   "Review the summary and missing operation groups before refreshing",
 );
@@ -233,6 +238,7 @@ for (const [profile, count] of Object.entries({
   REST: 86,
   SSE: 2,
   LOCAL: 4,
+  DESKTOP: 2,
   OFF: 149,
 })) {
   assert.equal(
@@ -244,15 +250,21 @@ for (const [profile, count] of Object.entries({
 assert.equal(ids.size, rows.length, "Duplicate documented operations");
 assert.deepEqual(
   web,
-  ids,
+  webIds,
   "Reconcile Nest changes with the reviewed method/path pairs",
 );
-for (const id of [...contract.keys(), ...local.keys()])
-  assert(ids.has(id), "Unclassified route " + id);
+for (const id of contract.keys())
+  assert(webIds.has(id), "Unclassified OpenAPI route " + id);
+for (const id of local.keys()) assert(ids.has(id), "Unclassified route " + id);
 let updated = source;
 for (const { line, method, path, profile, id } of rows) {
   if (profile === "OFF")
     assert(!local.has(id) && !ui.has(id), "Disabled route reachable: " + id);
+  if (profile === "DESKTOP")
+    assert(
+      local.has(id) && ui.has(id),
+      "Desktop-only route unavailable: " + id,
+    );
   if (ui.has(id))
     assert(
       local.has(id),
@@ -262,7 +274,7 @@ for (const { line, method, path, profile, id } of rows) {
     method,
     "`" + path + "`",
     profile,
-    contract.get(id) ?? "Nest",
+    profile === "DESKTOP" ? "Desktop only" : (contract.get(id) ?? "Nest"),
   ];
   if (profile !== "OFF")
     fields.push(local.get(id) ?? "missing", ui.has(id) ? "yes" : "no");

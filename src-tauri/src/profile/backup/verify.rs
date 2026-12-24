@@ -27,6 +27,44 @@ impl Inventory {
                     .is_some_and(|entry| size.is_none_or(|n| n == entry.bytes))
             })
     }
+
+    pub fn without_missing_thumbnails(&mut self, missing: &[String]) -> Result<()> {
+        for name in missing {
+            if self.uploads.remove(name) != Some(None) {
+                return Err(BackupError::MissingOriginal);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Only called on a private copy, after schema, original bytes and optional
+/// file identities were verified. Existing backup sources stay untouched.
+pub(super) async fn clear_thumbnails(path: &Path, missing: &[String]) -> Result<()> {
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let mut conn = SqliteConnectOptions::new()
+        .filename(path)
+        .foreign_keys(true)
+        .pragma("trusted_schema", "OFF")
+        .disable_statement_logging()
+        .connect()
+        .await?;
+    let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+    let changed = sqlx::query(
+        "UPDATE Attachment SET thumbnailName=NULL
+         WHERE thumbnailName COLLATE BINARY IN (SELECT value FROM json_each(?))",
+    )
+    .bind(sqlx::types::Json(missing))
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() != missing.len() as u64 {
+        return Err(BackupError::Invalid);
+    }
+    tx.commit().await?;
+    conn.close().await?;
+    Ok(())
 }
 
 async fn definitions(conn: &mut SqliteConnection) -> Result<Vec<(String, String, String)>> {

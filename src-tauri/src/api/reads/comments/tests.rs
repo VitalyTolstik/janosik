@@ -16,7 +16,8 @@ const SCOPED: &str = "cards/k/comments/z/revisions";
 async fn fixture(base: &std::path::Path) -> Result<Site, sqlx::Error> {
     let site = Site::new(base).await;
     sqlx::raw_sql(
-        "INSERT INTO Card(id,columnId,title,position,updatedAt,acceptanceCriteria,definitionOfDone)
+        "UPDATE User SET displayName='Fixture Owner';
+         INSERT INTO Card(id,columnId,title,position,updatedAt,acceptanceCriteria,definitionOfDone)
            SELECT iif(position=0,'k','neighbor'),id,'Card',0,1,'[]','[]' FROM [Column] WHERE position<2;
          INSERT INTO Board(id,title,updatedAt) VALUES('outside','Other',2);
          INSERT INTO [Column](id,boardId,title,position,updatedAt) VALUES('away','outside','Other',0,1);
@@ -85,7 +86,7 @@ async fn comments_filter_before_paging_and_preserve_distinct_authors_and_mention
         first["items"][0],
         json!({
             "id":"z","cardId":"k","text":"Now","kind":"blocker","createdAt":100,"editedAt":130,
-            "authorId":owner,"authorName":"Владелец","authorEmail":"owner@janosik.invalid",
+            "authorId":owner,"authorName":"Fixture Owner","authorEmail":"owner@janosik.invalid",
             "actorType":"agent","apiTokenId":"author-token","agentSessionId":"session",
             "agentName":"Builder","mentionedUserIds":[]
         })

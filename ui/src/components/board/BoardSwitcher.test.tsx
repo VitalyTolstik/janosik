@@ -459,6 +459,14 @@ describe("BoardSwitcher", () => {
     fireEvent.click(
       within(betaRow).getByRole("button", { name: "Archive board" }),
     );
+    const cancel = await screen.findByRole("button", { name: "Cancel" });
+    expect(cancel).toHaveFocus();
+    fireEvent.keyDown(cancel, { key: "Escape" });
+    const archive = within(betaRow).getByRole("button", {
+      name: "Archive board",
+    });
+    await waitFor(() => expect(archive).toHaveFocus());
+    fireEvent.click(archive);
     // Confirm with the dedicated yes-button.
     fireEvent.click(
       await screen.findByRole("button", { name: "Yes, archive" }),
@@ -471,6 +479,11 @@ describe("BoardSwitcher", () => {
     });
     // …but landed in the archived section (nothing was destroyed).
     expect(screen.getByTestId("archived-section")).toHaveTextContent("Beta");
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Restore board" }),
+      ).toHaveFocus(),
+    );
     // Still on the untouched board.
     expect(screen.getByRole("heading", { name: "Alpha" })).toBeInTheDocument();
   });
@@ -530,6 +543,14 @@ describe("BoardSwitcher", () => {
     fireEvent.click(
       within(archivedSection).getByRole("button", { name: "Delete board" }),
     );
+    const cancel = await screen.findByRole("button", { name: "Cancel" });
+    expect(cancel).toHaveFocus();
+    fireEvent.click(cancel);
+    const remove = within(archivedSection).getByRole("button", {
+      name: "Delete board",
+    });
+    await waitFor(() => expect(remove).toHaveFocus());
+    fireEvent.click(remove);
     fireEvent.click(await screen.findByRole("button", { name: "Yes, delete" }));
     await waitFor(() => {
       expect(screen.queryByTestId("archived-section")).toBeNull();

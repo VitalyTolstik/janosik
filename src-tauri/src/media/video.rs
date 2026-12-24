@@ -109,7 +109,11 @@ fn launch(path: &Path) -> Result<(), WriteError> {
 
 #[cfg(unix)]
 fn launch(path: &Path) -> Result<(), WriteError> {
-    use std::process::{Command, Stdio};
+    use std::{
+        process::{Command, Stdio},
+        thread,
+        time::{Duration, Instant},
+    };
     #[cfg(target_os = "macos")]
     let program = "/usr/bin/open";
     #[cfg(not(target_os = "macos"))]
@@ -121,8 +125,23 @@ fn launch(path: &Path) -> Result<(), WriteError> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| WriteError::FileIo)?;
-    // The desktop opener may stay alive until playback finishes.
-    std::thread::spawn(move || {
+    // Report rejection during handoff; xdg-open may also stay alive for
+    // the duration of playback, so reap a running opener in the background.
+    let deadline = Instant::now() + Duration::from_millis(350);
+    loop {
+        if let Some(status) = child.try_wait().map_err(|_| WriteError::FileIo)? {
+            return if status.success() {
+                Ok(())
+            } else {
+                Err(WriteError::FileIo)
+            };
+        }
+        if Instant::now() >= deadline {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    thread::spawn(move || {
         let _ = child.wait();
     });
     Ok(())

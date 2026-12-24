@@ -57,6 +57,7 @@ pub(super) fn check_data(root: &Path) -> Result<(), ProfileError> {
         "janosik.db-wal",
         "janosik.db-shm",
         "janosik.db-journal",
+        DRAFTS_RETAINED,
     ] {
         check_entry(&root.join(name), false)?;
     }
@@ -64,6 +65,7 @@ pub(super) fn check_data(root: &Path) -> Result<(), ProfileError> {
 }
 
 pub(crate) const DRAFTS: &str = "editor-drafts.json";
+pub(crate) const DRAFTS_RETAINED: &str = "editor-drafts-retained";
 
 /// A missing database can be a partial restore. Never let a newly seeded
 /// profile's orphan collector interpret existing uploads as abandoned.
@@ -73,6 +75,7 @@ pub(super) fn can_initialize(root: &Path) -> Result<bool, ProfileError> {
         "janosik.db-shm",
         "janosik.db-journal",
         DRAFTS,
+        DRAFTS_RETAINED,
     ] {
         check_entry(&root.join(name), false)?;
         if root.join(name).try_exists()? {

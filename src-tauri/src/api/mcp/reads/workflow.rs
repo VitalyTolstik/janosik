@@ -1,7 +1,7 @@
 //! Read the configured graph and preview moves on a consistent card snapshot.
 //! The writer still checks mutable permissions and capacity at commit.
 use super::*;
-use crate::db::writer::meets_definition_of_done;
+use crate::db::writer::{at_capacity, meets_definition_of_done};
 use crate::policy::{Operation, PolicyGate};
 
 fn graph(view: &Value) -> Value {
@@ -115,12 +115,6 @@ fn evaluate(
             return ("condition_failed", failed);
         }
     }
-    if to["wipLimit"]
-        .as_u64()
-        .is_some_and(|limit| to["count"].as_u64().is_some_and(|n| n >= limit))
-    {
-        return ("wip_limit", vec![]);
-    }
     ("allowed", vec![])
 }
 
@@ -149,10 +143,17 @@ fn check_card(
                 None => evaluate(graph, card, source, to, &board["role"]),
             },
         };
-        let code = if code == "allowed" && done && !definition_met {
-            "definition_of_done"
-        } else {
-            code
+        let code = match code {
+            "allowed" if done && !definition_met => "definition_of_done",
+            "allowed"
+                if at_capacity(
+                    to["count"].as_i64().unwrap_or_default(),
+                    to["wipLimit"].as_i64(),
+                ) =>
+            {
+                "wip_limit"
+            }
+            code => code,
         };
         if code == "allowed" {
             allowed.push(&to["id"]);
@@ -321,6 +322,21 @@ pub(super) async fn get(ctx: &Context, args: &Value) -> Result<Value, Value> {
 mod tests {
     use super::*;
     use crate::api::{access_tests::Site, mcp::testing::worker};
+
+    #[test]
+    fn preview_uses_platform_capacity_without_a_wip_limit() {
+        let view = json!({"columns":[{"id":"a"},{"id":"b","count":1000}]});
+        let access = Permissions {
+            edit: None,
+            done: None,
+        };
+        let detail = json!({"columnId":"a","card":{"id":"card"}});
+        let preview = check_card(&view, &graph(&view), &detail, &access, true);
+        assert_eq!(preview["targets"][0]["code"], "wip_limit");
+        assert_eq!(preview["allowedToColumnIds"], json!([]));
+        let unfinished = check_card(&view, &graph(&view), &detail, &access, false);
+        assert_eq!(unfinished["targets"][0]["code"], "definition_of_done");
+    }
 
     #[test]
     fn specific_rules_win_and_archived_cards_have_no_source() {

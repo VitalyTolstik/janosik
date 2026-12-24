@@ -1521,12 +1521,16 @@ function CardEditor({
           <Copy className="h-4 w-4" />
           {t("card.copyLink")}
         </DropdownMenuItem>
-        <DropdownMenuItem
-          onSelect={() => window.open(cardUrl, "_blank", "noopener,noreferrer")}
-        >
-          <ExternalLink className="h-4 w-4" />
-          {t("card.menu.openNewTab")}
-        </DropdownMenuItem>
+        {!localTransport && (
+          <DropdownMenuItem
+            onSelect={() =>
+              window.open(cardUrl, "_blank", "noopener,noreferrer")
+            }
+          >
+            <ExternalLink className="h-4 w-4" />
+            {t("card.menu.openNewTab")}
+          </DropdownMenuItem>
+        )}
         {!readOnly && !card.archivedAt && (
           <>
             <DropdownMenuSeparator />

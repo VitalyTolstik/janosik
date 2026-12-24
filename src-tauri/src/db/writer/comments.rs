@@ -60,7 +60,7 @@ fn present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> 
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Edit {
     // Omission preserves a value. An explicit JSON null is invalid.
     #[serde(
@@ -75,6 +75,18 @@ pub(crate) struct Edit {
         skip_serializing_if = "Option::is_none"
     )]
     kind: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    expected_text: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    expected_kind: Option<String>,
 }
 
 pub(crate) fn valid_kind(kind: &str) -> bool {

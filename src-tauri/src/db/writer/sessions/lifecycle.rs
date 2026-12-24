@@ -71,7 +71,9 @@ impl Update {
         events::releasing_session_claims(db, id).await?;
         let released = sqlx::query(
             "UPDATE Card SET claimedBy=NULL,claimedByTokenId=NULL,claimedBySessionId=NULL,
-                leaseUntil=NULL,version=min(version+1,2147483647),updatedAt=?
+                leaseUntil=NULL,
+                version=CASE WHEN deletedAt IS NULL THEN min(version+1,2147483647) ELSE version END,
+                updatedAt=CASE WHEN deletedAt IS NULL THEN ? ELSE updatedAt END
              WHERE claimedBySessionId=? AND columnId IN (SELECT id FROM [Column] WHERE boardId=?)",
         )
         .bind(now)

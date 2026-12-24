@@ -7,7 +7,7 @@ use super::{
     access::Principal, comments::idempotency_key, reads::snapshot, transfer::aggregate, AppState,
 };
 use crate::db::writer::{
-    board_lifecycle::{Change, Update, RETENTION_DAYS},
+    board_lifecycle::{Change, Update, RETENTION_DAYS, RETENTION_MS},
     WriteError,
 };
 use axum::{
@@ -17,6 +17,7 @@ use axum::{
     routing::{delete, get, post},
     Extension, Json, Router,
 };
+use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::types::Json as SqlJson;
 use std::sync::Arc;
@@ -27,6 +28,8 @@ type Reply = Result<Response, WriteError>;
 pub(super) fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route("/api/v1/boards", post(create))
+        .route("/api/v1/boards/deleted", get(deleted_boards))
+        .route("/api/v1/boards/deleted/{id}/restore", post(restore_board))
         .route("/api/v1/boards/{id}", delete(remove))
         .route("/api/v1/boards/{id}/deleted", get(deleted))
         .route(
@@ -66,6 +69,51 @@ async fn submit(
 
 fn response(body: Value) -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
+}
+
+async fn deleted_boards(
+    State(state): State<Arc<AppState>>,
+    Extension(principal): Extension<Principal>,
+) -> Reply {
+    owner(&principal)?;
+    let rows = sqlx::query_as::<_, (String, String, i64, i64, bool)>(
+        "SELECT id,title,deletedAt,aggregateRevision,restorable FROM BoardTrash
+         WHERE deletedAt>=CAST(unixepoch('subsec')*1000 AS INTEGER)-?
+         ORDER BY deletedAt DESC,id LIMIT ?",
+    )
+    .bind(RETENTION_MS)
+    .bind((LIMIT + 1) as i64)
+    .fetch_all(&state.profile.pool)
+    .await?;
+    let truncated = rows.len() > LIMIT;
+    let items: Vec<_> = rows.into_iter().take(LIMIT)
+        .map(|(id, title, at, revision, restorable)| json!({
+            "type":"boards","id":id,"title":title,"deletedAt":at,
+            "purgeAt":at.saturating_add(RETENTION_MS),"revision":revision,"restorable":restorable
+        }))
+        .collect();
+    Ok(response(
+        json!({"retentionDays":RETENTION_DAYS,"limit":LIMIT,"truncated":truncated,"items":items}),
+    ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RestoreBoard {
+    revision: i64,
+}
+
+async fn restore_board(
+    State(state): State<Arc<AppState>>,
+    Extension(principal): Extension<Principal>,
+    Path(board): Path<String>,
+    body: Result<Json<RestoreBoard>, JsonRejection>,
+) -> Reply {
+    owner(&principal)?;
+    let Json(RestoreBoard { revision }) = body.map_err(|_| WriteError::Invalid)?;
+    Ok(response(
+        submit(&state, &principal, Change::RestoreBoard { board, revision }).await?,
+    ))
 }
 
 async fn create(
@@ -171,7 +219,7 @@ async fn deleted(
         "board_lifecycle/deleted.sql"
     ))
     .bind(board)
-    .bind(RETENTION_DAYS * 86_400_000)
+    .bind(RETENTION_MS)
     .bind((LIMIT + 1) as i64)
     .fetch_all(&mut *snap.tx)
     .await?;
@@ -189,7 +237,7 @@ async fn deleted(
             row["type"] = json!(kind);
             row["id"] = json!(id);
             row["deletedAt"] = json!(at);
-            row["purgeAt"] = json!(at.saturating_add(RETENTION_DAYS * 86_400_000));
+            row["purgeAt"] = json!(at.saturating_add(RETENTION_MS));
             row
         })
         .collect::<Vec<_>>();

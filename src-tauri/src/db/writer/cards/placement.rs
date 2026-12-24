@@ -6,6 +6,10 @@ use crate::db::writer::{command::current_version, create::allocate_key};
 use serde_json::json;
 use sqlx::SqliteConnection;
 
+pub(crate) fn at_capacity(count: i64, limit: Option<i64>) -> bool {
+    count >= 1_000 || limit.is_some_and(|max| count >= max)
+}
+
 #[derive(sqlx::FromRow)]
 struct Column {
     id: String,
@@ -33,7 +37,7 @@ impl Column {
         db: &mut SqliteConnection,
         board: &str,
     ) -> Result<(), WriteError> {
-        if self.count >= 1_000 || self.limit.is_some_and(|max| self.count >= max) {
+        if at_capacity(self.count, self.limit) {
             return Err(WriteError::Wip(
                 self.id.clone(),
                 current_version(db, board).await?,

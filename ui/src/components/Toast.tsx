@@ -202,6 +202,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     let scheduled = false;
     let lastBase = -1;
     let lastBottom = -1;
+    let lastSideRoom = 0;
     let regionObserver: ResizeObserver | null = null;
     let disposed = false;
     const sync = () => {
@@ -227,14 +228,46 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           consider(th);
         }
       }
+      const protectedPanel = document.querySelector<HTMLElement>(
+        "[data-workspace-contain-focus]:not([hidden])",
+      );
+      const panelBounds = protectedPanel?.getBoundingClientRect();
+      const leftRoom = panelBounds?.width
+        ? Math.floor(
+            Math.min(panelBounds.left, window.innerWidth - panelBounds.width),
+          )
+        : 0;
+      // Use the other side of a split workspace when it fits a readable
+      // toast. On narrower screens keep the active panel header clear.
+      const sideRoom = leftRoom >= 272 ? leftRoom : 0;
+      const protectedBottom =
+        panelBounds?.height && !sideRoom
+          ? (protectedPanel?.querySelector("header")?.getBoundingClientRect()
+              .bottom ?? 0)
+          : 0;
       // Keep at least one toast card visible even if chrome is unexpectedly
-      // tall; the short-viewport cap below handles the rest.
+      // tall. An active dialog's header remains reachable even then.
       const base = Math.ceil(
-        clampToastTopBase(chromeBottom, window.innerHeight) + 8,
+        Math.max(
+          clampToastTopBase(chromeBottom, window.innerHeight),
+          protectedBottom,
+        ) + 8,
       );
       if (base !== lastBase) {
         lastBase = base;
         root.style.setProperty("--janosik-toast-top-base", `${base}px`);
+      }
+      if (sideRoom !== lastSideRoom) {
+        lastSideRoom = sideRoom;
+        region?.toggleAttribute("data-beside-panel", sideRoom > 0);
+        if (sideRoom > 0) {
+          region?.style.setProperty(
+            "--janosik-toast-side-room",
+            `${sideRoom}px`,
+          );
+        } else {
+          region?.style.removeProperty("--janosik-toast-side-room");
+        }
       }
       const rect = region?.getBoundingClientRect();
       const bottom =
@@ -342,6 +375,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           // stack; each card (and its X) gets pointer-events:auto. Wheel/touch
           // over a card still scrolls this region.
           "janosik-toast-region pointer-events-none fixed left-[max(1rem,env(safe-area-inset-left))] right-[max(1rem,env(safe-area-inset-right))] z-[60] flex flex-col gap-2 overscroll-contain sm:left-auto sm:w-80",
+          "data-[beside-panel]:left-[max(1rem,env(safe-area-inset-left))] data-[beside-panel]:right-auto data-[beside-panel]:w-[min(20rem,calc(var(--janosik-toast-side-room)-max(1rem,env(safe-area-inset-left))-1rem))]",
           scrollable ? "overflow-y-auto" : "overflow-visible",
         )}
         style={{

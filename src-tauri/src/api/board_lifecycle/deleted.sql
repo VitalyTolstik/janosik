@@ -15,12 +15,14 @@ SELECT 'comments',m.id,m.text,m.deletedAt,
        json_object('cardId',k.id,'cardTitle',k.title,'authorName',coalesce(u.displayName,u.email))
 FROM Comment m JOIN Card k ON k.id=m.cardId JOIN [Column] c ON c.id=k.columnId
 JOIN User u ON u.id=m.authorId
-WHERE c.boardId=?1 AND c.deletedAt IS NULL AND k.deletedAt IS NULL AND m.deletedAt >= (SELECT at FROM cutoff)
+WHERE c.boardId=?1 AND (c.deletedAt IS NULL OR k.archivedAt IS NOT NULL)
+  AND k.deletedAt IS NULL AND m.deletedAt >= (SELECT at FROM cutoff)
 UNION ALL
 SELECT 'attachments',a.id,a.fileName,a.deletedAt,
        json_object('cardId',k.id,'cardTitle',k.title,'sizeBytes',a.sizeBytes)
 FROM Attachment a JOIN Card k ON k.id=a.cardId JOIN [Column] c ON c.id=k.columnId
-WHERE c.boardId=?1 AND a.boardId=?1 AND c.deletedAt IS NULL AND k.deletedAt IS NULL
+WHERE c.boardId=?1 AND a.boardId=?1 AND (c.deletedAt IS NULL OR k.archivedAt IS NOT NULL)
+  AND k.deletedAt IS NULL
   AND a.isInline=0 AND a.descriptionEmbed=0 AND a.descriptionDetached=0
   AND a.deletedAt >= (SELECT at FROM cutoff)
 ORDER BY 4 DESC,1,2 LIMIT ?3

@@ -47,6 +47,7 @@ it("offers recovery in main, minimizes without a tray and requests private alert
         tray: false,
         background: false,
         notifications: false,
+        earlierDraftsRetained: true,
       };
     }
     if (name === "desktop_drafts") {
@@ -60,6 +61,9 @@ it("offers recovery in main, minimizes without a tray and requests private alert
       throw new Error("Permission denied");
   });
   await openDesktop(server.handle);
+  expect(
+    await screen.findByText(/editor-drafts.json is damaged/u),
+  ).toBeVisible();
   expect(await screen.findByText("Recovered drafts")).toBeVisible();
   const panel = await desktopPanel("desktop-controls-panel");
   expect(screen.getByDisplayValue("Unsent private text")).toBeVisible();

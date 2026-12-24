@@ -36,6 +36,9 @@ interface WorkspacePanelProps {
   /** Card screens keep the historical "Close" name used by deep-link flows. */
   closeLabel?: string;
   closeTestId?: string;
+  closeRef?: RefObject<HTMLButtonElement>;
+  /** Keep Tab in this workflow and reserve its header from toast overlap. */
+  containFocus?: boolean;
   preserveWhenNested?: boolean;
   dismissOnOutside?: boolean;
   /** Opt-in keyboard access for panels whose own content has no tab stops. */
@@ -59,6 +62,35 @@ interface WorkspacePanelProps {
   onEscape?: () => boolean;
 }
 
+function wrapPanelTab(event: KeyboardEvent, panel: HTMLElement) {
+  const active = document.activeElement;
+  if (!active || !panel.contains(active)) return;
+  const stops = Array.from(
+    panel.querySelectorAll<HTMLElement>(
+      "a[href], button, input, select, textarea, [tabindex], [contenteditable]",
+    ),
+  ).filter(
+    (element) =>
+      element.tabIndex >= 0 &&
+      !element.matches(":disabled") &&
+      !element.closest('[hidden], [inert], [aria-hidden="true"]') &&
+      element.checkVisibility?.({ visibilityProperty: true }) !== false,
+  );
+  const direction = event.shiftKey
+    ? Node.DOCUMENT_POSITION_PRECEDING
+    : Node.DOCUMENT_POSITION_FOLLOWING;
+  // Also handle programmatically focused headings (tabIndex=-1).
+  if (
+    stops.some((element) => active.compareDocumentPosition(element) & direction)
+  )
+    return;
+  const target = event.shiftKey ? stops.at(-1) : stops[0];
+  if (target) {
+    event.preventDefault();
+    target.focus();
+  }
+}
+
 export function WorkspacePanel({
   id,
   title,
@@ -70,6 +102,8 @@ export function WorkspacePanel({
   testId,
   closeLabel,
   closeTestId,
+  closeRef,
+  containFocus,
   preserveWhenNested,
   dismissOnOutside = role !== "dialog",
   focusableScroll,
@@ -193,7 +227,9 @@ export function WorkspacePanel({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || !escapeOwnedByPanel())
         return;
-      if (event.key === "Escape") {
+      if (event.key === "Tab" && containFocus && panelRef.current) {
+        wrapPanelTab(event, panelRef.current);
+      } else if (event.key === "Escape") {
         // The global palette owns Escape as soon as it is visible, including
         // the frame before focus moves from the underlying board to its input.
         if (
@@ -225,7 +261,16 @@ export function WorkspacePanel({
       document.removeEventListener("keydown", onKeyDown);
       window.clearTimeout(pendingEscape);
     };
-  }, [active, back, canGoBack, id, outlet, onEscape, requestClose]);
+  }, [
+    active,
+    back,
+    canGoBack,
+    containFocus,
+    id,
+    outlet,
+    onEscape,
+    requestClose,
+  ]);
 
   useEffect(() => {
     if (!active || !outlet || !dismissOnOutside) return;
@@ -293,6 +338,7 @@ export function WorkspacePanel({
       aria-hidden={suspended || undefined}
       aria-labelledby={ariaLabel ? undefined : titleId}
       data-workspace-panel=""
+      data-workspace-contain-focus={containFocus ? "" : undefined}
       hidden={suspended}
       onFocusCapture={(event) => {
         if (event.target instanceof HTMLElement)
@@ -348,6 +394,7 @@ export function WorkspacePanel({
           </div>
           {actions}
           <Button
+            ref={closeRef}
             type="button"
             variant="ghost"
             size="icon"

@@ -128,6 +128,18 @@ function permitted(method: string, url: URL, hasQuery: boolean) {
     );
   }
   if (path === "/api/v1/boards" && method === "POST") return !hasQuery;
+  if (path === "/api/v1/boards/deleted") return method === "GET" && !hasQuery;
+  if (/^\/api\/v1\/boards\/deleted\/[A-Za-z0-9_-]{1,128}\/restore$/u.test(path))
+    return method === "POST" && !hasQuery;
+  const trash =
+    /^\/api\/v1\/boards\/[A-Za-z0-9_-]{1,128}\/deleted(?:\/(?:cards|columns|comments|attachments)\/([^/]+)\/restore)?$/u.exec(
+      path,
+    );
+  if (trash)
+    return (
+      !hasQuery &&
+      (trash[1] ? method === "POST" && validId(trash[1]) : method === "GET")
+    );
   if (
     method === "DELETE" &&
     /^\/api\/v1\/boards\/[A-Za-z0-9_-]{1,128}$/u.test(path)

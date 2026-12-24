@@ -5,7 +5,7 @@ mod strip;
 use super::{recount, Context};
 use crate::db::writer::{comments, Command, WriteError};
 use futures_util::TryStreamExt;
-use regex::Regex;
+use regex::{Captures, Regex};
 use sqlx::{types::Json, SqliteConnection};
 use std::{collections::BTreeSet, sync::LazyLock};
 
@@ -17,6 +17,43 @@ pub(in crate::db::writer) fn ids(text: &str) -> BTreeSet<&str> {
         .captures_iter(text)
         .map(|m| m.get(1).unwrap().as_str())
         .collect()
+}
+
+// GC deliberately scans a superset of rendered destinations, without
+// granting any new URL access. CommonMark unescapes ASCII punctuation and
+// decodes numeric references; sol, lowbar and UnderBar are the only named
+// references that resolve to characters in a canonical attachment path.
+pub(super) fn retain_ids(text: &str, retained: &mut BTreeSet<String>) {
+    static ESCAPES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\([!-/:-@\[-`{-~])").unwrap());
+    static ENTITIES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"&(?:sol|lowbar|UnderBar|#(?P<decimal>[0-9]{1,7})|#[xX](?P<hex>[0-9a-fA-F]{1,6}));",
+        )
+        .unwrap()
+    });
+    let unescaped = ESCAPES.replace_all(text, "$1");
+    let normalized = ENTITIES.replace_all(&unescaped, |entry: &Captures<'_>| {
+        let raw = &entry[0];
+        match raw {
+            "&sol;" => "/".into(),
+            "&lowbar;" | "&UnderBar;" => "_".into(),
+            _ => {
+                let number = entry
+                    .name("decimal")
+                    .and_then(|digits| digits.as_str().parse().ok())
+                    .or_else(|| {
+                        entry
+                            .name("hex")
+                            .and_then(|digits| u32::from_str_radix(digits.as_str(), 16).ok())
+                    });
+                number
+                    .and_then(char::from_u32)
+                    .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '-' | '_'))
+                    .map_or_else(|| raw.to_owned(), |c| c.to_string())
+            }
+        }
+    });
+    retained.extend(ids(&normalized).into_iter().map(str::to_owned));
 }
 
 pub(in crate::db::writer) async fn reconcile(

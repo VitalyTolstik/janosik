@@ -230,8 +230,11 @@ async fn failed_snapshot_releases_queue_and_ordinary_start_skips_backups() -> Te
     let dir = tempdir()?;
     let base = dir.path();
     let p = fixture(base).await?;
-    fs::remove_file(base.join("uploads/thumb.jpg"))?;
-    assert!(p.backup().await.is_err());
+    fs::remove_file(base.join("uploads/saved.jpg"))?;
+    assert!(matches!(
+        p.backup().await,
+        Err(BackupError::MissingOriginal)
+    ));
     tokio::time::timeout(
         std::time::Duration::from_secs(3),
         p.writer().submit(rename(&p, "available").await),
@@ -257,6 +260,10 @@ async fn failed_snapshot_releases_queue_and_ordinary_start_skips_backups() -> Te
 }
 
 async fn create_v1_profile(base: &Path) -> Result<String> {
+    create_old_profile(base, 1).await
+}
+
+async fn create_old_profile(base: &Path, version: i64) -> Result<String> {
     let _lock = storage::prepare(base)?;
     storage::private_dir(&base.join("uploads"))?;
     let options = SqliteConnectOptions::new()
@@ -265,7 +272,7 @@ async fn create_v1_profile(base: &Path) -> Result<String> {
         .journal_mode(SqliteJournalMode::Wal);
     let pool = SqlitePool::connect_with(options).await?;
     db::MIGRATIONS
-        .run_direct(Some(1), &mut *pool.acquire().await?, false)
+        .run_direct(Some(version), &mut *pool.acquire().await?, false)
         .await
         .map_err(db::OpenError::from)?;
     let owner = db::seed::owner(&pool).await?;
@@ -282,6 +289,79 @@ async fn create_v1_profile(base: &Path) -> Result<String> {
     .await?;
     pool.close().await;
     Ok(owner)
+}
+
+#[tokio::test]
+async fn v7_upgrade_activates_with_damaged_drafts_and_keeps_the_original_bytes() -> TestResult {
+    let dir = tempdir()?;
+    let base = dir.path();
+    let owner = create_old_profile(base, 7).await?;
+    let draft = base.join(storage::DRAFTS);
+    let damaged = b"[{\"cardId\":\"card\",\"field\":\"description\",\"text\":\"unfinished";
+    fs::write(&draft, damaged)?;
+    let original = fs::read(base.join(DATABASE))?;
+    let profile = Profile::open(base).await?;
+    check_migrated_history(&profile, &owner).await?;
+    let active_root = profile.root().to_owned();
+    assert_ne!(active_root, base);
+    assert!(active_root.join(storage::DRAFTS_RETAINED).is_file());
+    assert!(!active_root.join(storage::DRAFTS).exists());
+    assert_eq!(fs::read(&draft)?, damaged);
+    assert_eq!(fs::read(base.join(DATABASE))?, original);
+    assert!(!profile
+        .backup()
+        .await?
+        .join(storage::DRAFTS_RETAINED)
+        .exists());
+    profile.close().await;
+    let reopened = Profile::open(base).await?;
+    assert_eq!(reopened.root(), active_root);
+    assert!(reopened.root().join(storage::DRAFTS_RETAINED).is_file());
+    reopened.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn v7_upgrade_refuses_an_unsafe_drafts_entry() -> TestResult {
+    let dir = tempdir()?;
+    let base = dir.path();
+    create_old_profile(base, 7).await?;
+    let draft = base.join(storage::DRAFTS);
+    let outside = tempdir()?;
+    let other = outside.path().join("other");
+    fs::write(&other, b"private fixture")?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&other, &draft)?;
+    #[cfg(not(unix))]
+    fs::create_dir(&draft)?;
+    assert!(matches!(
+        Profile::open(base).await,
+        Err(ProfileError::DraftUnavailable)
+    ));
+    assert!(!base.join(POINTER).exists());
+    assert_eq!(fs::read(&other)?, b"private fixture");
+    Ok(())
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn v7_upgrade_does_not_mask_a_real_draft_read_error() -> TestResult {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let dir = tempdir()?;
+    let base = dir.path();
+    create_old_profile(base, 7).await?;
+    let draft = base.join(storage::DRAFTS);
+    fs::write(&draft, b"[]")?;
+    let lock = fs::File::options().read(true).share_mode(0).open(&draft)?;
+    assert!(matches!(
+        Profile::open(base).await,
+        Err(ProfileError::DraftUnavailable)
+    ));
+    assert!(!base.join(POINTER).exists());
+    drop(lock);
+    assert_eq!(fs::read(&draft)?, b"[]");
+    Ok(())
 }
 
 async fn check_migrated_history(p: &Profile, owner: &str) -> TestResult {
@@ -311,6 +391,65 @@ async fn check_migrated_history(p: &Profile, owner: &str) -> TestResult {
         .fetch_one(&p.pool)
         .await?
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn upgrade_clears_a_missing_thumbnail_only_in_the_validated_copy() -> TestResult {
+    let dir = tempdir()?;
+    let base = dir.path();
+    let owner = create_v1_profile(base).await?;
+    let original_db = fs::read(base.join(DATABASE))?;
+    fs::remove_file(base.join("uploads/thumb.jpg"))?;
+    let p = Profile::open(base).await?;
+    assert_ne!(p.root(), base);
+    check_migrated_history(&p, &owner).await?;
+    assert_eq!(
+        sqlx::query_scalar::<_, Option<String>>("SELECT thumbnailName FROM Attachment")
+            .fetch_one(&p.pool)
+            .await?,
+        None
+    );
+    assert!(fs::read(base.join(DATABASE))? == original_db);
+    assert!(p.backup().await.is_ok());
+    p.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn missing_original_blocks_upgrade_and_leaves_the_source_selected() -> TestResult {
+    let dir = tempdir()?;
+    let base = dir.path();
+    create_v1_profile(base).await?;
+    let original_db = fs::read(base.join(DATABASE))?;
+    fs::remove_file(base.join("uploads/saved.jpg"))?;
+    assert!(matches!(
+        Profile::open(base).await,
+        Err(ProfileError::MissingOriginal)
+    ));
+    assert!(!base.join(POINTER).exists());
+    assert!(fs::read(base.join(DATABASE))? == original_db);
+    assert_eq!(fs::read_dir(base.join("backups"))?.count(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn restore_can_omit_a_thumbnail_from_an_existing_manifest() -> TestResult {
+    let dir = tempdir()?;
+    let p = fixture(dir.path()).await?;
+    let copy = p.backup().await?;
+    p.close().await;
+    fs::remove_file(copy.join("uploads/thumb.jpg"))?;
+    Profile::restore(dir.path(), &copy).await?;
+    let p = Profile::open(dir.path()).await?;
+    assert_eq!(fs::read(p.root().join("uploads/saved.jpg"))?, b"old");
+    assert_eq!(
+        sqlx::query_scalar::<_, Option<String>>("SELECT thumbnailName FROM Attachment")
+            .fetch_one(&p.pool)
+            .await?,
+        None
+    );
+    p.close().await;
     Ok(())
 }
 
