@@ -203,6 +203,41 @@ async fn restore_uses_real_preimages_and_soft_delete_is_owner_only() -> Test {
 }
 
 #[tokio::test]
+async fn owner_can_delete_an_archived_board_without_reopening_it() -> Test {
+    let dir = tempdir()?;
+    let s = Site::new(dir.path()).await;
+    let start = add(&s, 0, "archive-card").await;
+    checked(&s, with(s.owner(), &start), 200).await;
+
+    let archive = json!({"commandId":"archive","action":{"type":"ARCHIVE_BOARD","at":1}});
+    checked(&s, with(s.owner(), &archive), 200).await;
+    let edit =
+        json!({"commandId":"edit","action":{"type":"RENAME_BOARD","title":"Changed","at":2}});
+    assert_eq!(
+        checked(&s, with(s.owner(), &edit), 409).await["code"],
+        "board_archived"
+    );
+
+    let path = format!("boards/{}", s.board);
+    sqlx::query("UPDATE ApiToken SET scopePreset='admin',trustedCi=1 WHERE id='token'")
+        .execute(&s.profile.pool)
+        .await?;
+    checked(&s, route(s.agent(), Method::DELETE, &path), 403).await;
+    checked(&s, route(s.owner(), Method::DELETE, &path), 200).await;
+    checked(&s, route(s.owner(), Method::GET, &path), 404).await;
+    let state: (bool, bool) = sqlx::query_as(
+        "SELECT Board.archivedAt IS NOT NULL, Board.deletedAt=Card.deletedAt
+         FROM Board CROSS JOIN Card WHERE Board.id=? AND Card.id='archive-card'",
+    )
+    .bind(&s.board)
+    .fetch_one(&s.profile.pool)
+    .await?;
+    assert_eq!(state, (true, true));
+    s.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn comment_and_file_restore_require_matching_deletions_and_available_bytes() -> Test {
     let dir = tempdir()?;
     let s = Site::new(dir.path()).await;

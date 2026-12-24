@@ -300,8 +300,11 @@ impl PolicyGate {
                     .map_err(|_| WriteError::Forbidden)?;
                 op.evaluate(policy.as_ref(), grant.trusted)?;
             }
+            // The board switcher offers deletion from the archive to the owner.
+            let owner_deleting = op == Operation::DeleteBoard && actor.token_id.is_none();
             if archived
                 && !op.read()
+                && !owner_deleting
                 && !matches!(
                     op,
                     Operation::UnarchiveBoard | Operation::EndSession | Operation::ApplyRevert
