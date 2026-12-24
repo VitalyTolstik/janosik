@@ -130,8 +130,9 @@ fn command(board_id: String, command_id: String, user_id: String, action: Value)
 #[tokio::test]
 async fn replay_persisted_commands_matches_the_shared_board_trace(
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let trace: Trace =
-        serde_json::from_str(include_str!("../../../tests/fixtures/board-commands.json"))?;
+    let trace: Trace = serde_json::from_str(include_str!(
+        "../../../../shared/test-fixtures/board-commands.json"
+    ))?;
     let dir = tempdir()?;
     let source = crate::db::open(&dir.path().join("source.db")).await?;
     seed(&source, &trace.board).await?;
