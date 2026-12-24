@@ -52,10 +52,22 @@ async fn create(s: &Site, column: i64, id: &str) -> String {
     command["action"]["columnId"].as_str().unwrap().to_owned()
 }
 
+async fn site_with_column_titles(root: &std::path::Path) -> Result<Site, sqlx::Error> {
+    let site = Site::new(root).await;
+    sqlx::query(
+        "UPDATE [Column] SET title=CASE position WHEN 0 THEN 'Queue'
+         WHEN 1 THEN 'Active Work' WHEN 2 THEN 'Finished' END WHERE boardId=?",
+    )
+    .bind(&site.board)
+    .execute(&site.profile.pool)
+    .await?;
+    Ok(site)
+}
+
 #[tokio::test]
 async fn context_matches_the_live_order_and_only_exposes_target_versions() -> Test {
     let dir = tempdir()?;
-    let s = Site::new(dir.path()).await;
+    let s = site_with_column_titles(dir.path()).await?;
     let first = create(&s, 0, "focus").await;
     sqlx::raw_sql(
         "UPDATE Card SET position=42, description='Target' WHERE id='focus';
@@ -93,7 +105,7 @@ async fn context_matches_the_live_order_and_only_exposes_target_versions() -> Te
     assert_eq!(
         data["columns"],
         json!([
-            {"id":ids[0],"title":"План"},{"id":ids[1],"title":"В работе"},{"id":ids[2],"title":"Готово"}
+            {"id":ids[0],"title":"Queue"},{"id":ids[1],"title":"Active Work"},{"id":ids[2],"title":"Finished"}
         ])
     );
     assert_eq!(data["doneColumnIds"], json!([ids[1]]));
@@ -266,7 +278,7 @@ async fn concurrent_patches_can_only_commit_one_write_per_seen_version() -> Test
 #[tokio::test]
 async fn moves_resolve_live_slots_and_keep_the_original_result_on_replay() -> Test {
     let dir = tempdir()?;
-    let s = Site::new(dir.path()).await;
+    let s = site_with_column_titles(dir.path()).await?;
     let source = create(&s, 0, "k").await;
     create(&s, 0, "neighbor").await;
     let target = create(&s, 1, "other").await;
@@ -280,7 +292,7 @@ async fn moves_resolve_live_slots_and_keep_the_original_result_on_replay() -> Te
     assert_eq!(moved["fromColumnId"], source);
     assert_eq!(moved["columnId"], target);
     assert_eq!(moved["toColumnId"], target);
-    assert_eq!(moved["columnTitle"], "В работе");
+    assert_eq!(moved["columnTitle"], "Active Work");
     assert_eq!(moved["toIndex"], 1);
     assert_eq!(
         moved["results"],

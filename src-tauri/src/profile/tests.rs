@@ -27,8 +27,21 @@ async fn creates_a_complete_private_profile_before_the_first_command() -> Result
     assert_eq!(owner, profile.owner_id());
     assert!(cuid2::is_cuid2(&owner));
     assert_eq!(email, "owner@janosik.invalid");
-    assert_eq!(name, "Владелец");
-    assert!(matches!(locale.as_str(), "ru" | "en"));
+    assert_eq!(locale, crate::locale::system_language());
+    let (expected_name, expected_title, expected_columns) = if locale == "ru" {
+        (
+            "Владелец",
+            "Моя доска",
+            [("План", 0), ("В работе", 1), ("Готово", 2)],
+        )
+    } else {
+        (
+            "Owner",
+            "My board",
+            [("To do", 0), ("In progress", 1), ("Done", 2)],
+        )
+    };
+    assert_eq!(name, expected_name);
     assert_eq!(seq, 0);
 
     let (board, title, prefix, last, workflow): (String, String, String, i64, String) =
@@ -42,7 +55,7 @@ async fn creates_a_complete_private_profile_before_the_first_command() -> Result
     assert!(cuid2::is_cuid2(&board));
     assert_eq!(
         (title.as_str(), prefix.as_str(), last),
-        ("Моя доска", "JAN", 0)
+        (expected_title, "JAN", 0)
     );
     let columns: Vec<(String, String, i32)> = sqlx::query_as(
         "SELECT id, title, position FROM [Column] WHERE boardId=? ORDER BY position",
@@ -55,7 +68,7 @@ async fn creates_a_complete_private_profile_before_the_first_command() -> Result
             .iter()
             .map(|(_, title, pos)| (title.as_str(), *pos))
             .collect::<Vec<_>>(),
-        [("План", 0), ("В работе", 1), ("Готово", 2)]
+        expected_columns
     );
     assert_eq!(
         serde_json::from_str::<Value>(&workflow)?,

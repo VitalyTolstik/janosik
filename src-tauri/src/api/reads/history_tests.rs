@@ -16,7 +16,8 @@ const CARD: &str = "cards/focus/activity";
 async fn fixture(root: &std::path::Path) -> Result<Site, sqlx::Error> {
     let site = Site::new(root).await;
     sqlx::raw_sql(
-        "INSERT INTO Card(id,columnId,title,position,updatedAt,deletedAt,acceptanceCriteria,definitionOfDone)
+        "UPDATE User SET displayName='Fixture Owner';
+         INSERT INTO Card(id,columnId,title,position,updatedAt,deletedAt,acceptanceCriteria,definitionOfDone)
            SELECT CASE position WHEN 0 THEN 'focus' WHEN 1 THEN 'neighbor' ELSE 'gone' END,
                   id,'Local',0,1,CASE WHEN position=2 THEN 1 END,'[]','[]' FROM [Column];
          INSERT INTO Board(id,title,updatedAt) VALUES('other','Other',2);
@@ -147,7 +148,7 @@ async fn history_projects_only_public_snapshots_and_filters_both_sources_before_
         items[3],
         json!({
             "id":"z","at":100,"source":"activity","type":"attachment_added",
-            "actorId":site.profile.owner_id(),"actorName":"Владелец","actorEmail":"owner@janosik.invalid",
+            "actorId":site.profile.owner_id(),"actorName":"Fixture Owner","actorEmail":"owner@janosik.invalid",
             "actorType":"agent","apiTokenId":"token","agentSessionId":"session","runId":"run",
             "agentName":"Bot","cardId":"focus","detail":"photo.jpg",
             "details":{"fileName":"photo.jpg","attachmentId":"file"}

@@ -114,15 +114,26 @@ async fn find_or_create(
 #[tokio::test]
 async fn starter_copy_uses_initial_language_without_rewriting_a_seeded_profile(
 ) -> Result<(), ProfileError> {
-    for (lang, title, columns) in [
-        ("en", "My board", ["To do", "In progress", "Done"]),
-        ("ru", "Моя доска", ["План", "В работе", "Готово"]),
+    for (lang, name, title, columns) in [
+        ("en", "Owner", "My board", ["To do", "In progress", "Done"]),
+        (
+            "ru",
+            "Владелец",
+            "Моя доска",
+            ["План", "В работе", "Готово"],
+        ),
     ] {
         let dir = tempfile::tempdir()?;
         let pool = super::open(&dir.path().join("local.db")).await?;
         let owner = owner_in_language(&pool, lang).await?;
         let other = if lang == "en" { "ru" } else { "en" };
         assert_eq!(owner_in_language(&pool, other).await?, owner);
+        let identity: (String, String) =
+            sqlx::query_as("SELECT displayName,locale FROM User WHERE id=?")
+                .bind(&owner)
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!((identity.0.as_str(), identity.1.as_str()), (name, lang));
         assert_eq!(
             sqlx::query_scalar::<_, String>("SELECT title FROM Board")
                 .fetch_one(&pool)

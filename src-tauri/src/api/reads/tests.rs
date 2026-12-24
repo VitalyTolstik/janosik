@@ -56,6 +56,12 @@ pub(super) fn get(mut request: Request<Body>, route: &str) -> Request<Body> {
 async fn fresh_profile_has_an_owner_and_a_complete_first_summary() -> Test {
     let dir = tempdir()?;
     let site = Site::new(dir.path()).await;
+    let language = crate::locale::system_language();
+    let (name, title, columns) = if language == "ru" {
+        ("Владелец", "Моя доска", ["План", "В работе", "Готово"])
+    } else {
+        ("Owner", "My board", ["To do", "In progress", "Done"])
+    };
     let mut config = get(site.owner(), "auth/config");
     config.headers_mut().remove(AUTHORIZATION);
     let flags = value(site.send(config).await).await;
@@ -63,12 +69,13 @@ async fn fresh_profile_has_an_owner_and_a_complete_first_summary() -> Test {
     assert_eq!(flags["allowPublicShares"], false);
     let owner = value(site.send(get(site.owner(), "auth/me")).await).await;
     assert_eq!(owner["id"], site.profile.owner_id());
-    assert_eq!(owner["displayName"], "Владелец");
+    assert_eq!(owner["locale"], language);
+    assert_eq!(owner["displayName"], name);
     assert!(owner["token"].is_null());
     let boards = value(site.send(get(site.owner(), "boards")).await).await;
     assert_eq!(
         boards,
-        json!([{"id":site.board,"title":"Моя доска","role":"ADMIN","counters":{"cards":0,"columns":3}}])
+        json!([{"id":site.board,"title":title,"role":"ADMIN","counters":{"cards":0,"columns":3}}])
     );
     let path = format!("boards/{}/summary?limit=50", site.board);
     let response = site.send(get(site.owner(), &path)).await;
@@ -78,9 +85,9 @@ async fn fresh_profile_has_an_owner_and_a_complete_first_summary() -> Test {
     assert_eq!(data["readModel"], "v1");
     assert_eq!(data["board"]["cardKeyPrefix"], "JAN");
     assert_eq!(data["atSeq"], 0);
-    assert_eq!(data["columns"][0]["title"], "План");
-    assert_eq!(data["columns"][1]["title"], "В работе");
-    assert_eq!(data["columns"][2]["title"], "Готово");
+    for (position, title) in columns.into_iter().enumerate() {
+        assert_eq!(data["columns"][position]["title"], title);
+    }
     assert_eq!(
         data["board"]["workflow"]["doneColumnIds"][0],
         data["columns"][2]["id"]

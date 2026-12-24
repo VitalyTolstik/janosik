@@ -89,3 +89,95 @@ it("opens Recently deleted from the workspace and restores a board item over the
   expect(paths).toContain("/api/v1/boards/deleted");
   expect(restored).toBe(true);
 });
+
+it("removes the only archived board on DELETE success and restores it once from trash", async () => {
+  const server = fixture();
+  let trashed: ReturnType<typeof server.boards.get>;
+  let acknowledgeDelete!: () => void;
+  const deleteAck = new Promise<void>((resolve) => {
+    acknowledgeDelete = resolve;
+  });
+  const deletedAt = Date.now();
+  await openDesktop(async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    if (path === "/api/v1/boards/b" && init?.method === "DELETE") {
+      trashed = server.boards.get("b");
+      const response = await server.handle(input, init);
+      await deleteAck;
+      return response;
+    }
+    if (path === "/api/v1/boards/deleted") {
+      return Response.json({
+        retentionDays: 30,
+        limit: 200,
+        truncated: false,
+        items: trashed
+          ? [
+              {
+                id: trashed.id,
+                type: "boards",
+                title: trashed.title,
+                deletedAt,
+                purgeAt: deletedAt + 30 * 86_400_000,
+                revision: 2,
+                restorable: true,
+              },
+            ]
+          : [],
+      });
+    }
+    if (path === "/api/v1/boards/deleted/b/restore" && trashed) {
+      expect(init?.method).toBe("POST");
+      expect(JSON.parse(String(init?.body))).toEqual({ revision: 2 });
+      server.boards.set(trashed.id, trashed);
+      trashed = undefined;
+      return Response.json({ status: "ok" });
+    }
+    return server.handle(input, init);
+  });
+  const user = userEvent.setup();
+  const switcher = screen.getByRole("button", { name: "Switch board" });
+  await user.click(switcher);
+  await user.click(screen.getByRole("button", { name: "Archive board" }));
+  await user.click(screen.getByRole("button", { name: "Yes, archive" }));
+  expect(await screen.findByText("No local boards yet.")).toBeVisible();
+
+  if (switcher.getAttribute("aria-expanded") === "false") {
+    await user.click(switcher);
+  }
+  const archive = await screen.findByTestId("archived-section");
+  try {
+    await user.click(
+      within(archive).getByRole("button", { name: "Delete board" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Yes, delete" }));
+    await waitFor(() => expect(server.boards.size).toBe(0));
+    expect(archive).toHaveTextContent("Project");
+  } finally {
+    acknowledgeDelete();
+  }
+  await waitFor(() =>
+    expect(screen.queryByTestId("archived-section")).toBeNull(),
+  );
+  expect(screen.getByText("No local boards yet.")).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Recently deleted" }));
+  const restore = await screen.findByRole("button", {
+    name: "Restore Project",
+  });
+  expect(
+    screen.getAllByRole("button", { name: "Restore Project" }),
+  ).toHaveLength(1);
+  await user.click(restore);
+  await waitFor(() => expect(restore).not.toBeInTheDocument());
+  await user.click(
+    within(screen.getByRole("dialog", { name: "Recently deleted" })).getByRole(
+      "button",
+      { name: "Close" },
+    ),
+  );
+  await user.click(switcher);
+  const restored = await screen.findByTestId("archived-section");
+  expect(within(restored).getAllByText("Project")).toHaveLength(1);
+  expect(screen.getByText("No local boards yet.")).toBeVisible();
+});
