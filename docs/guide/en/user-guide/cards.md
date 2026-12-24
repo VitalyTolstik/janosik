@@ -20,11 +20,11 @@ full dialog.
 - **Cover** — a color or gradient strip.
 - **Checklists** — tick items and add new ones.
 - **Add comment** — write a comment and send it.
-- **Copy link** and **Open in new tab**.
+- **Copy link**.
 - **Duplicate card** and **Archive**.
 
-A viewer sees only the read-only actions: `Open card`, `Copy link` and
-`Open in new tab`.
+A viewer sees only **Open card** and **Copy link**. In the web app, the
+quick menu also offers **Open in new tab**, including for viewers.
 
 ## The card dialog
 
