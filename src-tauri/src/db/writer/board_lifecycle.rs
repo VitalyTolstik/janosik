@@ -98,6 +98,10 @@ pub(super) async fn apply(db: &mut SqliteConnection, update: Update, now: i64) -
 }
 
 async fn delete_board(db: &mut SqliteConnection, actor: &Actor, board: &str, now: i64) -> Reply {
+    // Retained card versions are the preimage checks for a later card
+    // restore. Drop their authority before ordinary token revocation can
+    // stamp them. Live cards still follow the normal revocation path.
+    clear_deleted_claims(db, board).await?;
     // Revoke only keys pinned to this board. A profile-wide key keeps its
     // other grants, but not a live session, lease or approval here.
     let scoped = sqlx::query_scalar::<_, String>(
@@ -154,6 +158,19 @@ async fn delete_board(db: &mut SqliteConnection, actor: &Actor, board: &str, now
         .await?;
     set_deleted(db, board, Some(now)).await?;
     ok(false)
+}
+
+async fn clear_deleted_claims(db: &mut SqliteConnection, board: &str) -> Result<(), WriteError> {
+    sqlx::query(
+        "UPDATE Card SET claimedBy=NULL,claimedByTokenId=NULL,claimedBySessionId=NULL,leaseUntil=NULL
+         WHERE deletedAt IS NOT NULL AND (claimedBy IS NOT NULL OR claimedByTokenId IS NOT NULL
+             OR claimedBySessionId IS NOT NULL OR leaseUntil IS NOT NULL)
+           AND columnId IN (SELECT id FROM [Column] WHERE boardId=?)",
+    )
+    .bind(board)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 async fn set_deleted(

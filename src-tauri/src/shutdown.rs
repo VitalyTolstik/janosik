@@ -158,6 +158,7 @@ pub(crate) struct Status {
     background: bool,
     notifications: bool,
     port: u16,
+    earlier_drafts_retained: bool,
 }
 
 #[tauri::command]
@@ -168,12 +169,19 @@ pub(crate) fn desktop_listen<R: Runtime>(
     window::trusted_main(&window)?;
     let host = window.try_state::<Host>().ok_or("api_not_ready")?;
     let port = host.api(|api| api.session.port).ok_or("api_not_ready")?;
+    let profile = host.profile().ok_or("api_not_ready")?;
     lock(&host.controller).channel = Some(events);
     Ok(Status {
         tray: host.tray,
         background: host.tray && host.background.load(Ordering::Acquire),
         notifications: host.notifications.load(Ordering::Acquire),
         port,
+        earlier_drafts_retained: std::fs::symlink_metadata(
+            profile
+                .root()
+                .join(crate::profile::storage::DRAFTS_RETAINED),
+        )
+        .is_ok_and(|meta| meta.is_file() && !crate::profile::storage::link(&meta)),
     })
 }
 

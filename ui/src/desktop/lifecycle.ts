@@ -1,4 +1,9 @@
-import type { DraftField, LocalTransport } from "@/utils/transport-readiness";
+import {
+  commentEditKey,
+  type CommentEditDraft,
+  type DraftField,
+  type LocalTransport,
+} from "@/utils/transport-readiness";
 import type { Invoke } from "./notifications";
 
 export type Goal = "hide" | "minimize" | "quit";
@@ -13,12 +18,21 @@ export interface DesktopStatus {
   background: boolean;
   notifications: boolean;
   port: number;
+  earlierDraftsRetained?: boolean;
 }
 
-export interface Draft {
-  cardId: string;
-  field: DraftField;
-  text: string;
+export type Draft =
+  | CommentEditDraft
+  | {
+      cardId: string;
+      field: DraftField;
+      text: string;
+    };
+
+function draftKey(draft: Draft) {
+  return draft.field === "commentEdit"
+    ? "commentEdit:" + commentEditKey(draft.cardId, draft.commentId)
+    : draft.field + ":" + draft.cardId;
 }
 
 // Each save supersedes its predecessor, but an ACK for an older edit must
@@ -41,7 +55,7 @@ export class Recovery {
     this.loading ??= this.invoke<Draft[]>("desktop_drafts", { update: null })
       .then((drafts) => {
         for (const draft of drafts) {
-          const key = draft.field + ":" + draft.cardId;
+          const key = draftKey(draft);
           if (!this.rows.has(key)) this.rows.set(key, draft);
         }
         return drafts;
@@ -70,17 +84,49 @@ export class Recovery {
       expected !== (field === "title" ? prior?.trim() : prior)
     )
       return;
-    if (text === null) {
-      if (!this.rows.delete(key)) return;
-    } else {
-      if (text === prior) return;
-      this.rows.set(key, { cardId, field, text });
-    }
+    if (text === prior) return;
+    this.update(key, text === null ? undefined : { cardId, field, text });
+  };
+
+  readonly commentEdits = {
+    read: async (cardId: string, commentId: string) => {
+      await this.load().catch(() => undefined);
+      const draft = this.rows.get(
+        "commentEdit:" + commentEditKey(cardId, commentId),
+      );
+      return draft?.field === "commentEdit" ? draft : undefined;
+    },
+    save: (draft: CommentEditDraft) => {
+      const key = draftKey(draft);
+      const prior = this.rows.get(key);
+      if (
+        prior?.field === "commentEdit" &&
+        prior.text === draft.text &&
+        prior.kind === draft.kind
+      )
+        return;
+      this.update(key, draft);
+    },
+    clear: (draft: CommentEditDraft) => {
+      const key = draftKey(draft);
+      const prior = this.rows.get(key);
+      if (
+        prior?.field === "commentEdit" &&
+        prior.text === draft.text &&
+        prior.kind === draft.kind
+      )
+        this.update(key);
+    },
+  };
+
+  private update(key: string, draft?: Draft) {
+    if (draft) this.rows.set(key, draft);
+    else if (!this.rows.delete(key)) return;
     this.revision++;
     // Keep at most one fsync in flight. Updates that arrive during that
     // write are coalesced, without debouncing the first recovery copy.
     if (!this.active) void this.flush().catch(this.onFailure);
-  };
+  }
 
   async flush(allowUnreadCopy = false): Promise<void> {
     if (this.saved !== this.revision) {
@@ -168,7 +214,10 @@ export function lifecycle(
   let release: (() => void) | undefined;
   let restore: (() => void) | undefined;
   let current: { canResume: boolean } | undefined;
-  const unsubscribe = local.registerDrafts(recovery.record);
+  const unsubscribe = local.registerDrafts(
+    recovery.record,
+    recovery.commentEdits,
+  );
   function resume() {
     current = undefined;
     release?.();

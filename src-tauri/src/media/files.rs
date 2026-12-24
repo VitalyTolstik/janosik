@@ -257,12 +257,27 @@ fn candidate(name: &str) -> bool {
     id.is_some_and(|s| !s.starts_with(SESSION.as_str()))
 }
 
+pub(crate) fn thumbnail_missing(root: &Path, name: &str) -> io::Result<bool> {
+    if !generated(name) || !name.ends_with(".thumb.png") {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    match fs::symlink_metadata(directory(root)?.join(name)) {
+        Ok(_) => Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
 pub(crate) async fn maintain_uploads(
     profile: std::sync::Arc<crate::profile::Profile>,
     stop: CancellationToken,
 ) {
     use std::time::Duration;
+    let mut retry = Vec::new();
     while !stop.is_cancelled() {
+        for names in std::mem::take(&mut retry).chunks(128) {
+            retry_removal(&profile, &stop, names, &mut retry).await;
+        }
         // Bound the cleanup work and yield to foreground writes between
         // batches. Removing the row releases references before file GC.
         loop {
@@ -280,14 +295,12 @@ pub(crate) async fn maintain_uploads(
             // A current-session file is safe to consider only when the
             // writer just retired its committed row. New uploads never
             // reuse that generated name. Other references still pin it.
-            let names = files
+            let names: Vec<_> = files
                 .into_iter()
                 .flat_map(|(original, thumb)| std::iter::once(original).chain(thumb))
                 .filter(|name| generated(name))
                 .collect();
-            if remove_unreferenced(&profile, &stop, names).await.is_err() {
-                break;
-            }
+            retry_removal(&profile, &stop, &names, &mut retry).await;
             tokio::task::yield_now().await;
         }
         let _ = collect_orphans(&profile, &stop).await;
@@ -298,13 +311,25 @@ pub(crate) async fn maintain_uploads(
     }
 }
 
+async fn retry_removal(
+    profile: &crate::profile::Profile,
+    stop: &CancellationToken,
+    names: &[String],
+    retry: &mut Vec<String>,
+) {
+    match remove_unreferenced(profile, stop, names).await {
+        Ok(failed) => retry.extend(failed),
+        Err(_) => retry.extend_from_slice(names),
+    }
+}
+
 async fn remove_unreferenced(
     profile: &crate::profile::Profile,
     stop: &CancellationToken,
-    names: Vec<String>,
-) -> Result<(), ProfileError> {
+    names: &[String],
+) -> Result<Vec<String>, ProfileError> {
     if names.is_empty() || stop.is_cancelled() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let unused = sqlx::query_scalar::<_, String>(
         "SELECT n.value FROM json_each(?) n WHERE
@@ -320,23 +345,29 @@ async fn remove_unreferenced(
         // Keep the profile lock until the current removal has finished.
         // Dropping a blocking task's handle would let it outlive the lock.
         let stop = stop.clone();
-        tokio::task::spawn_blocking(move || -> io::Result<()> {
-            let dir = directory(&root)?;
-            for name in unused {
-                if stop.is_cancelled() {
-                    break;
+        return Ok(
+            tokio::task::spawn_blocking(move || -> io::Result<Vec<String>> {
+                let dir = directory(&root)?;
+                let mut failed = Vec::new();
+                for name in unused {
+                    if stop.is_cancelled() {
+                        break;
+                    }
+                    let result = regular(&dir, &name).and_then(|file| {
+                        drop(file);
+                        fs::remove_file(dir.join(&name))
+                    });
+                    if result.is_err_and(|error| error.kind() != io::ErrorKind::NotFound) {
+                        failed.push(name);
+                    }
                 }
-                if let Ok(file) = regular(&dir, &name) {
-                    drop(file);
-                    let _ = fs::remove_file(dir.join(name));
-                }
-            }
-            Ok(())
-        })
-        .await
-        .map_err(|_| ProfileError::UnsafePath)??;
+                Ok(failed)
+            })
+            .await
+            .map_err(|_| ProfileError::UnsafePath)??,
+        );
     }
-    Ok(())
+    Ok(Vec::new())
 }
 
 /// Only after opening the window. Keep the profile lock, but no SQL connection
@@ -371,7 +402,7 @@ pub(crate) async fn collect_orphans(
         if stop.is_cancelled() {
             return Ok(());
         }
-        remove_unreferenced(profile, stop, names).await?;
+        remove_unreferenced(profile, stop, &names).await?;
         if finished {
             return Ok(());
         }
@@ -380,4 +411,33 @@ pub(crate) async fn collect_orphans(
             () = tokio::time::sleep(std::time::Duration::from_millis(100)) => {}
         }
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn retries_a_retired_current_name_without_sweeping_other_current_uploads(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let temp = tempfile::tempdir()?;
+    let profile = crate::profile::Profile::open(temp.path()).await?;
+    let dir = directory(profile.root())?;
+    let stop = CancellationToken::new();
+    let retired = format!("jd-{}{}.txt", *SESSION, "a".repeat(16));
+    let in_flight = format!("jd-{}{}.txt", *SESSION, "b".repeat(16));
+    fs::write(dir.join(&retired), b"retired bytes")?;
+    fs::write(dir.join(&in_flight), b"pending bytes")?;
+    let alias = dir.join("alias.txt");
+    fs::hard_link(dir.join(&retired), &alias)?;
+    let mut retry = Vec::new();
+    retry_removal(&profile, &stop, std::slice::from_ref(&retired), &mut retry).await;
+    assert_eq!(retry, [retired.clone()]);
+    assert!(dir.join(&retired).exists());
+    fs::remove_file(alias)?;
+    let names = std::mem::take(&mut retry);
+    retry_removal(&profile, &stop, &names, &mut retry).await;
+    collect_orphans(&profile, &stop).await?;
+    assert!(retry.is_empty());
+    assert!(!dir.join(retired).exists());
+    assert_eq!(fs::read(dir.join(in_flight))?, b"pending bytes");
+    profile.close().await;
+    Ok(())
 }

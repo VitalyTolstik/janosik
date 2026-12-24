@@ -46,6 +46,22 @@ async fn upload_text(s: &Site, query: &str) -> String {
         .to_owned()
 }
 
+async fn upload_image(s: &Site) -> String {
+    let mut upload = route(s.owner(), Method::POST, "cards/a/attachments");
+    upload.headers_mut().insert(
+        header::CONTENT_TYPE,
+        "multipart/form-data; boundary=TEST".parse().unwrap(),
+    );
+    let mut data = b"--TEST\r\nContent-Disposition: form-data; name=\"file\"; filename=\"file.png\"\r\nContent-Type: image/png\r\n\r\n".to_vec();
+    data.extend(crate::api::attachment_tests::png());
+    data.extend(b"\r\n--TEST--\r\n");
+    *upload.body_mut() = Body::from(data);
+    checked(s, upload, 201).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
 #[tokio::test]
 async fn board_creation_uses_shared_plans_local_dates_and_a_scoped_retry_key() -> Test {
     let dir = tempdir()?;
@@ -459,6 +475,211 @@ async fn deleted_comment_on_an_archived_card_with_a_deleted_origin_can_be_restor
         )
         .fetch_one(&s.profile.pool)
         .await?
+    );
+    s.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn board_delete_preserves_deleted_card_preimages_and_clears_scoped_and_global_leases() -> Test
+{
+    let dir = tempdir()?;
+    let s = Site::new(dir.path()).await;
+    let db = &s.profile.pool;
+    let command =
+        |id: &str, action: Value| with(s.owner(), &json!({"commandId":id,"action":action}));
+    for id in ["scoped-card", "global-card"] {
+        checked(&s, with(s.owner(), &add(&s, 0, id).await), 200).await;
+    }
+    sqlx::raw_sql(
+        "INSERT INTO ApiToken(id,userId,name,tokenHash)
+            SELECT 'global',ownerId,'Global fixture','global-fixture' FROM DesktopProfile;
+         INSERT INTO AgentSession(id,userId,apiTokenId,boardId,currentCardId)
+            SELECT 'scoped-session',userId,id,boardId,'scoped-card' FROM ApiToken WHERE id='token';
+         INSERT INTO AgentSession(id,userId,apiTokenId,boardId,currentCardId)
+            SELECT 'global-session',userId,'global',boardId,'global-card' FROM ApiToken WHERE id='token';
+         UPDATE Card SET claimedBy=(SELECT ownerId FROM DesktopProfile),
+            claimedByTokenId=CASE id WHEN 'scoped-card' THEN 'token' ELSE 'global' END,
+            claimedBySessionId=CASE id WHEN 'scoped-card' THEN 'scoped-session' ELSE 'global-session' END,
+            leaseUntil=9999999999999;",
+    )
+    .execute(db)
+    .await?;
+    for (cmd, card) in [
+        ("drop-scoped", "scoped-card"),
+        ("drop-global", "global-card"),
+    ] {
+        checked(
+            &s,
+            command(cmd, json!({"type":"DELETE_CARD","cardId":card,"at":1})),
+            200,
+        )
+        .await;
+    }
+    let tombstones = || {
+        sqlx::query_as::<_, (String, i64, i64)>(
+            "SELECT id,version,updatedAt FROM Card WHERE deletedAt IS NOT NULL ORDER BY id",
+        )
+        .fetch_all(db)
+    };
+    let before = tombstones().await?;
+    assert_eq!(before.len(), 2);
+    checked(
+        &s,
+        command("archive", json!({"type":"ARCHIVE_BOARD","at":1})),
+        200,
+    )
+    .await;
+    checked(
+        &s,
+        route(s.owner(), Method::DELETE, &format!("boards/{}", s.board)),
+        200,
+    )
+    .await;
+    assert_eq!(before, tombstones().await?);
+    assert!(sqlx::query_scalar::<_, bool>(
+        "SELECT (SELECT revokedAt IS NOT NULL FROM ApiToken WHERE id='token')
+             AND (SELECT revokedAt IS NULL FROM ApiToken WHERE id='global')
+             AND (SELECT count(*)=2 FROM AgentSession WHERE endedAt IS NOT NULL)
+             AND NOT EXISTS(SELECT 1 FROM Card WHERE claimedBy IS NOT NULL OR claimedByTokenId IS NOT NULL
+                 OR claimedBySessionId IS NOT NULL OR leaseUntil IS NOT NULL)",
+    ).fetch_one(db).await?);
+    let trash = checked(&s, route(s.owner(), Method::GET, "boards/deleted"), 200).await;
+    checked(
+        &s,
+        with(
+            route(
+                s.owner(),
+                Method::POST,
+                &format!("boards/deleted/{}/restore", s.board),
+            ),
+            &json!({"revision":trash["items"][0]["revision"]}),
+        ),
+        200,
+    )
+    .await;
+    checked(
+        &s,
+        command("reopen", json!({"type":"UNARCHIVE_BOARD","at":1})),
+        200,
+    )
+    .await;
+    for card in ["scoped-card", "global-card"] {
+        checked(
+            &s,
+            route(
+                s.owner(),
+                Method::POST,
+                &format!("boards/{}/deleted/cards/{card}/restore", s.board),
+            ),
+            200,
+        )
+        .await;
+    }
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT count(*)=2 FROM Card WHERE deletedAt IS NULL AND claimedBy IS NULL
+          AND claimedByTokenId IS NULL AND claimedBySessionId IS NULL AND leaseUntil IS NULL",
+        )
+        .fetch_one(db)
+        .await?
+    );
+    s.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn restores_a_parked_cards_attachment_without_its_thumbnail_but_requires_the_original() -> Test
+{
+    let dir = tempdir()?;
+    let s = Site::new(dir.path()).await;
+    let db = &s.profile.pool;
+    let create = add(&s, 0, "a").await;
+    let column = create["action"]["columnId"].as_str().unwrap();
+    checked(&s, with(s.owner(), &create), 200).await;
+    let id = upload_image(&s).await;
+    checked(
+        &s,
+        route(s.owner(), Method::DELETE, &format!("attachments/{id}")),
+        200,
+    )
+    .await;
+    for (key, action) in [
+        (
+            "archive",
+            json!({"type":"ARCHIVE_CARD","cardId":"a","at":1}),
+        ),
+        (
+            "delete-origin",
+            json!({"type":"DELETE_COLUMN","columnId":column,"at":1}),
+        ),
+    ] {
+        checked(
+            &s,
+            with(s.owner(), &json!({"commandId":key,"action":action})),
+            200,
+        )
+        .await;
+    }
+    let list = format!("boards/{}/deleted", s.board);
+    let items = checked(&s, route(s.owner(), Method::GET, &list), 200).await;
+    assert!(items["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["type"] == "attachments" && row["id"] == id));
+    let (original, thumbnail): (String, String) =
+        sqlx::query_as("SELECT storedName,thumbnailName FROM Attachment WHERE id=?")
+            .bind(&id)
+            .fetch_one(db)
+            .await?;
+    let uploads = s.profile.root().join("uploads");
+    let path = uploads.join(&original);
+    let bytes = std::fs::read(&path)?;
+    std::fs::remove_file(uploads.join(&thumbnail))?;
+    let restore_url = format!("{list}/attachments/{id}/restore");
+    let restore = || route(s.owner(), Method::POST, &restore_url);
+    checked(&s, route(s.agent(), Method::POST, &restore_url), 403).await;
+    std::fs::remove_file(&path)?;
+    assert_eq!(
+        checked(&s, restore(), 404).await["code"],
+        "attachment_original_unavailable"
+    );
+    std::fs::write(&path, vec![0; bytes.len()])?;
+    assert_eq!(
+        checked(&s, restore(), 404).await["code"],
+        "attachment_original_unavailable"
+    );
+    let still_deleted: bool = sqlx::query_scalar(
+        "SELECT deletedAt IS NOT NULL AND thumbnailName=? FROM Attachment WHERE id=?",
+    )
+    .bind(&thumbnail)
+    .bind(&id)
+    .fetch_one(db)
+    .await?;
+    assert!(still_deleted);
+    std::fs::write(&path, &bytes)?;
+    checked(&s, restore(), 200).await;
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT a.deletedAt IS NULL AND a.thumbnailName IS NULL AND k.attachmentCount=1
+          FROM Attachment a JOIN Card k ON k.id=a.cardId WHERE a.id=?",
+        )
+        .bind(&id)
+        .fetch_one(db)
+        .await?
+    );
+    let content = s
+        .send(route(
+            s.owner(),
+            Method::GET,
+            &format!("attachments/{id}/content"),
+        ))
+        .await;
+    assert_eq!(content.status(), 200);
+    assert_eq!(
+        to_bytes(content.into_body(), 1024 * 1024).await?.as_ref(),
+        bytes
     );
     s.close().await;
     Ok(())

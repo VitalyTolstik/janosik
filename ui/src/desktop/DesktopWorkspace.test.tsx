@@ -81,6 +81,11 @@ it("opens Recently deleted from the workspace and restores a board item over the
     await screen.findByRole("button", { name: "Restore Old comment" }),
   );
   await waitFor(() => expect(screen.queryByText("Old comment")).toBeNull());
+  expect(
+    screen.getByText(
+      "No deleted boards or items to show in the retention window.",
+    ),
+  ).toBeVisible();
   expect(paths).toContain("/api/v1/boards/deleted");
   expect(restored).toBe(true);
 });

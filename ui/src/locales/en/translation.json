@@ -1368,6 +1368,8 @@
   "deleted.refreshFailed": "Board restored. Reopen the workspace if it does not appear in the board list.",
   "deleted.restoredMissingFiles": "Comment restored, but some linked files are unavailable.",
   "deleted.empty": "Nothing has been deleted from this board in the retention window.",
+  "deleted.emptyWorkspace": "No deleted boards or items to show in the retention window.",
+  "deleted.originalUnavailable": "The original file is missing or damaged. Recover it from an intact backup before retrying.",
   "deleted.expired": "This item is past the retention period and can no longer be restored.",
   "deleted.inCard": "in {{title}}",
   "deleted.inColumn": "in column {{title}}",

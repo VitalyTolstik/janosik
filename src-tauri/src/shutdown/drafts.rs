@@ -19,6 +19,7 @@ enum Field {
     Title,
     Description,
     Comment,
+    CommentEdit,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -27,15 +28,31 @@ pub(crate) struct Draft {
     card_id: String,
     field: Field,
     text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    comment_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
+}
+
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 512 && !id.contains('\0')
 }
 
 fn validate(items: &[Draft]) -> io::Result<()> {
     if items.len() > 128
         || items.iter().any(|d| {
-            d.card_id.is_empty()
-                || d.card_id.len() > 512
-                || d.card_id.contains('\0')
+            !valid_id(&d.card_id)
                 || d.text.len() > 4 * 1024 * 1024
+                || match d.field {
+                    Field::CommentEdit => {
+                        !d.comment_id.as_deref().is_some_and(valid_id)
+                            || !d
+                                .kind
+                                .as_deref()
+                                .is_some_and(crate::db::writer::comments::valid_kind)
+                    }
+                    _ => d.comment_id.is_some() || d.kind.is_some(),
+                }
         })
     {
         return Err(io::ErrorKind::InvalidData.into());
@@ -84,12 +101,18 @@ fn access(root: &Path, update: Option<Vec<Draft>>) -> io::Result<Vec<Draft>> {
         fs::File::open(root)?.sync_all()?;
         return Ok(Vec::new());
     }
+    read(target)?.ok_or_else(|| io::ErrorKind::InvalidData.into())
+}
+
+// None denotes a damaged regular file. Unsafe paths and actual I/O errors
+// are separate: callers must not treat them as a successful read.
+fn read(target: PathBuf) -> io::Result<Option<Vec<Draft>>> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NOFOLLOW);
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
     #[cfg(windows)]
     {
@@ -98,27 +121,45 @@ fn access(root: &Path, update: Option<Vec<Draft>>) -> io::Result<Vec<Draft>> {
     }
     let file = match options.open(target) {
         Ok(file) => file,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Some(Vec::new())),
         Err(e) => return Err(e),
     };
     let meta = file.metadata()?;
-    if !meta.is_file() || storage::link(&meta) || meta.len() > MAX_FILE {
-        return Err(io::ErrorKind::InvalidData.into());
+    if !meta.is_file() || storage::link(&meta) {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    if meta.len() > MAX_FILE {
+        return Ok(None);
     }
     let mut bytes = vec![];
     file.take(MAX_FILE + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_FILE {
-        return Err(io::ErrorKind::InvalidData.into());
+        return Ok(None);
     }
-    let items = serde_json::from_slice::<Vec<Draft>>(&bytes)?;
-    validate(&items)?;
-    Ok(items)
+    Ok(serde_json::from_slice::<Vec<Draft>>(&bytes)
+        .ok()
+        .filter(|items| validate(items).is_ok()))
 }
 
-/// Carry only validated drafts to a private, fresh upgrade directory.
+/// Keep a damaged copy in the untouched source profile. A marker travels
+/// with the active profile so the warning survives a restart before UI load.
 pub(crate) fn carry_to_upgrade(root: &Path, staging: &Path) -> io::Result<()> {
-    let items = access(root, None)?;
-    if !items.is_empty() {
+    let marker = root.join(storage::DRAFTS_RETAINED);
+    let previous_damage = match fs::symlink_metadata(marker) {
+        Ok(meta) if meta.is_file() && !storage::link(&meta) => true,
+        Ok(_) => return Err(io::ErrorKind::PermissionDenied.into()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error),
+    };
+    let items = read(path(root)?)?;
+    if previous_damage || items.is_none() {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(staging.join(storage::DRAFTS_RETAINED))?
+            .sync_all()?;
+    }
+    if let Some(items) = items.filter(|items| !items.is_empty()) {
         access(staging, Some(items))?;
     }
     Ok(())
@@ -151,6 +192,8 @@ fn rejected_changes_preserve_the_last_private_copy() -> io::Result<()> {
                 card_id: "one".into(),
                 field: Field::Description,
                 text,
+                comment_id: None,
+                kind: None,
             }]),
         )
     };
@@ -177,5 +220,25 @@ fn rejected_changes_preserve_the_last_private_copy() -> io::Result<()> {
         assert!(access(root, None).is_err());
         assert_eq!(fs::read_to_string(other)?, "unchanged");
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn comment_edits_round_trip_beside_old_composer_drafts() -> io::Result<()> {
+    use serde_json::json;
+
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let rows = json!([
+        {"cardId":"card","field":"comment","text":"unsent new comment"},
+        {"cardId":"card","field":"commentEdit","commentId":"one","kind":"note","text":"first edit"},
+        {"cardId":"card","field":"commentEdit","commentId":"two","kind":"question","text":"second edit"}
+    ]);
+    access(root, Some(serde_json::from_value(rows.clone())?))?;
+    let invalid =
+        json!([{"cardId":"card","field":"commentEdit","kind":"note","text":"no comment id"}]);
+    assert!(access(root, Some(serde_json::from_value(invalid)?)).is_err());
+    assert_eq!(serde_json::to_value(access(root, None)?)?, rows);
     Ok(())
 }

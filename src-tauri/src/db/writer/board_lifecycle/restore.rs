@@ -44,6 +44,8 @@ pub(super) async fn board(
     .bind(deleted)
     .fetch_optional(&mut *db)
     .await?;
+    // Older board deletes could leave authority on an independent tombstone.
+    clear_deleted_claims(db, board).await?;
     for (table, scope, _) in MEMBERS {
         // Comments and attachments were hidden by their parents, not marked
         // deleted by the cascade. Reuse those rows without touching their
@@ -91,7 +93,8 @@ pub(super) async fn item(
             WHERE c.boardId=? AND m.id=? AND (c.deletedAt IS NULL OR k.archivedAt IS NOT NULL) AND k.deletedAt IS NULL",
         "attachments" => "SELECT a.deletedAt,0 FROM Attachment a JOIN Card k ON k.id=a.cardId
             JOIN [Column] c ON c.id=k.columnId AND c.boardId=a.boardId
-            WHERE c.boardId=? AND a.id=? AND c.deletedAt IS NULL AND k.deletedAt IS NULL
+            WHERE c.boardId=? AND a.id=? AND (c.deletedAt IS NULL OR k.archivedAt IS NOT NULL)
+              AND k.deletedAt IS NULL
               AND a.isInline=0 AND a.descriptionEmbed=0 AND a.descriptionDetached=0",
         _ => return Err(WriteError::InvalidField("itemType")),
     };
@@ -189,19 +192,14 @@ struct Media {
 }
 
 impl Media {
-    fn verify(&self, root: &Path) -> Result<(), WriteError> {
+    fn original(&self, root: &Path) -> Result<std::fs::File, WriteError> {
         media::open_content(
             root,
             &self.stored_name,
             &self.mime_type,
             Some(self.size_bytes),
         )
-        .map_err(|_| WriteError::RestoreTargetMissing)?;
-        if let Some(name) = &self.thumbnail_name {
-            media::open_content(root, name, "image/png", None)
-                .map_err(|_| WriteError::RestoreTargetMissing)?;
-        }
-        Ok(())
+        .map_err(|_| WriteError::AttachmentOriginalUnavailable)
     }
 }
 
@@ -237,7 +235,7 @@ async fn comment_body(
         .fetch_all(&mut *db)
         .await?;
         for entry in media {
-            if entry.verify(root).is_ok() {
+            if entry.original(root).is_ok() {
                 refs.remove(entry.id.as_str());
             }
         }
@@ -270,9 +268,25 @@ async fn file(
     if count >= attachments::LIMIT {
         return Err(WriteError::AttachmentLimit);
     }
-    sqlx::query_as::<_,Media>("SELECT id,storedName,mimeType,sizeBytes,thumbnailName FROM Attachment WHERE id=? AND boardId=?")
-        .bind(id).bind(board).fetch_one(&mut *db).await?.verify(root)?;
-    sqlx::query("UPDATE Attachment SET deletedAt=NULL WHERE id=? AND boardId=?")
+    let entry = sqlx::query_as::<_,Media>("SELECT id,storedName,mimeType,sizeBytes,thumbnailName FROM Attachment WHERE id=? AND boardId=?")
+        .bind(id).bind(board).fetch_one(&mut *db).await?;
+    let mut original = entry.original(root)?;
+    let inspected = media::inspect::inspect(&mut original, &entry.mime_type)
+        .map_err(|_| WriteError::AttachmentOriginalUnavailable)?;
+    if inspected.mime != entry.mime_type {
+        return Err(WriteError::AttachmentOriginalUnavailable);
+    }
+    let mut thumbnail = entry.thumbnail_name;
+    if let Some(name) = &thumbnail {
+        if media::thumbnail_missing(root, name).map_err(|_| WriteError::RestoreTargetMissing)? {
+            thumbnail = None;
+        } else {
+            media::open_content(root, name, "image/png", None)
+                .map_err(|_| WriteError::RestoreTargetMissing)?;
+        }
+    }
+    sqlx::query("UPDATE Attachment SET deletedAt=NULL,thumbnailName=? WHERE id=? AND boardId=?")
+        .bind(thumbnail)
         .bind(id)
         .bind(board)
         .execute(&mut *db)

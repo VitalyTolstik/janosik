@@ -260,6 +260,10 @@ async fn failed_snapshot_releases_queue_and_ordinary_start_skips_backups() -> Te
 }
 
 async fn create_v1_profile(base: &Path) -> Result<String> {
+    create_old_profile(base, 1).await
+}
+
+async fn create_old_profile(base: &Path, version: i64) -> Result<String> {
     let _lock = storage::prepare(base)?;
     storage::private_dir(&base.join("uploads"))?;
     let options = SqliteConnectOptions::new()
@@ -268,7 +272,7 @@ async fn create_v1_profile(base: &Path) -> Result<String> {
         .journal_mode(SqliteJournalMode::Wal);
     let pool = SqlitePool::connect_with(options).await?;
     db::MIGRATIONS
-        .run_direct(Some(1), &mut *pool.acquire().await?, false)
+        .run_direct(Some(version), &mut *pool.acquire().await?, false)
         .await
         .map_err(db::OpenError::from)?;
     let owner = db::seed::owner(&pool).await?;
@@ -285,6 +289,79 @@ async fn create_v1_profile(base: &Path) -> Result<String> {
     .await?;
     pool.close().await;
     Ok(owner)
+}
+
+#[tokio::test]
+async fn v7_upgrade_activates_with_damaged_drafts_and_keeps_the_original_bytes() -> TestResult {
+    let dir = tempdir()?;
+    let base = dir.path();
+    let owner = create_old_profile(base, 7).await?;
+    let draft = base.join(storage::DRAFTS);
+    let damaged = b"[{\"cardId\":\"card\",\"field\":\"description\",\"text\":\"unfinished";
+    fs::write(&draft, damaged)?;
+    let original = fs::read(base.join(DATABASE))?;
+    let profile = Profile::open(base).await?;
+    check_migrated_history(&profile, &owner).await?;
+    let active_root = profile.root().to_owned();
+    assert_ne!(active_root, base);
+    assert!(active_root.join(storage::DRAFTS_RETAINED).is_file());
+    assert!(!active_root.join(storage::DRAFTS).exists());
+    assert_eq!(fs::read(&draft)?, damaged);
+    assert_eq!(fs::read(base.join(DATABASE))?, original);
+    assert!(!profile
+        .backup()
+        .await?
+        .join(storage::DRAFTS_RETAINED)
+        .exists());
+    profile.close().await;
+    let reopened = Profile::open(base).await?;
+    assert_eq!(reopened.root(), active_root);
+    assert!(reopened.root().join(storage::DRAFTS_RETAINED).is_file());
+    reopened.close().await;
+    Ok(())
+}
+
+#[tokio::test]
+async fn v7_upgrade_refuses_an_unsafe_drafts_entry() -> TestResult {
+    let dir = tempdir()?;
+    let base = dir.path();
+    create_old_profile(base, 7).await?;
+    let draft = base.join(storage::DRAFTS);
+    let outside = tempdir()?;
+    let other = outside.path().join("other");
+    fs::write(&other, b"private fixture")?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&other, &draft)?;
+    #[cfg(not(unix))]
+    fs::create_dir(&draft)?;
+    assert!(matches!(
+        Profile::open(base).await,
+        Err(ProfileError::DraftUnavailable)
+    ));
+    assert!(!base.join(POINTER).exists());
+    assert_eq!(fs::read(&other)?, b"private fixture");
+    Ok(())
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn v7_upgrade_does_not_mask_a_real_draft_read_error() -> TestResult {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let dir = tempdir()?;
+    let base = dir.path();
+    create_old_profile(base, 7).await?;
+    let draft = base.join(storage::DRAFTS);
+    fs::write(&draft, b"[]")?;
+    let lock = fs::File::options().read(true).share_mode(0).open(&draft)?;
+    assert!(matches!(
+        Profile::open(base).await,
+        Err(ProfileError::DraftUnavailable)
+    ));
+    assert!(!base.join(POINTER).exists());
+    drop(lock);
+    assert_eq!(fs::read(&draft)?, b"[]");
+    Ok(())
 }
 
 async fn check_migrated_history(p: &Profile, owner: &str) -> TestResult {

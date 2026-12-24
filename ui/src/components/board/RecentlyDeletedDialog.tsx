@@ -276,6 +276,12 @@ function RecentlyDeletedContent({
         return;
       }
       if (
+        cause instanceof ApiError &&
+        cause.code === "attachment_original_unavailable"
+      ) {
+        toast.error(t("deleted.originalUnavailable"));
+        pendingFocusRef.current = key;
+      } else if (
         onBoardRestored &&
         cause instanceof ApiError &&
         cause.code === "restore_target_missing"
@@ -401,7 +407,7 @@ function RecentlyDeletedContent({
           </div>
         ) : sections.length === 0 ? (
           <p className="flex h-full items-center justify-center py-10 text-center text-ui-body text-muted-foreground">
-            {t("deleted.empty")}
+            {t(onBoardRestored ? "deleted.emptyWorkspace" : "deleted.empty")}
           </p>
         ) : (
           <>

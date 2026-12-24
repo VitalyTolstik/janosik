@@ -1762,16 +1762,35 @@ function CommentRow({
     draft.trim().length > 0 &&
     draft.trim().length <= LIMITS.comment;
 
+  const editDraft = (text = draft, kind = editKind) => ({
+    cardId,
+    commentId: comment.id,
+    field: "commentEdit" as const,
+    text,
+    kind,
+  });
+
   const startEdit = () => {
     if (!own || readOnly || pending) return;
-    setDraft(comment.text);
-    setEditKind(comment.kind);
-    setEditorNonce((nonce) => nonce + 1);
-    setEditing(true);
+    const openEdit = (text: string, kind: CommentKind) => {
+      setDraft(text);
+      setEditKind(kind);
+      setEditorNonce((nonce) => nonce + 1);
+      setEditing(true);
+    };
+    const recovered = localTransport?.readCommentEdit(cardId, comment.id);
+    if (recovered) {
+      void recovered.then((saved) =>
+        openEdit(saved?.text ?? comment.text, saved?.kind ?? comment.kind),
+      );
+    } else {
+      openEdit(comment.text, comment.kind);
+    }
   };
 
   const cancelEdit = () => {
     if (saving) return;
+    localTransport?.clearCommentEdit(editDraft());
     editQuota.reset();
     setEditing(false);
     setDraft(comment.text);
@@ -1788,15 +1807,22 @@ function CommentRow({
       // attachment reconciliation) out of the PATCH body.
       const textChanged = text !== comment.text.trim();
       const kindChanged = editKind !== comment.kind;
-      const saved = await api.updateComment(
-        comment.id,
-        textChanged ? text : undefined,
-        kindChanged ? editKind : undefined,
-      );
-      onUpdated(saved);
-      setEditing(false);
-      setDraft(saved.text);
-      setEditKind(saved.kind);
+      const submitted = editDraft();
+      const updating = api
+        .updateComment(
+          comment.id,
+          textChanged ? text : undefined,
+          kindChanged ? editKind : undefined,
+        )
+        .then((saved) => {
+          localTransport?.clearCommentEdit(submitted);
+          onUpdated(saved);
+          setEditing(false);
+          setDraft(saved.text);
+          setEditKind(saved.kind);
+        });
+      localTransport?.trackEditor(updating.then(() => true));
+      await updating;
     } catch (error) {
       // Keep the editor and the draft: the author can retry without
       // retyping, and the row below still shows the stored text.
@@ -1974,6 +2000,7 @@ function CommentRow({
                     if (!saving) {
                       editQuota.clear();
                       setDraft(value);
+                      localTransport?.saveCommentEdit(editDraft(value));
                     }
                   }}
                   onSubmit={() => void saveEdit()}
@@ -1988,7 +2015,10 @@ function CommentRow({
                   <CommentKindPicker
                     kind={editKind}
                     disabled={saving}
-                    onChange={setEditKind}
+                    onChange={(kind) => {
+                      setEditKind(kind);
+                      localTransport?.saveCommentEdit(editDraft(draft, kind));
+                    }}
                     testId="comment-edit-kind"
                   />
                   <Button

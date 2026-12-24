@@ -161,6 +161,8 @@ pub enum WriteError {
     TokenRevoked,
     #[error("restore_target_missing")]
     RestoreTargetMissing,
+    #[error("attachment_original_unavailable")]
+    AttachmentOriginalUnavailable,
     #[error("retention_expired")]
     RetentionExpired,
     #[error("column_deleted")]
@@ -230,6 +232,7 @@ impl WriteError {
             Self::NotFound
             | Self::TokenNotFound
             | Self::RestoreTargetMissing
+            | Self::AttachmentOriginalUnavailable
             | Self::ApprovalNotFound
             | Self::RunNotFound => 404,
             Self::StaleEntities(..)

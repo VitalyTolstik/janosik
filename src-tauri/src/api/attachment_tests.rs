@@ -82,7 +82,7 @@ async fn send(s: &Site, req: Request<Body>, status: u16) -> Value {
     data
 }
 
-fn png() -> Vec<u8> {
+pub(super) fn png() -> Vec<u8> {
     let mut image = std::io::Cursor::new(Vec::new());
     image::DynamicImage::new_rgb8(7, 3)
         .write_to(&mut image, image::ImageFormat::Png)

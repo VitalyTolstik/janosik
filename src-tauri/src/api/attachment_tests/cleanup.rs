@@ -159,14 +159,66 @@ async fn cleanup_is_deferred_batched_and_skips_active_or_recoverable_files() -> 
         .bind(id)
         .execute(&s.profile.pool)
         .await?;
-    sqlx::query(
-        "INSERT INTO CommandPreimage(commandId,boardId,data)
-         SELECT 'retained-undo',boardId,json_object('description',?1) FROM Attachment WHERE id=?2",
+    sqlx::raw_sql(
+        "INSERT INTO Board(id,title,updatedAt) VALUES('other','Other',1);
+         INSERT INTO [Column](id,boardId,title,position,updatedAt) VALUES('other-column','other','Start',0,1);
+         INSERT INTO Card(id,columnId,title,position,updatedAt,acceptanceCriteria,definitionOfDone)
+           VALUES('other-card','other-column','Reference',0,1,'[]','[]');",
     )
-    .bind(format!("/api/v1/attachments/{id}/content"))
-    .bind(id)
     .execute(&s.profile.pool)
     .await?;
+    let link = format!("/api/v1/attachments/{id}/content");
+    sqlx::query("UPDATE Card SET description=? WHERE id='other-card'")
+        .bind(&link)
+        .execute(&s.profile.pool)
+        .await?;
+    assert!(s
+        .profile
+        .writer()
+        .purge_expired_attachments()
+        .await?
+        .is_empty());
+    media::collect_orphans(&s.profile, &Default::default()).await?;
+    assert_eq!(files(&s), expected);
+    sqlx::query("UPDATE Card SET description=NULL WHERE id='other-card'")
+        .execute(&s.profile.pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO Comment(id,cardId,authorId,text,updatedAt)
+         SELECT 'other-comment','other-card',ownerId,?,1 FROM DesktopProfile",
+    )
+    .bind(&link)
+    .execute(&s.profile.pool)
+    .await?;
+    assert!(s
+        .profile
+        .writer()
+        .purge_expired_attachments()
+        .await?
+        .is_empty());
+    sqlx::query("DELETE FROM Comment WHERE id='other-comment'")
+        .execute(&s.profile.pool)
+        .await?;
+    sqlx::query("UPDATE Card SET description=? WHERE id='other-card'")
+        .bind(&link)
+        .execute(&s.profile.pool)
+        .await?;
+    let mut edit = crate::api::create_tests::with(
+        s.owner(),
+        &json!({"commandId":"retained-undo","action":{
+            "type":"UPDATE_CARD","cardId":"other-card","description":"","at":1
+        }}),
+    );
+    *edit.uri_mut() = "/api/v1/boards/other/commands".parse()?;
+    send(&s, edit, 200).await;
+    let preserved: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM CommandPreimage WHERE commandId='retained-undo'
+           AND boardId='other' AND instr(data,?)>0)",
+    )
+    .bind(&link)
+    .fetch_one(&s.profile.pool)
+    .await?;
+    assert!(preserved);
     assert!(s
         .profile
         .writer()

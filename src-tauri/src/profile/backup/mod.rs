@@ -25,6 +25,8 @@ pub enum BackupError {
     Invalid,
     #[error("desktop_backup_missing_original")]
     MissingOriginal,
+    #[error("desktop_upgrade_draft_io")]
+    DraftIo(#[source] io::Error),
     #[error("desktop_backup_no_space")]
     NoSpace,
     #[error("desktop_backup_io")]
@@ -211,7 +213,8 @@ async fn activate(base: &Path, source: &Path, mode: Mode<'_>) -> Result<PathBuf>
     .await??;
     let db = staging.path().join(DATABASE);
     if let Mode::Upgrade(root) = mode {
-        crate::shutdown::drafts::carry_to_upgrade(root, staging.path())?;
+        crate::shutdown::drafts::carry_to_upgrade(root, staging.path())
+            .map_err(BackupError::DraftIo)?;
     }
     prepare_database(&db, &manifest, &missing, mode).await?;
     fs::File::options().write(true).open(db)?.sync_all()?;

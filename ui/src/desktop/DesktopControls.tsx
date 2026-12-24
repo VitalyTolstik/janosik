@@ -101,6 +101,9 @@ export function DesktopControls() {
         if (!active) return;
       }
       setHost({ invoke, recovery, status });
+      if (status.earlierDraftsRetained) {
+        toast.error(messages.current.earlierDraftsRetained);
+      }
       const prior = await recovery.load().catch(() => {
         if (active) toast.error(messages.current.unreadableCopy);
         return [];
@@ -196,15 +199,24 @@ export function DesktopControls() {
           <section className="space-y-2 border-t pt-3 text-sm">
             <h3 className="font-medium">{copy.recovery}</h3>
             <p>{copy.hint}</p>
-            {drafts.map(({ field, cardId, text }) => (
-              <div key={field + ":" + cardId}>
+            {drafts.map((draft) => (
+              <div
+                key={JSON.stringify([
+                  draft.field,
+                  draft.cardId,
+                  draft.field === "commentEdit" ? draft.commentId : null,
+                ])}
+              >
                 <label className="block break-all">
-                  {copy[field]} · {cardId}
+                  {copy[draft.field]} · {draft.cardId}
+                  {draft.field === "commentEdit"
+                    ? ` · ${draft.commentId}`
+                    : null}
                   <textarea
                     className="mt-1 block w-full rounded-md border bg-background p-2"
                     readOnly
                     rows={3}
-                    value={text}
+                    value={draft.text}
                     onFocus={(event) => event.target.select()}
                   />
                 </label>
@@ -213,12 +225,18 @@ export function DesktopControls() {
                   variant="link"
                   size="sm"
                   onClick={() => {
-                    recovery.record(
-                      cardId,
-                      field,
-                      null,
-                      field === "title" ? text.trim() : text,
-                    );
+                    if (draft.field === "commentEdit") {
+                      recovery.commentEdits.clear(draft);
+                    } else {
+                      recovery.record(
+                        draft.cardId,
+                        draft.field,
+                        null,
+                        draft.field === "title"
+                          ? draft.text.trim()
+                          : draft.text,
+                      );
+                    }
                     setDrafts(recovery.list());
                   }}
                 >

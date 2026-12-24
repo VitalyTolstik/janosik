@@ -40,6 +40,10 @@ async fn start<R: tauri::Runtime>(
                     "An original attachment is missing. Recover the missing file in your profile or restore from an intact backup before retrying.",
                     "Отсутствует исходный файл вложения. Верните файл в профиль или восстановите данные из полной резервной копии и повторите попытку.",
                 ),
+                profile::ProfileError::DraftUnavailable => startup(
+                    "Could not safely transfer editor-drafts.json. Check that the previous profile and its regular draft file are accessible. The previous profile was kept.",
+                    "Не удалось безопасно перенести editor-drafts.json. Проверьте доступ к прежнему профилю и файлу черновиков. Прежний профиль сохранён.",
+                ),
                 _ => startup("Could not open the local profile.", "Не удалось открыть локальный профиль."),
             };
             format!("{message} ({e})")

@@ -115,12 +115,6 @@ fn evaluate(
             return ("condition_failed", failed);
         }
     }
-    if at_capacity(
-        to["count"].as_i64().unwrap_or_default(),
-        to["wipLimit"].as_i64(),
-    ) {
-        return ("wip_limit", vec![]);
-    }
     ("allowed", vec![])
 }
 
@@ -149,10 +143,17 @@ fn check_card(
                 None => evaluate(graph, card, source, to, &board["role"]),
             },
         };
-        let code = if code == "allowed" && done && !definition_met {
-            "definition_of_done"
-        } else {
-            code
+        let code = match code {
+            "allowed" if done && !definition_met => "definition_of_done",
+            "allowed"
+                if at_capacity(
+                    to["count"].as_i64().unwrap_or_default(),
+                    to["wipLimit"].as_i64(),
+                ) =>
+            {
+                "wip_limit"
+            }
+            code => code,
         };
         if code == "allowed" {
             allowed.push(&to["id"]);
@@ -333,6 +334,8 @@ mod tests {
         let preview = check_card(&view, &graph(&view), &detail, &access, true);
         assert_eq!(preview["targets"][0]["code"], "wip_limit");
         assert_eq!(preview["allowedToColumnIds"], json!([]));
+        let unfinished = check_card(&view, &graph(&view), &detail, &access, false);
+        assert_eq!(unfinished["targets"][0]["code"], "definition_of_done");
     }
 
     #[test]
