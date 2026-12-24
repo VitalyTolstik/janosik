@@ -476,7 +476,7 @@ async fn retries_a_retired_current_name_without_sweeping_other_current_uploads(
     fs::hard_link(dir.join(&retired), &alias)?;
     let mut retry = Vec::new();
     retry_removal(&profile, &stop, std::slice::from_ref(&retired), &mut retry).await;
-    assert_eq!(retry, [retired.clone()]);
+    assert_eq!(retry.as_slice(), std::slice::from_ref(&retired));
     assert!(dir.join(&retired).exists());
     fs::remove_file(alias)?;
     let names = std::mem::take(&mut retry);
