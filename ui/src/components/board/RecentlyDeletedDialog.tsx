@@ -82,6 +82,7 @@ export function RecentlyDeletedDialog({
   onBoardRestored,
 }: RecentlyDeletedDialogProps) {
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const { t } = useI18n();
   const workspace = useOptionalWorkspacePanel();
   if (workspace) {
@@ -93,12 +94,14 @@ export function RecentlyDeletedDialog({
         title={t("deleted.title")}
         icon={ArchiveRestore}
         testId="deleted-workspace-panel"
+        closeRef={closeRef}
+        containFocus
       >
         {boardId !== undefined || onBoardRestored ? (
           <RecentlyDeletedContent
             key={boardId}
             boardId={boardId}
-            titleRef={titleRef}
+            closeRef={closeRef}
             onBoardRestored={onBoardRestored}
             embedded
           />
@@ -140,11 +143,13 @@ export function RecentlyDeletedDialog({
 function RecentlyDeletedContent({
   boardId,
   titleRef,
+  closeRef,
   embedded = false,
   onBoardRestored,
 }: {
   boardId?: string;
-  titleRef: RefObject<HTMLHeadingElement>;
+  titleRef?: RefObject<HTMLHeadingElement>;
+  closeRef?: RefObject<HTMLButtonElement>;
   embedded?: boolean;
   onBoardRestored?: () => Promise<void>;
 }) {
@@ -230,8 +235,8 @@ function RecentlyDeletedContent({
           : (buttons.find((button) => button.dataset.deletedKey === pending) ??
             null);
     }
-    (target ?? titleRef.current)?.focus();
-  }, [data, busyKey, titleRef]);
+    (target ?? closeRef?.current ?? titleRef?.current)?.focus();
+  }, [data, busyKey, closeRef, titleRef]);
 
   useEffect(() => {
     if (error) retryRef.current?.focus();
@@ -324,18 +329,19 @@ function RecentlyDeletedContent({
     items: (data?.items ?? []).filter((item) => item.type === type),
   })).filter((section) => section.items.length > 0);
 
-  const Title = embedded ? "h3" : DialogTitle;
   const Description = embedded ? "p" : DialogDescription;
   return (
     <>
       <DialogHeader>
-        <Title
-          ref={titleRef}
-          tabIndex={-1}
-          className={embedded ? "sr-only" : "focus:outline-none"}
-        >
-          {t("deleted.title")}
-        </Title>
+        {!embedded ? (
+          <DialogTitle
+            ref={titleRef}
+            tabIndex={-1}
+            className="focus:outline-none"
+          >
+            {t("deleted.title")}
+          </DialogTitle>
+        ) : null}
         <Description className="text-ui-body text-muted-foreground">
           {error
             ? t("deleted.unavailable")

@@ -76,16 +76,40 @@ it("opens Recently deleted from the workspace and restores a board item over the
     return server.handle(input, init);
   });
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Recently deleted" }));
-  await user.click(
-    await screen.findByRole("button", { name: "Restore Old comment" }),
+  const trigger = screen.getByRole("button", { name: "Recently deleted" });
+  trigger.focus();
+  await user.keyboard("{Enter}");
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Recently deleted" }),
   );
+  const close = dialog.getByRole("button", { name: "Close" });
+  const restore = await dialog.findByRole("button", {
+    name: "Restore Old comment",
+  });
+  await user.tab();
+  expect(close).toHaveFocus();
+  await user.tab({ shift: true });
+  expect(restore).toHaveFocus();
+  await user.tab();
+  expect(close).toHaveFocus();
+  await user.tab();
+  expect(restore).toHaveFocus();
+  await user.keyboard("{Enter}");
   await waitFor(() => expect(screen.queryByText("Old comment")).toBeNull());
   expect(
     screen.getByText(
       "No deleted boards or items to show in the retention window.",
     ),
   ).toBeVisible();
+  await waitFor(() => expect(close).toHaveFocus());
+  expect(screen.getByText("Restored")).toBeVisible();
+  await user.tab();
+  expect(close).toHaveFocus();
+  await user.tab({ shift: true });
+  expect(close).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("dialog", { name: "Recently deleted" })).toBeNull();
+  expect(trigger).toHaveFocus();
   expect(paths).toContain("/api/v1/boards/deleted");
   expect(restored).toBe(true);
 });

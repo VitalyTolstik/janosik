@@ -35,6 +35,8 @@ interface WorkspaceDialogProps {
   testId?: string;
   closeTestId?: string;
   closeLabel?: string;
+  closeRef?: RefObject<HTMLButtonElement>;
+  containFocus?: boolean;
   returnFocusRef?: RefObject<HTMLElement>;
   initialFocusRef?: RefObject<HTMLElement>;
   onBeforeLeave?: PanelLeaveGuard;
@@ -92,6 +94,8 @@ function WorkspaceDialogPanel({
   testId,
   closeTestId,
   closeLabel,
+  closeRef,
+  containFocus,
   returnFocusRef,
   initialFocusRef,
   onBeforeLeave,
@@ -148,6 +152,8 @@ function WorkspaceDialogPanel({
       testId={testId}
       closeLabel={closeLabel ?? t("common.close")}
       closeTestId={closeTestId}
+      closeRef={closeRef}
+      containFocus={containFocus}
       preserveWhenNested
       dismissOnOutside={dismissOnOutside}
       initialFocusRef={initialFocusRef}

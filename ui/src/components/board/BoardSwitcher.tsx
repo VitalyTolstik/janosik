@@ -961,7 +961,7 @@ function BoardSwitcherPanel({
                       </span>
                       <button
                         aria-label={t("board.switcher.deleteConfirmYes")}
-                        className="flex h-6 w-6 items-center justify-center rounded-md text-danger hover:bg-danger/10"
+                        className="flex size-6 shrink-0 items-center justify-center rounded-md text-danger hover:bg-danger/10"
                         onClick={(e) => {
                           e.stopPropagation();
                           handleDeleteArchived(b);
@@ -972,7 +972,7 @@ function BoardSwitcherPanel({
                       <button
                         autoFocus
                         aria-label={t("common.cancel")}
-                        className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-hover"
+                        className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-hover"
                         onClick={(e) => {
                           e.stopPropagation();
                           cancelDelete(b.id);
