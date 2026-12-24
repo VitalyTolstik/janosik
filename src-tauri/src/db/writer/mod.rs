@@ -189,6 +189,8 @@ pub enum WriteError {
     RevertConflict(Value),
     #[error("description_conflict")]
     DescriptionConflict(Value),
+    #[error("comment_edit_conflict")]
+    CommentEditConflict(Value),
     #[error("version_conflict")]
     VersionConflict(i64),
     #[error("sequence_exhausted")]
@@ -253,6 +255,7 @@ impl WriteError {
             | Self::SessionClosed
             | Self::SessionStale
             | Self::DescriptionConflict(_)
+            | Self::CommentEditConflict(_)
             | Self::IdConflict(_)
             | Self::IdentityConflict
             | Self::VersionConflict(_)

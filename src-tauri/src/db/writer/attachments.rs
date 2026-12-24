@@ -6,10 +6,12 @@ use crate::{
     media::Published,
     policy::{Operation, PolicyGate},
 };
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use sqlx::{types::Json, SqliteConnection};
+use std::collections::BTreeSet;
 
 pub(super) use references::{after_command, before_command, ids as reference_ids, reconcile};
 pub(crate) const LIMIT: i64 = 20;
@@ -300,25 +302,45 @@ pub(super) async fn purge_expired(db: &mut SqliteConnection, now: i64) -> Reply 
     // deadline. Keep any retained undo/revert preimage or active receipt
     // usable. Canonical file links may occur anywhere in the local profile,
     // including in recoverable parent rows and another board's preimages.
+    let cutoff = now.saturating_sub(super::board_lifecycle::RETENTION_MS);
+    let has_expired: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM Attachment WHERE deletedAt<?)")
+            .bind(cutoff)
+            .fetch_one(&mut *db)
+            .await?;
+    let mut retained = BTreeSet::new();
+    if has_expired {
+        // Decode JSON scalar strings before applying the same conservative
+        // Markdown normalization as live text. All reads share the purge
+        // transaction, so a concurrent edit cannot republish a reference
+        // between the scan and deletion.
+        let mut bodies = sqlx::query_scalar::<_, String>(
+            "SELECT description FROM Card WHERE description IS NOT NULL
+               AND (deletedAt IS NULL OR deletedAt>=?1)
+             UNION ALL SELECT m.text FROM Comment m JOIN Card k ON k.id=m.cardId
+               WHERE (m.deletedAt IS NULL OR m.deletedAt>=?1)
+                 AND (k.deletedAt IS NULL OR k.deletedAt>=?1)
+             UNION ALL SELECT leaf.atom FROM CommandPreimage p, json_tree(p.data) leaf
+               WHERE leaf.type='text'",
+        )
+        .bind(cutoff)
+        .fetch(&mut *db);
+        while let Some(body) = bodies.try_next().await? {
+            references::retain_ids(&body, &mut retained);
+        }
+    }
     let removed = sqlx::query_as::<_, (String, Option<String>)>(
         "DELETE FROM Attachment WHERE id IN (
            SELECT a.id FROM Attachment a WHERE a.deletedAt<?1
-             AND NOT EXISTS (SELECT 1 FROM CommandPreimage p
-                 WHERE instr(p.data,'/attachments/'||a.id||'/content')>0)
              AND NOT EXISTS (SELECT 1 FROM IdempotencyRecord r WHERE r.scope='upload_attachment'
                  AND r.resourceId=a.id AND r.expiresAt>?2)
-             AND NOT EXISTS (SELECT 1 FROM Card k
-                 WHERE (k.deletedAt IS NULL OR k.deletedAt>=?1)
-                 AND instr(k.description,'/attachments/'||a.id||'/content')>0)
-             AND NOT EXISTS (SELECT 1 FROM Comment m JOIN Card k ON k.id=m.cardId
-                 WHERE (m.deletedAt IS NULL OR m.deletedAt>=?1)
-                 AND (k.deletedAt IS NULL OR k.deletedAt>=?1)
-                 AND instr(m.text,'/attachments/'||a.id||'/content')>0)
+             AND a.id NOT IN (SELECT value FROM json_each(?3))
            ORDER BY a.deletedAt,a.id LIMIT 64
          ) RETURNING storedName,thumbnailName",
     )
-    .bind(now.saturating_sub(super::board_lifecycle::RETENTION_MS))
+    .bind(cutoff)
     .bind(now)
+    .bind(Json(retained))
     .fetch_all(db)
     .await?;
     Ok(Receipt {

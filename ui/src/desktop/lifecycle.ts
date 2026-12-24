@@ -1,5 +1,6 @@
 import {
   commentEditKey,
+  sameCommentEdit,
   type CommentEditDraft,
   type DraftField,
   type LocalTransport,
@@ -39,6 +40,8 @@ function draftKey(draft: Draft) {
 // never erase typing that arrived while its command was in flight.
 export class Recovery {
   private readonly rows = new Map<string, Draft>();
+  private readonly cancelledBeforeLoad = new Set<string>();
+  private loaded = false;
   private revision = 0;
   private saved = 0;
   private active?: Promise<void>;
@@ -56,9 +59,13 @@ export class Recovery {
       .then((drafts) => {
         for (const draft of drafts) {
           const key = draftKey(draft);
-          if (!this.rows.has(key)) this.rows.set(key, draft);
+          if (!this.rows.has(key) && !this.cancelledBeforeLoad.has(key)) {
+            this.rows.set(key, draft);
+          }
         }
-        return drafts;
+        this.loaded = true;
+        this.cancelledBeforeLoad.clear();
+        return this.list();
       })
       .catch((error: unknown) => {
         this.loading = undefined;
@@ -99,22 +106,14 @@ export class Recovery {
     save: (draft: CommentEditDraft) => {
       const key = draftKey(draft);
       const prior = this.rows.get(key);
-      if (
-        prior?.field === "commentEdit" &&
-        prior.text === draft.text &&
-        prior.kind === draft.kind
-      )
+      if (prior?.field === "commentEdit" && sameCommentEdit(prior, draft))
         return;
       this.update(key, draft);
     },
     clear: (draft: CommentEditDraft) => {
       const key = draftKey(draft);
       const prior = this.rows.get(key);
-      if (
-        prior?.field === "commentEdit" &&
-        prior.text === draft.text &&
-        prior.kind === draft.kind
-      )
+      if (prior?.field === "commentEdit" && sameCommentEdit(prior, draft))
         this.update(key);
     },
   };
@@ -122,6 +121,7 @@ export class Recovery {
   private update(key: string, draft?: Draft) {
     if (draft) this.rows.set(key, draft);
     else if (!this.rows.delete(key)) return;
+    else if (!this.loaded) this.cancelledBeforeLoad.add(key);
     this.revision++;
     // Keep at most one fsync in flight. Updates that arrive during that
     // write are coalesced, without debouncing the first recovery copy.

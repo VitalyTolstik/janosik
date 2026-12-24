@@ -11,7 +11,8 @@ UPDATE Board SET aggregateRevision=aggregateRevision+1
     WHERE c.boardId=Board.id AND (k.claimedBy IS NOT NULL OR k.claimedByTokenId IS NOT NULL
        OR k.claimedBySessionId IS NOT NULL OR k.leaseUntil IS NOT NULL));
 UPDATE Card SET claimedBy=NULL,claimedByTokenId=NULL,claimedBySessionId=NULL,leaseUntil=NULL,
-  version=version+1,updatedAt=unixepoch('now')*1000
+  version=CASE WHEN deletedAt IS NULL THEN version+1 ELSE version END,
+  updatedAt=CASE WHEN deletedAt IS NULL THEN unixepoch('now')*1000 ELSE updatedAt END
   WHERE claimedBy IS NOT NULL OR claimedByTokenId IS NOT NULL
      OR claimedBySessionId IS NOT NULL OR leaseUntil IS NOT NULL;
 DELETE FROM IdempotencyRecord;

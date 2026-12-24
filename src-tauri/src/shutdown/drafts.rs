@@ -32,6 +32,17 @@ pub(crate) struct Draft {
     comment_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    base: Option<CommentEditBase>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CommentEditBase {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    kind: Option<String>,
 }
 
 fn valid_id(id: &str) -> bool {
@@ -50,8 +61,18 @@ fn validate(items: &[Draft]) -> io::Result<()> {
                                 .kind
                                 .as_deref()
                                 .is_some_and(crate::db::writer::comments::valid_kind)
+                            || d.base.as_ref().is_some_and(|base| {
+                                (base.text.is_none() && base.kind.is_none())
+                                    || base
+                                        .text
+                                        .as_ref()
+                                        .is_some_and(|text| text.len() > 4 * 1024 * 1024)
+                                    || base.kind.as_deref().is_some_and(|kind| {
+                                        !crate::db::writer::comments::valid_kind(kind)
+                                    })
+                            })
                     }
-                    _ => d.comment_id.is_some() || d.kind.is_some(),
+                    _ => d.comment_id.is_some() || d.kind.is_some() || d.base.is_some(),
                 }
         })
     {
@@ -194,6 +215,7 @@ fn rejected_changes_preserve_the_last_private_copy() -> io::Result<()> {
                 text,
                 comment_id: None,
                 kind: None,
+                base: None,
             }]),
         )
     };
@@ -233,7 +255,8 @@ fn comment_edits_round_trip_beside_old_composer_drafts() -> io::Result<()> {
     let rows = json!([
         {"cardId":"card","field":"comment","text":"unsent new comment"},
         {"cardId":"card","field":"commentEdit","commentId":"one","kind":"note","text":"first edit"},
-        {"cardId":"card","field":"commentEdit","commentId":"two","kind":"question","text":"second edit"}
+        {"cardId":"card","field":"commentEdit","commentId":"two","kind":"question","text":"second edit",
+         "base":{"text":"Published text","kind":"note"}}
     ]);
     access(root, Some(serde_json::from_value(rows.clone())?))?;
     let invalid =

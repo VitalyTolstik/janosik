@@ -1790,10 +1790,13 @@ export class ApiClient {
     commentId: string,
     text?: string,
     kind?: CommentKind,
+    expected?: UpdateCommentRequest,
   ): Promise<CommentDto> {
-    const body: UpdateCommentRequest = {
+    const body = {
       ...(text !== undefined ? { text } : {}),
       ...(kind !== undefined ? { kind } : {}),
+      ...(expected?.text !== undefined ? { expectedText: expected.text } : {}),
+      ...(expected?.kind !== undefined ? { expectedKind: expected.kind } : {}),
     };
     return this.request<CommentDto>(
       `/comments/${encodeURIComponent(commentId)}`,

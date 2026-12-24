@@ -167,17 +167,26 @@ async fn cleanup_is_deferred_batched_and_skips_active_or_recoverable_files() -> 
     )
     .execute(&s.profile.pool)
     .await?;
-    let link = format!("/api/v1/attachments/{id}/content");
+    let link = format!(r"[Download](/api/v1/attach&#109;ents&sol;{id}\/content)");
+    let expired_name = "jd-000000000000000000000077.png";
+    fs::write(uploads.join(expired_name), b"unreferenced fixture")?;
+    sqlx::query(
+        "INSERT INTO Attachment(id,cardId,boardId,fileName,storedName,mimeType,sizeBytes,uploadedById,deletedAt)
+         SELECT 'unreferenced',cardId,boardId,'old.png',?1,'image/png',20,uploadedById,1
+           FROM Attachment WHERE id=?2",
+    )
+    .bind(expired_name)
+    .bind(id)
+    .execute(&s.profile.pool)
+    .await?;
     sqlx::query("UPDATE Card SET description=? WHERE id='other-card'")
         .bind(&link)
         .execute(&s.profile.pool)
         .await?;
-    assert!(s
-        .profile
-        .writer()
-        .purge_expired_attachments()
-        .await?
-        .is_empty());
+    assert_eq!(
+        s.profile.writer().purge_expired_attachments().await?,
+        [(expired_name.to_owned(), None)]
+    );
     media::collect_orphans(&s.profile, &Default::default()).await?;
     assert_eq!(files(&s), expected);
     sqlx::query("UPDATE Card SET description=NULL WHERE id='other-card'")
@@ -212,8 +221,8 @@ async fn cleanup_is_deferred_batched_and_skips_active_or_recoverable_files() -> 
     *edit.uri_mut() = "/api/v1/boards/other/commands".parse()?;
     send(&s, edit, 200).await;
     let preserved: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM CommandPreimage WHERE commandId='retained-undo'
-           AND boardId='other' AND instr(data,?)>0)",
+        "SELECT EXISTS(SELECT 1 FROM CommandPreimage p, json_tree(p.data) leaf
+           WHERE p.commandId='retained-undo' AND p.boardId='other' AND leaf.atom=?)",
     )
     .bind(&link)
     .fetch_one(&s.profile.pool)

@@ -2,9 +2,11 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
 import { LIMITS, type AttachmentDto } from "@janosik/shared";
+import { fromMarkdown } from "mdast-util-from-markdown";
 
 import { api } from "@/api/client";
 import { resetInboxSummary } from "@/utils/inbox-summary-events";
+import { attachmentIdFromUrl } from "@/utils/embedAttachments";
 import { desktopPanel, fixture, openDesktop } from "./card-test-fixture";
 
 const invoke = vi.hoisted(() => {
@@ -31,6 +33,20 @@ afterEach(() => {
 
 const files = "/api/v1/cards/task/attachments";
 const media = "/api/v1/attachments/";
+
+it("resolves an attachment destination normalized by the Markdown parser", () => {
+  const parsed = fromMarkdown(
+    String.raw`[Download](/api/v1/attach&#109;ents&sol;demo\_file\/content)`,
+  );
+  const paragraph = parsed.children[0];
+  expect(paragraph?.type).toBe("paragraph");
+  const link =
+    paragraph?.type === "paragraph" ? paragraph.children[0] : undefined;
+  expect(link?.type).toBe("link");
+  expect(attachmentIdFromUrl(link?.type === "link" ? link.url : null)).toBe(
+    "demo_file",
+  );
+});
 const photo: AttachmentDto = {
   id: "img-1",
   cardId: "task",

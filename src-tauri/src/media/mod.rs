@@ -8,7 +8,7 @@ mod video;
 
 #[cfg(test)]
 pub(crate) use files::collect_orphans;
-pub(crate) use files::{maintain_uploads, open_content, scratch, thumbnail_missing, Published};
+pub(crate) use files::{keep_thumbnail, maintain_uploads, open_content, scratch, Published};
 pub(crate) use video::open_video;
 pub(crate) const MAX_BYTES: u64 = 25 * 1024 * 1024;
 

@@ -589,8 +589,120 @@ async fn board_delete_preserves_deleted_card_preimages_and_clears_scoped_and_glo
 }
 
 #[tokio::test]
+async fn standalone_claim_resets_preserve_deleted_card_restore_preimages() -> Test {
+    for path in ["backup", "token", "session"] {
+        let dir = tempdir()?;
+        let mut s = Site::new(dir.path()).await;
+        for id in ["retained", "live"] {
+            checked(&s, with(s.owner(), &add(&s, 0, id).await), 200).await;
+        }
+        sqlx::raw_sql(
+            "INSERT INTO AgentSession(id,userId,apiTokenId,boardId)
+               SELECT 'fixture-session',userId,id,boardId FROM ApiToken WHERE id='token';
+             UPDATE Card SET claimedBy=(SELECT ownerId FROM DesktopProfile),
+                claimedByTokenId='token',claimedBySessionId='fixture-session',
+                leaseUntil=9999999999999,updatedAt=777;",
+        )
+        .execute(&s.profile.pool)
+        .await?;
+        checked(
+            &s,
+            with(
+                s.owner(),
+                &json!({"commandId":"drop","action":{
+                    "type":"DELETE_CARD","cardId":"retained","at":1
+                }}),
+            ),
+            200,
+        )
+        .await;
+        let stamps = |id: &'static str| {
+            sqlx::query_as::<_, (i64, i64)>("SELECT version,updatedAt FROM Card WHERE id=?")
+                .bind(id)
+        };
+        let tombstone = stamps("retained").fetch_one(&s.profile.pool).await?;
+        let live = stamps("live").fetch_one(&s.profile.pool).await?;
+        match path {
+            "backup" => {
+                let copy = s.profile.backup().await?;
+                s.close().await;
+                crate::profile::Profile::restore(dir.path(), &copy).await?;
+                s = Site::reopen(dir.path()).await;
+            }
+            "token" => {
+                let response = s
+                    .send(route(s.owner(), Method::DELETE, "users/me/tokens/token"))
+                    .await;
+                assert!(response.status().is_success());
+            }
+            _ => {
+                checked(
+                    &s,
+                    with(
+                        route(
+                            s.owner(),
+                            Method::POST,
+                            &format!("boards/{}/agent-sessions/fixture-session/end", s.board),
+                        ),
+                        &json!({"status":"completed"}),
+                    ),
+                    200,
+                )
+                .await;
+            }
+        }
+        assert_eq!(
+            stamps("retained").fetch_one(&s.profile.pool).await?,
+            tombstone,
+            "{path}"
+        );
+        let after = stamps("live").fetch_one(&s.profile.pool).await?;
+        assert_eq!(after.0, live.0 + 1, "{path}");
+        assert!(after.1 > live.1, "{path}");
+        assert!(sqlx::query_scalar::<_, bool>(
+            "SELECT NOT EXISTS(SELECT 1 FROM Card WHERE claimedBy IS NOT NULL OR claimedByTokenId IS NOT NULL
+               OR claimedBySessionId IS NOT NULL OR leaseUntil IS NOT NULL)"
+        ).fetch_one(&s.profile.pool).await?);
+        checked(
+            &s,
+            route(
+                s.owner(),
+                Method::POST,
+                &format!("boards/{}/deleted/cards/retained/restore", s.board),
+            ),
+            200,
+        )
+        .await;
+        assert!(
+            sqlx::query_scalar::<_, bool>(
+                "SELECT deletedAt IS NULL AND claimedBy IS NULL AND claimedByTokenId IS NULL
+                    AND claimedBySessionId IS NULL AND leaseUntil IS NULL
+             FROM Card WHERE id='retained'"
+            )
+            .fetch_one(&s.profile.pool)
+            .await?
+        );
+        s.close().await;
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn restores_a_parked_cards_attachment_without_its_thumbnail_but_requires_the_original() -> Test
 {
+    let valid = crate::api::attachment_tests::png();
+    for (derivative, keep) in [
+        (None, false),
+        (Some(b"".as_slice()), false),
+        (Some(b"\x89PNG\r\n\x1a\ntruncated".as_slice()), false),
+        (Some(valid.as_slice()), true),
+    ] {
+        parked_attachment_restore(derivative, keep).await?;
+    }
+    Ok(())
+}
+
+async fn parked_attachment_restore(derivative: Option<&[u8]>, keep_thumbnail: bool) -> Test {
     let dir = tempdir()?;
     let s = Site::new(dir.path()).await;
     let db = &s.profile.pool;
@@ -636,10 +748,36 @@ async fn restores_a_parked_cards_attachment_without_its_thumbnail_but_requires_t
     let uploads = s.profile.root().join("uploads");
     let path = uploads.join(&original);
     let bytes = std::fs::read(&path)?;
-    std::fs::remove_file(uploads.join(&thumbnail))?;
     let restore_url = format!("{list}/attachments/{id}/restore");
     let restore = || route(s.owner(), Method::POST, &restore_url);
     checked(&s, route(s.agent(), Method::POST, &restore_url), 403).await;
+    let thumbnail_path = uploads.join(&thumbnail);
+    if derivative.is_none() {
+        let alias = uploads.join("thumbnail-fixture-alias");
+        std::fs::hard_link(&thumbnail_path, &alias)?;
+        assert_eq!(
+            checked(&s, restore(), 500).await["code"],
+            "attachment_unavailable"
+        );
+        std::fs::remove_file(alias)?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let locked = std::fs::File::options()
+                .read(true)
+                .share_mode(0)
+                .open(&thumbnail_path)?;
+            assert_eq!(
+                checked(&s, restore(), 500).await["code"],
+                "attachment_unavailable"
+            );
+            drop(locked);
+        }
+    }
+    match derivative {
+        None => std::fs::remove_file(&thumbnail_path)?,
+        Some(data) => std::fs::write(&thumbnail_path, data)?,
+    }
     std::fs::remove_file(&path)?;
     assert_eq!(
         checked(&s, restore(), 404).await["code"],
@@ -662,9 +800,10 @@ async fn restores_a_parked_cards_attachment_without_its_thumbnail_but_requires_t
     checked(&s, restore(), 200).await;
     assert!(
         sqlx::query_scalar::<_, bool>(
-            "SELECT a.deletedAt IS NULL AND a.thumbnailName IS NULL AND k.attachmentCount=1
-          FROM Attachment a JOIN Card k ON k.id=a.cardId WHERE a.id=?",
+            "SELECT a.deletedAt IS NULL AND (a.thumbnailName IS NOT NULL)=?1 AND k.attachmentCount=1
+          FROM Attachment a JOIN Card k ON k.id=a.cardId WHERE a.id=?2",
         )
+        .bind(keep_thumbnail)
         .bind(&id)
         .fetch_one(db)
         .await?
@@ -681,6 +820,9 @@ async fn restores_a_parked_cards_attachment_without_its_thumbnail_but_requires_t
         to_bytes(content.into_body(), 1024 * 1024).await?.as_ref(),
         bytes
     );
+    if let Some(data) = derivative {
+        assert_eq!(std::fs::read(&thumbnail_path)?, data);
+    }
     s.close().await;
     Ok(())
 }

@@ -126,6 +126,7 @@ impl IntoResponse for WriteError {
                 })),
             ).into_response(),
             Self::DescriptionConflict(ref body)
+            | Self::CommentEditConflict(ref body)
             | Self::PendingApproval(ref body)
             | Self::RevertConflict(ref body)
             | Self::Workflow(ref body)

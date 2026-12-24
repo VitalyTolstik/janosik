@@ -5,7 +5,7 @@ use crate::{
 };
 use std::{
     fs::{self, File},
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     sync::LazyLock,
 };
@@ -257,15 +257,62 @@ fn candidate(name: &str) -> bool {
     id.is_some_and(|s| !s.starts_with(SESSION.as_str()))
 }
 
-pub(crate) fn thumbnail_missing(root: &Path, name: &str) -> io::Result<bool> {
+/// Missing and proven-invalid derivatives can be forgotten. Open the
+/// validated regular file first, then decode memory so disk I/O errors
+/// cannot be misclassified as malformed PNG data.
+pub(crate) fn keep_thumbnail(root: &Path, name: &str) -> io::Result<bool> {
     if !generated(name) || !name.ends_with(".thumb.png") {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    match fs::symlink_metadata(directory(root)?.join(name)) {
-        Ok(_) => Ok(false),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(true),
-        Err(error) => Err(error),
+    let dir = directory(root)?;
+    let file = match regular(&dir, name) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return match fs::symlink_metadata(dir.join(name)) {
+                Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
+                Err(e) => Err(e),
+                Ok(_) => Err(io::ErrorKind::InvalidData.into()),
+            };
+        }
+        Err(error) => return Err(error),
+    };
+    let before = file.metadata()?;
+    let mut data = Vec::new();
+    (&file).take(MAX_BYTES + 1).read_to_end(&mut data)?;
+    if (data.len() as u64) != before.len().min(MAX_BYTES + 1) {
+        return Err(io::ErrorKind::InvalidData.into());
     }
+    let valid = data.len() as u64 <= MAX_BYTES && inspect::valid_thumbnail(&data);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let current = fs::symlink_metadata(dir.join(name))?;
+        if !current.is_file()
+            || current.nlink() != 1
+            || (
+                before.dev(),
+                before.ino(),
+                before.len(),
+                before.mtime(),
+                before.mtime_nsec(),
+                before.ctime(),
+                before.ctime_nsec(),
+            ) != (
+                current.dev(),
+                current.ino(),
+                current.len(),
+                current.mtime(),
+                current.mtime_nsec(),
+                current.ctime(),
+                current.ctime_nsec(),
+            )
+        {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+    }
+    // Windows regular() holds a read-only sharing mode, preventing
+    // replacement and writes while the validated handle is open.
+    Ok(valid)
 }
 
 pub(crate) async fn maintain_uploads(

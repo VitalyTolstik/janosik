@@ -278,11 +278,8 @@ async fn file(
     }
     let mut thumbnail = entry.thumbnail_name;
     if let Some(name) = &thumbnail {
-        if media::thumbnail_missing(root, name).map_err(|_| WriteError::RestoreTargetMissing)? {
+        if !media::keep_thumbnail(root, name).map_err(|_| WriteError::FileIo)? {
             thumbnail = None;
-        } else {
-            media::open_content(root, name, "image/png", None)
-                .map_err(|_| WriteError::RestoreTargetMissing)?;
         }
     }
     sqlx::query("UPDATE Attachment SET deletedAt=NULL,thumbnailName=? WHERE id=? AND boardId=?")

@@ -129,6 +129,11 @@ pub(super) async fn apply(
     if data.text.is_none() && data.kind.is_none() {
         return Err(WriteError::InvalidField("body"));
     }
+    if (data.expected_text.is_some() && data.text.is_none())
+        || (data.expected_kind.is_some() && data.kind.is_none())
+    {
+        return Err(WriteError::InvalidField("body"));
+    }
     let kind = data.kind.as_deref().unwrap_or(&old.kind);
     if !valid_kind(kind) {
         return Err(WriteError::InvalidField("kind"));
@@ -145,6 +150,19 @@ pub(super) async fn apply(
             .execute(&mut *db)
             .await?;
         return Err(WriteError::HistoryGap);
+    }
+    if data
+        .expected_text
+        .as_ref()
+        .is_some_and(|base| base != &old.text)
+        || data
+            .expected_kind
+            .as_ref()
+            .is_some_and(|base| base != &old.kind)
+    {
+        return Err(WriteError::CommentEditConflict(json!({
+            "code":"comment_edit_conflict","text":old.text,"kind":old.kind,
+        })));
     }
     let mut details = json!({"commentId":id});
     if kind != old.kind {
