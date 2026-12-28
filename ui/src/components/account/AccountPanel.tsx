@@ -92,6 +92,19 @@ export function AccountPanel({
   const emailField = useRef<HTMLInputElement>(null);
   const changeEmailButton = useRef<HTMLButtonElement>(null);
   const previousView = useRef(view);
+  const [lastTokenId, setLastTokenId] = useState(tokenId);
+  const [returnFocusTokenId, setReturnFocusTokenId] = useState<string | null>(
+    null,
+  );
+  if (lastTokenId !== tokenId) {
+    setLastTokenId(tokenId);
+    if (section === "tokens" && view === null)
+      setReturnFocusTokenId(lastTokenId);
+  }
+  const clearTokenReturnFocus = useCallback(
+    () => setReturnFocusTokenId(null),
+    [],
+  );
 
   useLayoutEffect(() => {
     const previous = previousView.current;
@@ -357,6 +370,8 @@ export function AccountPanel({
             <ApiTokensSection
               onOpenCreate={() => openView("token-create")}
               onOpenEdit={(tokenId) => openView("token-edit", tokenId)}
+              returnFocusTokenId={returnFocusTokenId}
+              onReturnFocus={clearTokenReturnFocus}
             />
           ) : section === "preferences" ? (
             <PreferencesSection />

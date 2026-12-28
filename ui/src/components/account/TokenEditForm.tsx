@@ -64,11 +64,13 @@ export function TokenEditForm({
   boards,
   onClose,
   onSaved,
+  onRevoked,
 }: {
   token: UserTokenDto;
   boards: BoardSummary[];
   onClose: () => void;
   onSaved: (token: UserTokenDto) => void;
+  onRevoked?: () => void;
 }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -134,6 +136,11 @@ export function TokenEditForm({
       onSaved(updated);
     } catch (reason) {
       setError(errorMessage(reason, t));
+      if (
+        reason instanceof ApiError &&
+        (reason.body as { code?: unknown } | null)?.code === "token_revoked"
+      )
+        onRevoked?.();
     } finally {
       setSaving(false);
     }

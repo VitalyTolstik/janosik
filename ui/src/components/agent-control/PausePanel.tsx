@@ -116,6 +116,8 @@ function LiveSessionRow({
   return (
     <div
       data-testid={`agent-session-row-${session.id}`}
+      data-session-row={session.id}
+      tabIndex={-1}
       data-status={session.status}
       data-paused={session.paused ? "true" : "false"}
       data-narrow={narrow ? "true" : "false"}
@@ -797,6 +799,9 @@ export function PausePanel({
     action: AgentSessionAction;
     session: AgentSessionDto;
   } | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const sessionActionSaved = useRef(false);
   const actionTrigger = useRef<HTMLElement | null>(null);
   const boardTrigger = useRef<HTMLElement | null>(null);
   const openBoardDialog = (kind: "pause" | "resume") => {
@@ -821,7 +826,7 @@ export function PausePanel({
     setAction(null);
     const target = actionTrigger.current;
     actionTrigger.current = null;
-    if (target !== null && target.isConnected) {
+    if (!sessionActionSaved.current && target !== null && target.isConnected) {
       window.requestAnimationFrame(() => target.focus());
     }
   };
@@ -927,6 +932,16 @@ export function PausePanel({
     onChanged?.();
   };
 
+  const focusBoardAction = (action: "pause" | "resume") => {
+    boardTrigger.current = null;
+    window.requestAnimationFrame(() => {
+      const button = panelRef.current?.querySelector<HTMLButtonElement>(
+        `button[data-testid="live-status-${action}"], button[data-testid="board-${action}"]`,
+      );
+      (button ?? headingRef.current)?.focus({ preventScroll: true });
+    });
+  };
+
   const confirmBoardPause = async (reason: string) => {
     if (boardId === undefined || boardBusy) return;
     setBoardBusy(true);
@@ -943,6 +958,7 @@ export function PausePanel({
       });
       toast.success(t("agentControl.pause.boardPausedToast"));
       setBoardDialog(null);
+      focusBoardAction("resume");
       refreshAll();
     } catch (error) {
       setBoardError(sessionError(error, t));
@@ -968,6 +984,7 @@ export function PausePanel({
       });
       toast.success(t("agentControl.pause.boardResumedToast"));
       setBoardDialog(null);
+      focusBoardAction("pause");
       refreshAll();
     } catch (error) {
       const refusal = quotaMessage(error);
@@ -1052,6 +1069,35 @@ export function PausePanel({
     sessions !== null && !sessionsError && sessions.length > 0;
 
   const onSaved = (updated: AgentSessionDto) => {
+    sessionActionSaved.current = true;
+    const terminal = isTerminalStatus(updated.status);
+    const rows = Array.from(
+      panelRef.current?.querySelectorAll<HTMLElement>("[data-session-row]") ??
+        [],
+    );
+    const index = rows.findIndex(
+      (row) => row.dataset.sessionRow === updated.id,
+    );
+    const neighbor =
+      index < 0 ? undefined : (rows[index + 1] ?? rows[index - 1]);
+    window.requestAnimationFrame(() => {
+      const row = rows[index];
+      const next = terminal
+        ? neighbor
+        : row?.querySelector<HTMLElement>(
+            updated.pauseScope === "session"
+              ? '[data-testid="agent-session-resume"]'
+              : '[data-testid="agent-session-pause"]',
+          );
+      const fallback = terminal
+        ? panelRef.current?.querySelector<HTMLElement>(
+            '[data-testid="agent-live-empty"] h3',
+          )
+        : row;
+      (next?.isConnected ? next : (fallback ?? headingRef.current))?.focus({
+        preventScroll: true,
+      });
+    });
     setSessions((current) => {
       if (current === null) return current;
       if (isTerminalStatus(updated.status)) {
@@ -1065,10 +1111,13 @@ export function PausePanel({
   return (
     <div
       className="flex h-full min-h-0 flex-col"
+      ref={panelRef}
       data-testid="agent-live-panel"
     >
       <div className="ac-toolbar">
-        <h3>{t("agentControl.shell.live")}</h3>
+        <h3 ref={headingRef} tabIndex={-1}>
+          {t("agentControl.shell.live")}
+        </h3>
         <span className="meta">
           {sessions === null
             ? sessionsError
@@ -1139,7 +1188,7 @@ export function PausePanel({
             <span className="empty-icon">
               <Activity className="icon" aria-hidden="true" />
             </span>
-            <h3>{t("agentControl.live.emptyTitle")}</h3>
+            <h3 tabIndex={-1}>{t("agentControl.live.emptyTitle")}</h3>
             <p>{t("agentControl.live.emptyBody")}</p>
             {paused ? (
               <p
@@ -1215,6 +1264,7 @@ export function PausePanel({
                     cardTitles={cardTitles}
                     narrow={narrow}
                     onAction={(nextAction, row) => {
+                      sessionActionSaved.current = false;
                       actionTrigger.current =
                         document.activeElement instanceof HTMLElement
                           ? document.activeElement
@@ -1313,12 +1363,7 @@ export function PausePanel({
             if (boardDialog === "pause") void confirmBoardPause(reason);
             else void confirmBoardResume(reason);
           }}
-          onClose={() => {
-            if (!boardBusy) {
-              setBoardDialog(null);
-              setBoardError(null);
-            }
-          }}
+          onClose={closeBoardDialog}
         />
       ) : null}
 
@@ -1326,7 +1371,7 @@ export function PausePanel({
         <AgentActionDialog
           action={action.action}
           row={actionTarget}
-          onClose={() => setAction(null)}
+          onClose={closeAction}
           onSaved={onSaved}
         />
       ) : null}

@@ -1588,7 +1588,7 @@ function CardEditor({
           }
         />
       ) : null}
-      <div className="space-y-1.5">
+      <div className="space-y-1.5" data-workspace-toast-header="">
         <label htmlFor="card-title-input" className="sr-only">
           {t("card.titleLabel")}
         </label>
@@ -2093,6 +2093,7 @@ function CardEditor({
           id="card"
           title={card.issueKey ?? t("card.detailsTitle")}
           preserveWhenNested
+          avoidToastOverlap
           titleAction={copyLink}
           subtitle={board.title}
           icon={SquareKanban}
@@ -2150,6 +2151,7 @@ function CardEditor({
         >
           <DialogContent
             className="card-details-dialog h-[calc(100dvh-2rem)] w-[calc(100vw-1.5rem)] gap-0 overflow-hidden sm:max-w-5xl"
+            data-workspace-avoid-toast=""
             hideClose
             onEscapeKeyDown={(event) => {
               // The inline task-spec editor owns Escape: keep the dialog and
