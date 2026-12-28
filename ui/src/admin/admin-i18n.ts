@@ -45,7 +45,7 @@ const en = {
   "admin.hub.group.operate": "Operate",
   "admin.hub.group.govern": "Govern",
   "admin.hub.group.configure": "Configure",
-  "admin.hub.allDestinations": "All 26 destinations",
+  "admin.hub.allDestinations": "All {count} destinations",
   "admin.hub.allDestinationsDescription": "Choose a section to open.",
   "admin.hub.tabNav": "Section",
   "admin.hub.navLabel": "Admin navigation",
@@ -96,7 +96,8 @@ const en = {
   "admin.nav.logout": "Sign out",
   "admin.nav.signedInAs": "Signed in as",
   "admin.nav.masterBadge": "Master",
-  "admin.nav.toggleSidebar": "Toggle sidebar (⌘B)",
+  "admin.nav.toggleSidebar": "Toggle sidebar ({shortcut})",
+  "admin.nav.skipToContent": "Skip to content",
   "admin.nav.toggleTheme": "Switch light or dark theme",
 
   "admin.traffic.title": "Traffic & limits",
@@ -268,6 +269,8 @@ const en = {
   "admin.boardDetail.member.makeOwner": "Make owner",
   "admin.boardDetail.member.ownerDone": "Ownership transferred",
   "admin.boardDetail.member.roleDone": "Role updated",
+  "admin.boardDetail.member.quota":
+    "This board has reached its member limit. Remove a member or increase the limit, then try again.",
 
   "admin.ops.title": "Operations",
   "admin.ops.subtitle": "Flags, maintenance, rate limits and data retention",
@@ -1033,7 +1036,7 @@ const en = {
   "admin.oauth.readonly":
     "Only owners can change the OAuth providers — the settings are shown read-only.",
   "admin.oauth.provider.google": "Google",
-  "admin.oauth.provider.yandex": "Яндекс",
+  "admin.oauth.provider.yandex": "Yandex",
   "admin.oauth.clientId": "Client ID",
   "admin.oauth.clientSecret": "Client secret",
   "admin.oauth.secretStored": "stored — leave blank to keep",
@@ -1345,6 +1348,7 @@ const en = {
   "admin.boardContent.empty": "Select a column on the left",
   "admin.boardContent.noCards": "No cards in this column yet",
   "admin.boardContent.rename": "Rename",
+  "admin.boardContent.titleRequired": "Enter a title.",
   "admin.boardContent.delete": "Delete",
   "admin.boardContent.archive": "Archive",
   "admin.boardContent.move": "Move",
@@ -1899,6 +1903,21 @@ const en = {
 
 export type AdminMessageKey = keyof typeof en;
 
+export function roleLabelKey(role: string): AdminMessageKey {
+  switch (role) {
+    case "ADMIN":
+      return "admin.role.admin";
+    case "MEMBER":
+      return "admin.role.member";
+    case "VIEWER":
+      return "admin.role.viewer";
+    case "OWNER":
+      return "admin.role.owner";
+    default:
+      return "admin.role.operator";
+  }
+}
+
 const ru: Record<AdminMessageKey, string> = {
   "admin.title": "Мастер-панель",
   "admin.subtitle": "Администрирование платформы",
@@ -1936,7 +1955,7 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.hub.group.operate": "Работа",
   "admin.hub.group.govern": "Контроль",
   "admin.hub.group.configure": "Настройка",
-  "admin.hub.allDestinations": "Все 26 разделов",
+  "admin.hub.allDestinations": "Все разделы ({count})",
   "admin.hub.allDestinationsDescription":
     "Выберите раздел, который хотите открыть.",
   "admin.hub.tabNav": "Раздел",
@@ -1988,7 +2007,8 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.nav.logout": "Выйти",
   "admin.nav.signedInAs": "Вы вошли как",
   "admin.nav.masterBadge": "Мастер",
-  "admin.nav.toggleSidebar": "Свернуть/развернуть панель (⌘B)",
+  "admin.nav.toggleSidebar": "Свернуть/развернуть панель ({shortcut})",
+  "admin.nav.skipToContent": "Перейти к содержимому",
   "admin.nav.toggleTheme": "Переключить светлую или тёмную тему",
 
   "admin.traffic.title": "Трафик и лимиты",
@@ -2161,6 +2181,8 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.boardDetail.member.makeOwner": "Сделать владельцем",
   "admin.boardDetail.member.ownerDone": "Владение передано",
   "admin.boardDetail.member.roleDone": "Роль обновлена",
+  "admin.boardDetail.member.quota":
+    "На доске достигнут лимит участников. Удалите участника или увеличьте лимит, затем повторите попытку.",
 
   "admin.ops.title": "Эксплуатация",
   "admin.ops.subtitle":
@@ -3251,6 +3273,7 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.boardContent.empty": "Выбери колонку слева",
   "admin.boardContent.noCards": "В этой колонке пока нет карточек",
   "admin.boardContent.rename": "Переименовать",
+  "admin.boardContent.titleRequired": "Введите название.",
   "admin.boardContent.delete": "Удалить",
   "admin.boardContent.archive": "В архив",
   "admin.boardContent.move": "Переместить",
@@ -3812,6 +3835,32 @@ const ru: Record<AdminMessageKey, string> = {
 };
 
 const DICTIONARIES = { en, ru } as const;
+const PLURALS = {
+  en: new Intl.PluralRules("en"),
+  ru: new Intl.PluralRules("ru"),
+};
+const COUNT_MESSAGES: Record<
+  "en" | "ru",
+  Partial<Record<AdminMessageKey, Partial<Record<Intl.LDMLPluralRule, string>>>>
+> = {
+  en: {
+    "admin.announcements.subtitle": {
+      one: "{total} broadcast — the full announcement history",
+    },
+    "admin.boards.subtitle": { one: "{total} board" },
+    "admin.cards.subtitle": { one: "Card across every board: {total}" },
+    "admin.sessions.subtitle": { one: "{total} active session" },
+    "admin.tokens.subtitle": { one: "{total} personal token" },
+    "admin.comments.subtitle": { one: "{total} comment across every board" },
+    "admin.audit.subtitle": { one: "{total} admin action" },
+  },
+  ru: {
+    "admin.announcements.subtitle": {
+      one: "{total} рассылка — полная история объявлений",
+      few: "{total} рассылки — полная история объявлений",
+    },
+  },
+};
 
 /**
  * Admin translation hook — `t("admin.users.title")` plus `{param}`
@@ -3825,16 +3874,7 @@ export type AdminT = (
 
 export function useAdminT(): AdminT {
   const { lang } = useI18n();
-  return useCallback(
-    (key, params = {}) => {
-      const template =
-        lang === "ru" ? (ru[key] ?? en[key]) : (en[key] ?? ru[key]);
-      return template.replace(/\{(\w+)\}/g, (match, name: string) =>
-        params[name] === undefined ? match : String(params[name]),
-      );
-    },
-    [lang],
-  );
+  return useCallback((key, params) => adminMessage(key, lang, params), [lang]);
 }
 
 /** Non-hook access for tests and non-component modules. */
@@ -3843,7 +3883,11 @@ export function adminMessage(
   lang: "en" | "ru",
   params: Record<string, string | number> = {},
 ): string {
-  const template = DICTIONARIES[lang][key] ?? en[key];
+  const countTemplate =
+    typeof params.total === "number"
+      ? COUNT_MESSAGES[lang][key]?.[PLURALS[lang].select(params.total)]
+      : undefined;
+  const template = countTemplate ?? DICTIONARIES[lang][key] ?? en[key];
   return template.replace(/\{(\w+)\}/g, (match, name: string) =>
     params[name] === undefined ? match : String(params[name]),
   );

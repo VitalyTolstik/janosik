@@ -194,6 +194,37 @@ describe("Admin cards full facets", () => {
     }
   }
 
+  it("keeps cards with equal update timestamps in a stable order across pages", async () => {
+    const ids = [
+      "paged-card-b",
+      "paged-card-d",
+      "paged-card-a",
+      "paged-card-c",
+    ];
+    const updatedAt = new Date(now);
+    await prisma.card.createMany({
+      data: ids.map((id, index) => ({
+        id,
+        title: `Paging fixture ${id}`,
+        columnId: COLUMN,
+        position: CARD_IDS.length + index,
+        updatedAt,
+      })),
+    });
+    try {
+      for (const route of ["cards", "entities/cards"]) {
+        const first = await list(route, "search=paged-card&limit=2&offset=0");
+        const second = await list(route, "search=paged-card&limit=2&offset=2");
+        expect([first.total, second.total]).toEqual([4, 4]);
+        expect([...first.items, ...second.items].map(({ id }) => id)).toEqual(
+          [...ids].sort().reverse(),
+        );
+      }
+    } finally {
+      await prisma.card.deleteMany({ where: { id: { in: ids } } });
+    }
+  });
+
   it("uses OR across label and assignee values, with explicit all-label matching", async () => {
     await expectBoth("labelId=label-a", ["both", "just-a"]);
     await expectBoth("labelId=label-a&labelId=label-b", [

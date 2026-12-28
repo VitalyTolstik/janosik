@@ -586,9 +586,11 @@ export function ChangeUserEmailDialog({
 export function ResetUserPasswordDialog({
   user,
   onClose,
+  returnFocus,
 }: {
   user: { id: string; email: string } | null;
   onClose: () => void;
+  returnFocus?: () => void;
 }) {
   const t = useAdminT();
   const toast = useToast();
@@ -673,6 +675,11 @@ export function ResetUserPasswordDialog({
       <DialogContent
         className="max-w-sm"
         data-testid="admin-reset-password-dialog"
+        onCloseAutoFocus={(event) => {
+          if (returnFocus === undefined) return;
+          event.preventDefault();
+          returnFocus();
+        }}
         hideClose={busy}
         aria-busy={busy}
       >
@@ -879,10 +886,12 @@ export function PromoteUserDialog({
   user,
   onClose,
   onDone,
+  returnFocus,
 }: {
   user: { id: string; email: string } | null;
   onClose: () => void;
   onDone: () => void;
+  returnFocus?: () => void;
 }) {
   const t = useAdminT();
   const toast = useToast();
@@ -955,6 +964,11 @@ export function PromoteUserDialog({
       <DialogContent
         className="max-w-sm"
         data-testid="admin-promote-user-dialog"
+        onCloseAutoFocus={(event) => {
+          if (returnFocus === undefined) return;
+          event.preventDefault();
+          returnFocus();
+        }}
         hideClose={busy}
       >
         <DialogHeader>

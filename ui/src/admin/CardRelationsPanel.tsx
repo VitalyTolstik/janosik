@@ -180,6 +180,12 @@ function ChecklistBlock({
     id: string;
     text: string;
   } | null>(null);
+  const restoreRenameFocus = useRef<string | null>(null);
+  const focusRenameButton = (key: string, button: HTMLButtonElement | null) => {
+    if (button === null || restoreRenameFocus.current !== key) return;
+    restoreRenameFocus.current = null;
+    button.focus();
+  };
 
   const titleValidation =
     titleDraft.trim() === ""
@@ -270,6 +276,7 @@ function ChecklistBlock({
               data-testid={`admin-checklist-rename-cancel-${checklist.id}`}
               onClick={() => {
                 setTitleDraft(checklist.title);
+                restoreRenameFocus.current = "checklist";
                 setRenaming(false);
               }}
             >
@@ -299,6 +306,7 @@ function ChecklistBlock({
                 title: checklist.title,
               })}
               data-testid={`admin-checklist-rename-${checklist.id}`}
+              ref={(button) => focusRenameButton("checklist", button)}
               onClick={() => {
                 setTitleDraft(checklist.title);
                 setRenaming(true);
@@ -412,7 +420,10 @@ function ChecklistBlock({
                       className="h-7 px-2 text-ui-meta"
                       disabled={busy !== null}
                       data-testid={`admin-checklist-item-rename-cancel-${item.id}`}
-                      onClick={() => setRenamingItem(null)}
+                      onClick={() => {
+                        restoreRenameFocus.current = item.id;
+                        setRenamingItem(null);
+                      }}
                     >
                       {t("admin.common.cancel")}
                     </Button>
@@ -437,6 +448,7 @@ function ChecklistBlock({
                         text: item.text,
                       })}
                       data-testid={`admin-checklist-item-rename-${item.id}`}
+                      ref={(button) => focusRenameButton(item.id, button)}
                       onClick={() =>
                         setRenamingItem({ id: item.id, text: item.text })
                       }

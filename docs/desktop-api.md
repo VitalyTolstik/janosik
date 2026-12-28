@@ -75,7 +75,7 @@ The following references identify test coverage and remaining manual checks. Rel
 | POST | `/boards/{boardId}/agent-sessions` | REST | startAgentSession · PAT · 201, 400, 401, 403, 404, 409, 429 | sessions.rs | no |
 | GET | `/boards/{boardId}/agent-sessions/{sessionId}` | REST | getAgentSession · UI + PAT · 200, 401, 403, 404, 429 | sessions.rs | yes |
 | POST | `/boards/{boardId}/agent-sessions/{sessionId}/end` | REST | endAgentSession · UI + PAT · 200, 400, 401, 403, 404, 429 | sessions.rs | yes |
-| POST | `/boards/{boardId}/agent-sessions/{sessionId}/heartbeat` | REST | heartbeatAgentSession · PAT · 200, 400, 401, 403, 404, 409, 429 | sessions.rs | no |
+| POST | `/boards/{boardId}/agent-sessions/{sessionId}/heartbeat` | REST | heartbeatAgentSession · PAT · 200, 400, 401, 403, 404, 429 | sessions.rs | no |
 | POST | `/boards/{boardId}/agent-sessions/{sessionId}/pause` | REST | pauseAgentSession · UI · 200, 401, 403, 404, 429 | sessions.rs | yes |
 | POST | `/boards/{boardId}/agent-sessions/{sessionId}/resume` | REST | resumeAgentSession · UI · 200, 401, 403, 404, 409, 429 | sessions.rs | yes |
 | GET | `/agents/overview` | REST | getAgentsOverview · UI · 200, 400, 401, 403, 404, 429 | overview.rs | no |
@@ -149,7 +149,7 @@ The following references identify test coverage and remaining manual checks. Rel
 | POST | `/users/me/export` | REST | requestAccountExport · UI · 202, 401, 403, 409, 429 | missing | no |
 | GET | `/users/me/export/latest` | REST | getLatestAccountExport · UI · 200, 401, 403, 429 | missing | no |
 | GET | `/users/me/export/{exportId}` | REST | getAccountExport · UI · 200, 401, 403, 404, 429 | missing | no |
-| GET | `/users/me/export/{exportId}/download` | REST | downloadAccountExport · UI · 200, 401, 403, 404, 409, 410, 429 | missing | no |
+| GET | `/users/me/export/{exportId}/download` | REST | downloadAccountExport · UI · 200, 401, 403, 404, 409, 410, 413, 429 | missing | no |
 | GET | `/users/{userId}/avatar` | REST | getUserAvatar · UI + PAT · 200, 401, 404, 429 | missing | no |
 | GET | `/users/me/tokens` | REST | listApiTokens · UI · 200, 401, 403, 429 | tokens.rs | yes |
 | POST | `/users/me/tokens` | REST | createApiToken · UI · 201, 400, 401, 403, 409, 413, 429 | tokens.rs | yes |
@@ -286,7 +286,7 @@ These method/path pairs are excluded from both the Axum API and the renderer. [H
 | POST | `/boards/{boardId}/shares` | OFF | createBoardShare · UI + PAT · 201, 400, 401, 403, 404, 409, 413, 429 |
 | DELETE | `/boards/{boardId}/shares/{shareId}` | OFF | revokeBoardShare · UI + PAT · 200, 401, 403, 404, 409, 429 |
 | PATCH | `/boards/{boardId}/shares/{shareId}` | OFF | updateBoardShare · UI + PAT · 200, 400, 401, 403, 404, 409, 429 |
-| DELETE | `/boards/{boardId}/shares/{shareId}/permanent` | OFF | deleteBoardSharePermanently · UI + PAT · 204, 401, 403, 404, 409, 429 |
+| DELETE | `/boards/{boardId}/shares/{shareId}/permanent` | OFF | deleteBoardSharePermanently · UI + PAT · 204, 400, 401, 403, 404, 409, 429 |
 | POST | `/boards/{boardId}/shares/{shareId}/refresh` | OFF | refreshBoardShare · UI + PAT · 201, 400, 401, 403, 404, 409, 413, 429 |
 | GET | `/boards/{boardId}/invitations` | OFF | listBoardPendingInvitations · UI + PAT · 200, 401, 403, 404, 429 |
 | GET | `/boards/{boardId}/members` | OFF | listBoardMembers · UI + PAT · 200, 401, 403, 404, 429 |

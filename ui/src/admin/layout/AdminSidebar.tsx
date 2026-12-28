@@ -57,6 +57,22 @@ export function AdminSidebar({
   const [allOpen, setAllOpen] = useState(false);
   const activeTab = new URLSearchParams(search).get("tab");
   const isOwner = admin?.role === "OWNER";
+  const directDestinations = ADMIN_HUBS.filter(
+    (hub) => hub.key === "overview" || hub.key === "users",
+  );
+  const tabDestinations = (Object.keys(HUB_TABS) as AdminHubKey[]).map(
+    (hub) => ({
+      hub,
+      tabs: HUB_TABS[hub].filter((tab) => tab.ownerOnly !== true || isOwner),
+    }),
+  );
+  const destinationCount = tabDestinations.reduce(
+    (count, { tabs }) => count + tabs.length,
+    directDestinations.length,
+  );
+  const destinationLabel = t("admin.hub.allDestinations", {
+    count: destinationCount,
+  });
   const asideRef = useRef<HTMLElement | null>(null);
 
   // QA-A12: the phone drawer is only translated off-screen while closed, so
@@ -182,11 +198,11 @@ export function AdminSidebar({
                 ? "justify-center px-0"
                 : "gap-2 px-2.5 admin-hide-rail",
             )}
-            aria-label={t("admin.hub.allDestinations")}
+            aria-label={destinationLabel}
           >
             <LayoutPanelLeft className="h-3.5 w-3.5 shrink-0" aria-hidden />
             {!collapsed ? (
-              <span className="truncate">{t("admin.hub.allDestinations")}</span>
+              <span className="truncate">{destinationLabel}</span>
             ) : null}
           </button>
         </nav>
@@ -247,7 +263,7 @@ export function AdminSidebar({
           }}
         >
           <DialogHeader>
-            <DialogTitle>{t("admin.hub.allDestinations")}</DialogTitle>
+            <DialogTitle>{destinationLabel}</DialogTitle>
             <DialogDescription className="text-ui-label">
               {t("admin.hub.allDestinationsDescription")}
             </DialogDescription>
@@ -257,9 +273,7 @@ export function AdminSidebar({
               <h3 className="text-ui-micro font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 {t("admin.hub.group.operate")}
               </h3>
-              {ADMIN_HUBS.filter(
-                (hub) => hub.key === "overview" || hub.key === "users",
-              ).map((hub) => (
+              {directDestinations.map((hub) => (
                 <NavLink
                   key={hub.key}
                   to={hub.to}
@@ -279,36 +293,34 @@ export function AdminSidebar({
                 </NavLink>
               ))}
             </section>
-            {(Object.keys(HUB_TABS) as AdminHubKey[]).map((hub) =>
-              HUB_TABS[hub].length === 0 ? null : (
+            {tabDestinations.map(({ hub, tabs }) =>
+              tabs.length === 0 ? null : (
                 <section key={hub} className="space-y-1.5">
                   <h3 className="text-ui-micro font-medium uppercase tracking-[0.14em] text-muted-foreground">
                     {t(ADMIN_HUBS.find((entry) => entry.key === hub)!.labelKey)}
                   </h3>
-                  {HUB_TABS[hub]
-                    .filter((tab) => tab.ownerOnly !== true || isOwner)
-                    .map((tab) => (
-                      <NavLink
-                        key={tab.key}
-                        to={hubTabHref(hub, tab.key)}
-                        onClick={() => {
-                          setAllOpen(false);
-                          onNavigate();
-                        }}
-                        className={cn(
-                          "flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-ui-label transition-colors max-lg:min-h-11",
-                          activeTab === tab.key && activeHub(hub)
-                            ? "bg-primary/10 text-foreground"
-                            : "text-muted-foreground hover:bg-hover hover:text-foreground",
-                        )}
-                      >
-                        <span>{t(tab.labelKey)}</span>
-                        <ChevronRight
-                          className="h-3 w-3 opacity-50"
-                          aria-hidden
-                        />
-                      </NavLink>
-                    ))}
+                  {tabs.map((tab) => (
+                    <NavLink
+                      key={tab.key}
+                      to={hubTabHref(hub, tab.key)}
+                      onClick={() => {
+                        setAllOpen(false);
+                        onNavigate();
+                      }}
+                      className={cn(
+                        "flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-ui-label transition-colors max-lg:min-h-11",
+                        activeTab === tab.key && activeHub(hub)
+                          ? "bg-primary/10 text-foreground"
+                          : "text-muted-foreground hover:bg-hover hover:text-foreground",
+                      )}
+                    >
+                      <span>{t(tab.labelKey)}</span>
+                      <ChevronRight
+                        className="h-3 w-3 opacity-50"
+                        aria-hidden
+                      />
+                    </NavLink>
+                  ))}
                 </section>
               ),
             )}

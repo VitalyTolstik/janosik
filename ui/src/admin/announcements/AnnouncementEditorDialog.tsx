@@ -105,12 +105,14 @@ export function AnnouncementEditorDialog({
   onClose,
   onDone,
   readOnly = false,
+  returnFocus,
 }: {
   announcement?: AdminAnnouncementDto | null;
   onClose: () => void;
   onDone: () => void;
   /** OPERATOR support view: every control is disabled, no save actions. */
   readOnly?: boolean;
+  returnFocus?: () => void;
 }) {
   const t = useAdminT();
   const toast = useToast();
@@ -541,7 +543,14 @@ export function AnnouncementEditorDialog({
 
   return (
     <Dialog open onOpenChange={(next) => (next ? undefined : onClose())}>
-      <DialogContent className="max-w-4xl overflow-y-auto">
+      <DialogContent
+        className="max-w-4xl overflow-y-auto"
+        onCloseAutoFocus={(event) => {
+          if (returnFocus === undefined) return;
+          event.preventDefault();
+          returnFocus();
+        }}
+      >
         <DialogHeader>
           <DialogTitle className="text-ui-title">
             {announcement

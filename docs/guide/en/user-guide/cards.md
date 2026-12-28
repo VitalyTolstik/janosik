@@ -23,8 +23,10 @@ full dialog.
 - **Copy link**.
 - **Duplicate card** and **Archive**.
 
-A viewer sees only **Open card** and **Copy link**. In the web app, the
-quick menu also offers **Open in new tab**, including for viewers.
+Viewers can **Open card** and **Copy link**. In the web app they can also
+**Open in new tab**. When the board has a configured workflow, **Workflow
+rules** opens the rules for reading, including for viewers. Editing follows
+your board role. Card moves also follow the configured workflow.
 
 ## The card dialog
 

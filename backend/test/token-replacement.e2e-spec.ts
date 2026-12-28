@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import type { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
 import type {
@@ -14,6 +15,7 @@ import type {
 import request from "supertest";
 import { AppModule } from "@/app.module";
 import { setupApp } from "@/common/app-setup";
+import { lockBoardWrites } from "@/common/board-locks";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { CommandAdmissions } from "./support/command-admissions";
 import { wipeAll } from "./support/wipe";
@@ -117,6 +119,45 @@ beforeEach(() => {
 
 afterAll(async () => {
   await app.close();
+});
+
+it("keeps the existing key usable when replacement times out on the board lock", async () => {
+  const previous = await issue();
+  const id = previous.apiToken.id;
+  const before = await db.apiToken.count({ where: { userId: owner.id } });
+  let markBoardLocked!: () => void;
+  const boardLocked = new Promise<void>((resolve) => {
+    markBoardLocked = resolve;
+  });
+  const blocker = db.$transaction(
+    async (tx) => {
+      await lockBoardWrites(tx, [boardId]);
+      markBoardLocked();
+      await delay(6_000);
+    },
+    { timeout: 12_000 },
+  );
+  try {
+    await Promise.race([boardLocked, blocker]);
+    const response = await replace(id);
+    expect(response.status).toBe(503);
+    expect(response.body).toMatchObject({
+      code: "board_write_timeout",
+      retryable: true,
+    });
+  } finally {
+    await blocker;
+  }
+  expect(await db.apiToken.count({ where: { userId: owner.id } })).toBe(before);
+  expect(await db.apiToken.count({ where: { id, revokedAt: null } })).toBe(1);
+  await identify(previous.token).expect(200);
+
+  const { body } = await replace(id).expect(201);
+  await identify(previous.token).expect(401);
+  await identify(body.token as string).expect(200);
+  expect(await db.apiToken.count({ where: { userId: owner.id } })).toBe(
+    before + 1,
+  );
 });
 
 it("rolls back a denied replacement including the session, then retires the old key atomically", async () => {

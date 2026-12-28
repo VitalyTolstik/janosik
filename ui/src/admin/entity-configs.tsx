@@ -100,7 +100,7 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
       const config: EntityListConfig<AdminUserRowDto> = {
         entity,
         title: t("admin.users.title"),
-        subtitle: t("admin.users.subtitle"),
+        subtitle: (total) => t("admin.users.subtitle", { total }),
         periods: true,
         statuses: [
           { value: "active", label: t("admin.users.filter.active") },
@@ -289,10 +289,11 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
                 {
                   label: t("admin.userDetail.action.resetPassword"),
                   run: async () => undefined,
-                  renderDialog: ({ close }) => (
+                  renderDialog: ({ close, returnFocus }) => (
                     <ResetUserPasswordDialog
                       user={{ id: user.id, email: user.email }}
                       onClose={close}
+                      returnFocus={returnFocus}
                     />
                   ),
                 } satisfies EntityAction,
@@ -300,11 +301,12 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
                   label: t("admin.userDetail.action.promote"),
                   warning: true,
                   run: async () => undefined,
-                  renderDialog: ({ close, reload }) => (
+                  renderDialog: ({ close, reload, returnFocus }) => (
                     <PromoteUserDialog
                       user={{ id: user.id, email: user.email }}
                       onClose={close}
                       onDone={reload}
+                      returnFocus={returnFocus}
                     />
                   ),
                 } satisfies EntityAction,
@@ -342,7 +344,7 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
         entity,
         bulk: true,
         title: t("admin.boards.title"),
-        subtitle: t("admin.boards.subtitle"),
+        subtitle: (total) => t("admin.boards.subtitle", { total }),
         statuses: [
           { value: "active", label: t("admin.boards.filter.active") },
           { value: "archived", label: t("admin.boards.filter.archived") },
@@ -512,7 +514,7 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
         entity,
         bulk: true,
         title: t("admin.cards.title"),
-        subtitle: t("admin.cards.subtitle"),
+        subtitle: (total) => t("admin.cards.subtitle", { total }),
         periods: true,
         statuses: [
           { value: "active", label: t("admin.boards.filter.active") },
@@ -908,7 +910,7 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
         entity,
         bulk: true,
         title: t("admin.comments.title"),
-        subtitle: t("admin.comments.subtitle"),
+        subtitle: (total) => t("admin.comments.subtitle", { total }),
         periods: true,
         statuses: [
           { value: "active", label: statusLabels.active },
@@ -1251,7 +1253,7 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
       const config: EntityListConfig<AdminSessionRowDto> = {
         entity,
         title: t("admin.sessions.title"),
-        subtitle: t("admin.sessions.subtitle"),
+        subtitle: (total) => t("admin.sessions.subtitle", { total }),
         periods: true,
         rowHref: (session) => userHref(session.userId),
         columns: [
@@ -1310,7 +1312,7 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
       const config: EntityListConfig<AdminTokenRowDto> = {
         entity,
         title: t("admin.tokens.title"),
-        subtitle: t("admin.tokens.subtitle"),
+        subtitle: (total) => t("admin.tokens.subtitle", { total }),
         periods: true,
         columns: [
           {
@@ -1375,7 +1377,7 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
       const config: EntityListConfig<AdminAnnouncementDto> = {
         entity,
         title: t("admin.announcements.title"),
-        subtitle: t("admin.announcements.subtitle"),
+        subtitle: (total) => t("admin.announcements.subtitle", { total }),
         statuses: [
           { value: "active", label: statusLabels.active },
           {
@@ -1516,14 +1518,17 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
                   renderDialog: ({
                     close,
                     reload,
+                    returnFocus,
                   }: {
                     close: () => void;
                     reload: () => void;
+                    returnFocus: () => void;
                   }) => (
                     <AnnouncementEditorDialog
                       announcement={row}
                       onClose={close}
                       onDone={reload}
+                      returnFocus={returnFocus}
                     />
                   ),
                 },
@@ -1557,15 +1562,17 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
                   run: async () => undefined,
                   renderDialog: ({
                     close,
+                    returnFocus,
                   }: {
                     close: () => void;
-                    reload: () => void;
+                    returnFocus: () => void;
                   }) => (
                     <AnnouncementEditorDialog
                       announcement={row}
                       readOnly
                       onClose={close}
                       onDone={() => undefined}
+                      returnFocus={returnFocus}
                     />
                   ),
                 },
@@ -1589,7 +1596,7 @@ export function useEntityConfig(entity: AdminEntity): AnyConfig {
       const config: EntityListConfig<AdminAuditRowDto> = {
         entity,
         title: t("admin.audit.title"),
-        subtitle: t("admin.audit.subtitle"),
+        subtitle: (total) => t("admin.audit.subtitle", { total }),
         periods: true,
         filterTargetHref: ({ targetId, targetType }, rows) => {
           if (!targetId || targetType?.length !== 1) return null;

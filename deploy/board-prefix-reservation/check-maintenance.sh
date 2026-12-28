@@ -12,9 +12,21 @@ check() {
     --write-out '\n%{http_code}' --header 'Content-Type: application/json' \
     --data '{' "$1")
   if [ "$(printf '%s\n' "$response" | tail -n 1)" != "503" ] ||
-    ! printf '%s\n' "$response" | grep -qi '^Retry-After:' ||
     ! printf '%s\n' "$response" | grep -Eq '"code"[[:space:]]*:[[:space:]]*"board_prefix_reservation_in_progress"'; then
     echo "Expected the prefix reservation maintenance response at $1" >&2
+    exit 1
+  fi
+  # Ignore interim responses and never accept a header-looking line in the body.
+  if ! printf '%s\n' "$response" | awk '
+    /^HTTP\/[0-9.]+[[:space:]]+503([[:space:]]|$)/ { headers = 1; next }
+    headers && /^[[:space:]]*$/ { exit }
+    headers && tolower($0) ~ /^retry-after:/ {
+      count++
+      valid = ($0 ~ /^[^:]+:[[:space:]]*60[[:space:]]*$/)
+    }
+    END { exit !(count == 1 && valid) }
+  '; then
+    echo "Expected exactly one Retry-After: 60 header at $1" >&2
     exit 1
   fi
   echo "Maintenance verified at $1"

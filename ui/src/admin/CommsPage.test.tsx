@@ -291,16 +291,31 @@ describe("email templates", () => {
     vi.stubGlobal("fetch", server.fetchImpl);
     renderComms();
 
-    fireEvent.click(
-      await screen.findByTestId("admin-template-preview-weekly_digest"),
+    const trigger = await screen.findByTestId(
+      "admin-template-preview-weekly_digest",
     );
+    const subject = screen.getByTestId("admin-template-subject-weekly_digest");
+    fireEvent.change(subject, {
+      target: { value: "Draft {{board}} — {{mystery}}" },
+    });
+    trigger.focus();
+    fireEvent.click(trigger);
     const dialog = await screen.findByRole("dialog");
     expect(
-      within(dialog).getByText("Hi Product board — {{mystery}}"),
+      within(dialog).getByText("Draft Product board — {{mystery}}"),
     ).toBeVisible();
     expect(
       within(dialog).getByTestId("admin-template-preview-frame"),
     ).toHaveAttribute("srcdoc", "<p>482913 / 10 / {{mystery}}</p>");
+    const frame = within(dialog).getByTestId("admin-template-preview-frame");
+    expect(frame).toHaveAttribute("sandbox", "");
+    expect(frame).toHaveAttribute("tabindex", "-1");
+    const close = within(dialog).getByTestId("admin-template-preview-close");
+    await waitFor(() => expect(close).toHaveFocus());
+    fireEvent.keyDown(close, { key: "Escape" });
+    await waitFor(() => expect(trigger).toHaveFocus());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(subject).toHaveValue("Draft {{board}} — {{mystery}}");
   });
 
   it("saves the edited subject and body with the exact PUT payload", async () => {
@@ -681,6 +696,29 @@ describe("announcement composer", () => {
 });
 
 describe("announcement history", () => {
+  it.each([
+    ["OWNER", "admin.announcements.action.edit"],
+    ["OPERATOR", "admin.announcements.action.view"],
+  ] as const)(
+    "returns focus to the announcement row after closing as %s",
+    async (role, action) => {
+      const server = new FakeAdminServer();
+      server.sessionRole = role;
+      server.announcements = [announcement()];
+      vi.stubGlobal("fetch", server.fetchImpl);
+      renderComms();
+      await openHistory();
+      await openRowActions("ann-1");
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: text(action, "en") }),
+      );
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.keyDown(dialog, { key: "Escape" });
+      await waitFor(() =>
+        expect(screen.getByTestId("admin-row-actions-ann-1")).toHaveFocus(),
+      );
+    },
+  );
   it("opens from the composer and shows the empty state", async () => {
     const server = new FakeAdminServer();
     vi.stubGlobal("fetch", server.fetchImpl);

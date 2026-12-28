@@ -4,6 +4,7 @@ import {
   cp,
   mkdir,
   mkdtemp,
+  readFile,
   rename,
   rm,
   writeFile,
@@ -16,6 +17,10 @@ import { build, normalizePath, type Plugin } from "vite";
 
 import pkg from "./package.json" with { type: "json" };
 import { peers } from "./vite/library-plugin.ts";
+import {
+  fillLibraryLicenseNotices,
+  libraryLicensePath,
+} from "./vite/library-license.ts";
 
 const root = import.meta.dirname;
 const destination = resolve(root, "../.artifacts/runtime");
@@ -89,7 +94,7 @@ async function pack(stage: string, npm: string) {
       outDir: dist,
       emptyOutDir: false,
       assetsDir: "",
-      license: true,
+      license: { fileName: libraryLicensePath },
       lib: {
         entry: {
           index: join(root, "src/library.ts"),
@@ -105,6 +110,13 @@ async function pack(stage: string, npm: string) {
       },
     },
   });
+  const license = join(dist, libraryLicensePath);
+  const generatedLicense = await readFile(license, "utf8");
+  const completedLicense = await fillLibraryLicenseNotices(generatedLicense);
+  if (completedLicense !== generatedLicense) {
+    await writeFile(license, completedLicense);
+  }
+
   await build({
     root,
     configFile: false,

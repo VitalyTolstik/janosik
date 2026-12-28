@@ -1,4 +1,5 @@
 import {
+  act,
   fireEvent,
   render,
   screen,
@@ -11,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Board } from "@janosik/shared";
 
 import { api } from "@/api/client";
+import * as auth from "@/auth/AuthContext";
 import { BoardSection } from "@/components/BoardSection";
 import { BoardPeopleProvider } from "@/components/board/BoardPeopleProvider";
 import { Header } from "@/components/Header";
@@ -49,8 +51,8 @@ const SERVER_BOARD: Board = {
   updatedAt: 1,
 };
 
-function renderApp(entry = "/board/b-1") {
-  return render(
+function renderApp(entry = "/board/b-1", withAuth = false) {
+  const tree = (
     <ThemeProvider>
       <BoardBackgroundProvider>
         <BoardGlassProvider>
@@ -75,7 +77,10 @@ function renderApp(entry = "/board/b-1") {
           </I18nProvider>
         </BoardGlassProvider>
       </BoardBackgroundProvider>
-    </ThemeProvider>,
+    </ThemeProvider>
+  );
+  return render(
+    withAuth ? <auth.AuthProvider>{tree}</auth.AuthProvider> : tree,
   );
 }
 
@@ -115,6 +120,7 @@ describe("BoardSection role wiring (TASK-35)", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
@@ -212,6 +218,54 @@ describe("BoardSection role wiring (TASK-35)", () => {
     expect(screen.queryByTestId("share-trigger")).toBeNull();
     expect(screen.queryByTestId("agent-control-trigger")).toBeNull();
     expect(container.querySelector("[data-composer-trigger]")).toBeNull();
+  });
+
+  it("renders a member card read-only in a verified support session", async () => {
+    const server = new FakeServer([SERVER_BOARD]);
+    server.role = "MEMBER";
+    vi.stubGlobal("fetch", server.handle);
+    const useAuth = auth.useAuth;
+    vi.spyOn(auth, "useAuth").mockImplementation(() => ({
+      ...useAuth(),
+      impersonating: true,
+    }));
+
+    renderApp("/board/b-1?card=c-1");
+
+    const dialog = await screen.findByRole("dialog", { name: "Card details" });
+    const title = within(dialog).getByLabelText("Title");
+    expect(title).toHaveValue("Server card");
+    expect(title).toHaveAttribute("readonly");
+  });
+
+  it("applies a membership change to an already open card in both directions", async () => {
+    const server = new FakeServer([SERVER_BOARD]);
+    server.role = "MEMBER";
+    vi.stubGlobal("fetch", server.handle);
+    renderApp("/board/b-1?card=c-1", true);
+
+    const dialog = await screen.findByRole("dialog", { name: "Card details" });
+    const title = () => within(dialog).getByLabelText("Title");
+    expect(title()).not.toHaveAttribute("readonly");
+    await waitFor(() => {
+      expect(
+        server.requests.some(
+          ({ path }) => path === "/api/v1/boards/b-1/events",
+        ),
+      ).toBe(true);
+    });
+
+    act(() => {
+      server.roles.set("b-1", "VIEWER");
+      server.publishMembership("b-1", "user-1", "updated");
+    });
+    await waitFor(() => expect(title()).toHaveAttribute("readonly"));
+
+    act(() => {
+      server.roles.set("b-1", "MEMBER");
+      server.publishMembership("b-1", "user-1", "updated");
+    });
+    await waitFor(() => expect(title()).not.toHaveAttribute("readonly"));
   });
 
   it("moves focus into the card after restoring an archived board", async () => {

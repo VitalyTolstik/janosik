@@ -221,6 +221,13 @@ function LabelsHelp() {
   );
 }
 
+export type CardFieldPatch = Partial<
+  Pick<
+    AdminCardDetailDto["card"],
+    "priority" | "assigneeId" | "assigneeDisplayName" | "assigneeEmail"
+  >
+>;
+
 export function CardFieldsPanel({
   card,
   cardLabels,
@@ -230,7 +237,7 @@ export function CardFieldsPanel({
   card: AdminCardDetailDto["card"];
   /** Labels currently attached to the card, as served by the detail DTO. */
   cardLabels: AdminCardDetailDto["labels"];
-  onSaved: () => void;
+  onSaved: (patch?: CardFieldPatch) => void;
   calendarLoader?: () => Promise<{ Calendar: CalendarComponent }>;
 }) {
   const t = useAdminT();
@@ -249,6 +256,7 @@ export function CardFieldsPanel({
   );
   const [coverOpen, setCoverOpen] = useState(false);
   const [busy, setBusy] = useState<FieldKey | null>(null);
+  const commandInFlight = useRef(false);
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [requestIds, setRequestIds] = useState<
     Partial<Record<FieldKey, string>>
@@ -369,9 +377,10 @@ export function CardFieldsPanel({
     field: FieldKey,
     action: CardFieldAction,
     successKey: AdminMessageKey,
-    options?: { toastKey?: string },
+    options?: { toastKey?: string; patch?: CardFieldPatch },
   ): Promise<boolean> => {
-    if (busy !== null) return false;
+    if (commandInFlight.current) return false;
+    commandInFlight.current = true;
     const capturedCardId = card.id;
     const current = () =>
       mountedRef.current && cardIdRef.current === capturedCardId;
@@ -396,7 +405,7 @@ export function CardFieldsPanel({
       } else {
         toast.success(t(successKey));
       }
-      onSaved();
+      onSaved(options?.patch);
       return true;
     } catch (cause) {
       if (current()) {
@@ -412,6 +421,7 @@ export function CardFieldsPanel({
       }
       return false;
     } finally {
+      commandInFlight.current = false;
       if (current()) setBusy(null);
     }
   };
@@ -488,16 +498,27 @@ export function CardFieldsPanel({
   };
 
   const changeAssignee = async (value: string) => {
+    if (commandInFlight.current) return;
     const assigneeId = value === "" ? null : value;
     setAssigneeDraft(value);
     if (assigneeId === card.assigneeId) {
       clearError("assignee");
       return;
     }
+    const member = selectableMembers.find(
+      (entry) => entry.userId === assigneeId,
+    );
     const saved = await send(
       "assignee",
       { type: "SET_CARD_ASSIGN", assigneeId },
       "admin.cards.toast.assigneeSaved",
+      {
+        patch: {
+          assigneeId,
+          assigneeDisplayName: member?.userDisplayName ?? null,
+          assigneeEmail: member?.userEmail ?? null,
+        },
+      },
     );
     if (!saved) setAssigneeDraft(card.assigneeId ?? "");
   };
@@ -544,6 +565,7 @@ export function CardFieldsPanel({
   };
 
   const changePriority = async (value: CardPriority) => {
+    if (commandInFlight.current) return;
     setPriorityDraft(value);
     if (value === effectivePriority) {
       clearError("priority");
@@ -553,6 +575,7 @@ export function CardFieldsPanel({
       "priority",
       { type: "SET_CARD_PRIORITY", priority: value },
       "admin.cards.toast.prioritySaved",
+      { patch: { priority: value === DEFAULT_CARD_PRIORITY ? null : value } },
     );
     if (!saved) setPriorityDraft(effectivePriority);
   };

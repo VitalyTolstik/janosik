@@ -162,6 +162,10 @@ async function startUpstream(): Promise<Upstream> {
       }
       return;
     }
+    if (path === "/api/v1/agent-diagnostics/logs" && req.method === "GET") {
+      json(res, 200, { records: [] });
+      return;
+    }
     if (path === "/api/v1/boards" && req.method === "GET") {
       const status = state.boardStatuses.shift();
       if (status && status >= 400) {
@@ -646,6 +650,36 @@ afterEach(async () => {
 });
 
 describe("MCP Streamable HTTP gateway", () => {
+  it("prevents caching streamed diagnostics without allowing transformations", async () => {
+    const upstream = await startUpstream();
+    cleanup.push(() => upstream.close());
+    const base = gatewayConfig(upstream).base;
+    const running = await startGateway(upstream, {
+      base: { ...base, toolsets: new Set([...base.toolsets, "account"]) },
+    });
+    const sessionId = await initialize(running, ALPHA);
+    const result = await rpc(
+      running,
+      ALPHA,
+      {
+        jsonrpc: "2.0",
+        id: 11,
+        method: "tools/call",
+        params: {
+          name: "janosik_find_own_logs",
+          arguments: { requestId: "test-code", response_format: "json" },
+        },
+      },
+      sessionId,
+    );
+    expect(result.status).toBe(200);
+    expect(toolResult(result).structuredContent).toEqual({ records: [] });
+    expect(result.headers.get("content-type")).toContain("text/event-stream");
+    const policy = result.headers.get("cache-control")?.split(/,\s*/u);
+    expect(policy).toContain("no-store");
+    expect(policy).toContain("no-transform");
+  });
+
   it("handshakes, lists tools and reports health/readiness", async () => {
     const upstream = await startUpstream();
     cleanup.push(() => upstream.close());

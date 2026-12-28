@@ -280,6 +280,7 @@ const typedParams: Partial<Record<string, Kind>> = {
 };
 const rootTypes: ReadonlyMap<string, Kind> = new Map([
   ["boards", "board"],
+  ["boards/deleted", "board"],
   ["cards", "card"],
   ["attachments", "attachment"],
   ["comments", "comment"],

@@ -70,7 +70,7 @@ Open **Audit & activity → Activity** (`/app/admin/audit?tab=activity`) to see 
 | Actor | actor email, linked to the user detail page |
 | Board | board title, linked to the board detail page |
 | Card | card title, linked to the card detail page, or a dash |
-| Details | the event payload as JSON |
+| Details | the event payload as JSON when available. Comment events show a dash to keep the comment text private |
 | When | creation time |
 
 The page has a search box, period tabs (any time, 24 hours, 7 days, 30 days)

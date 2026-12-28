@@ -52,6 +52,17 @@ export function isTransactionTimeout(error: unknown): boolean {
   );
 }
 
+export function boardWriteTimeout(): ServiceUnavailableException {
+  const timeout = new ServiceUnavailableException({
+    message: "The board is busy — retry the request",
+    code: "board_write_timeout",
+  });
+  // Prisma closed and rolled back the transaction. An idempotency owner
+  // can release a reservation on this proof.
+  markGuaranteedRollback(timeout);
+  return timeout;
+}
+
 /** SQLSTATEs that mean "the transaction can be safely replayed": serialization
  *  failure (40001) and deadlock (40P01). */
 const TRANSIENT_SQLSTATES = new Set(["40001", "40P01"]);
@@ -263,14 +274,7 @@ export class BoardWriteService {
       } catch (error) {
         if (isTransactionTimeout(error)) {
           this.logger.warn({ event: "board_write_timeout" });
-          const timeout = new ServiceUnavailableException({
-            message: "The board is busy — retry the request",
-            code: "board_write_timeout",
-          });
-          // L24: Prisma closed and rolled back the transaction; callers that
-          // own an idempotency record may release it on this proof.
-          markGuaranteedRollback(timeout);
-          throw timeout;
+          throw boardWriteTimeout();
         }
         if (
           attempt >= BOARD_WRITE_MAX_ATTEMPTS ||

@@ -68,6 +68,8 @@ describe("OAuthSettingsPage", () => {
     expect(screen.getByTestId("admin-oauth-callback-yandex")).toHaveTextContent(
       "http://app.test/api/v1/auth/oauth/yandex/callback",
     );
+    expect(screen.getByText("Yandex", { exact: true })).toBeVisible();
+    expect(adminMessage("admin.oauth.provider.yandex", "ru")).toBe("Яндекс");
     expect(
       (screen.getByTestId("admin-oauth-client-id-google") as HTMLInputElement)
         .value,

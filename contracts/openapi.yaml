@@ -423,10 +423,12 @@ paths:
         - name: dryRun
           in: query
           required: false
-          description: Return a preview and write nothing.
+          description: |
+            Use 1 or true to preview without writing. Omit the parameter or use
+            0 or false to import. Unknown or repeated parameters return 400.
           schema:
             type: string
-            enum: ["1", "true"]
+            enum: ["1", "true", "0", "false"]
         - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: true
@@ -439,7 +441,7 @@ paths:
                   description: A JSON-encoded board envelope.
       responses:
         "200":
-          description: Dry-run preview (`dryRun=1`).
+          description: Dry-run preview (`dryRun=1` or `dryRun=true`).
           content:
             application/json:
               schema:
@@ -1849,13 +1851,17 @@ paths:
       tags: [Boards]
       operationId: deleteBoardSharePermanently
       summary: Permanently delete a revoked share
-      description: Board `ADMIN` and `admin` preset; destructive `share.delete`.
+      description: |
+        Requires board `ADMIN` and the `admin` preset for `share.delete`.
+        An active share returns `400 validation_failed` with the message
+        "Only revoked shares can be deleted". Revoke it before deleting it.
       parameters:
         - $ref: "#/components/parameters/ApprovalId"
         - $ref: "#/components/parameters/AgentSession"
       responses:
         "204":
           description: Deleted.
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
@@ -2207,7 +2213,6 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /boards/{boardId}/agent-sessions/{sessionId}/end:
     parameters:
@@ -3778,7 +3783,11 @@ paths:
       operationId: downloadAccountExport
       security: [browserSession: []]
       summary: Download a ready export
-      description: Browser session only; streams the JSON bundle.
+      description: |
+        Streams the JSON bundle to a browser session. If the file size on
+        disk or the recorded size exceeds 50 MiB, the server returns
+        `413 payload_too_large` with the message "This export exceeds the account bundle limit"
+        and `limit` in bytes.
       responses:
         "200":
           description: Export bundle.
@@ -3792,6 +3801,7 @@ paths:
         "404": { $ref: "#/components/responses/NotFound" }
         "409": { $ref: "#/components/responses/Conflict" }
         "410": { $ref: "#/components/responses/Gone" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
   /users/me/delete/request-code:
     post:

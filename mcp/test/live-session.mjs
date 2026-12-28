@@ -97,43 +97,60 @@ await ok("janosik_add_comment", { cardId: card, text: "resumed" });
 await ok("janosik_upload_attachment", { cardId: card, filePath: file });
 await client.close();
 
-const shareServer = createServer({
-  url,
-  token: shareToken,
-  appBase: "",
-  allowFs: false,
-  fsRoot: null,
-  readOnly: false,
-  toolsets: new Set(["shares"]),
-});
-const [shareClientTransport, shareServerTransport] =
-  InMemoryTransport.createLinkedPair();
-await shareServer.connect(shareServerTransport);
-const shareClient = new Client({ name: "live-share-test", version: "1" });
-await shareClient.connect(shareClientTransport);
-const shareArgs = {
-  boardId: board,
-  mode: "live",
-  expiresInHours: 1,
-  idempotencyKey: "live-share-idempotency",
-};
-const first = await shareClient.callTool({
-  name: "janosik_create_share",
-  arguments: shareArgs,
-});
-const replay = await shareClient.callTool({
-  name: "janosik_create_share",
-  arguments: shareArgs,
-});
-assert.equal(first.isError, undefined);
-assert.equal(
-  replay.structuredContent.resourceId,
-  first.structuredContent.resourceId,
-);
-const conflict = await shareClient.callTool({
-  name: "janosik_create_share",
-  arguments: { ...shareArgs, expiresInHours: 2 },
-});
-assert.equal(conflict.isError, true);
-assert.equal(conflict.structuredContent.code, "idempotency_conflict");
-await shareClient.close();
+async function checkShare(shareToken, expected) {
+  const shareServer = createServer({
+    url,
+    token: shareToken,
+    appBase: "",
+    allowFs: false,
+    fsRoot: null,
+    readOnly: false,
+    toolsets: new Set(["shares"]),
+  });
+  const [shareClientTransport, shareServerTransport] =
+    InMemoryTransport.createLinkedPair();
+  await shareServer.connect(shareServerTransport);
+  const shareClient = new Client({ name: "live-share-test", version: "1" });
+  await shareClient.connect(shareClientTransport);
+  const shareArgs = {
+    boardId: board,
+    mode: "live",
+    expiresInHours: 1,
+    idempotencyKey: "live-share-idempotency",
+  };
+  const first = await shareClient.callTool({
+    name: "janosik_create_share",
+    arguments: shareArgs,
+  });
+  if (first.isError) {
+    // An ordinary admin key must leave the request pending for a human.
+    assert.notEqual(expected, "created");
+    assert.equal(first.structuredContent.code, "approval_required");
+    assert.ok(first.structuredContent.approvalId);
+    assert.equal(first.structuredContent.resourceId, undefined);
+    await shareClient.close();
+    return;
+  }
+  assert.notEqual(expected, "pending");
+  assert.ok(first.structuredContent.resourceId);
+  const replay = await shareClient.callTool({
+    name: "janosik_create_share",
+    arguments: shareArgs,
+  });
+  assert.equal(replay.isError, undefined);
+  assert.equal(
+    replay.structuredContent.resourceId,
+    first.structuredContent.resourceId,
+  );
+  const conflict = await shareClient.callTool({
+    name: "janosik_create_share",
+    arguments: { ...shareArgs, expiresInHours: 2 },
+  });
+  assert.equal(conflict.isError, true);
+  assert.equal(conflict.structuredContent.code, "idempotency_conflict");
+  await shareClient.close();
+}
+
+const reviewToken = process.env.LIVE_REVIEW_SHARE_PAT;
+if (reviewToken) await checkShare(reviewToken, "pending");
+await checkShare(shareToken, reviewToken ? "created" : "either");

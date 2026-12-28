@@ -317,6 +317,16 @@ describe("Agent sessions and attribution (e2e)", () => {
   });
 
   it("enforces session pause through a real MCP client on comments and attachments", async () => {
+    const reviewPat = await server()
+      .post("/api/v1/users/me/tokens")
+      .set(auth(session))
+      .send({
+        name: "mcp-share-review",
+        scopePreset: "admin",
+        trustedCi: false,
+        expiresAt: null,
+      })
+      .expect(201);
     const sharePat = await server()
       .post("/api/v1/users/me/tokens")
       .set(auth(session))
@@ -364,6 +374,7 @@ describe("Agent sessions and attribution (e2e)", () => {
             LIVE_URL: baseUrl.replace(/\/api\/v1$/, ""),
             LIVE_PAT: tokenA,
             LIVE_SHARE_PAT: sharePat.body.token as string,
+            LIVE_REVIEW_SHARE_PAT: reviewPat.body.token as string,
             LIVE_HUMAN: session,
             LIVE_BOARD: boardId,
             LIVE_CARD: cardId,
@@ -374,6 +385,13 @@ describe("Agent sessions and attribution (e2e)", () => {
           timeout: 30_000,
         },
       );
+      expect(
+        await prisma.approvalRequest.findMany({
+          where: { boardId, actionType: "share.create" },
+          select: { status: true },
+        }),
+      ).toEqual([{ status: "pending" }]);
+      expect(await prisma.boardShare.count({ where: { boardId } })).toBe(1);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

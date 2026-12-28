@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Link,
   useLocation,
@@ -36,7 +36,7 @@ import {
   withReturnTo,
 } from "./admin-navigation";
 import { routes } from "@/routes";
-import { useAdminT } from "./admin-i18n";
+import { roleLabelKey, useAdminT } from "./admin-i18n";
 import {
   DateCell,
   EntityLink,
@@ -143,11 +143,16 @@ export function BoardDetailPage() {
   const [newEmail, setNewEmail] = useState("");
   const [newRole, setNewRole] = useState("MEMBER");
   const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const addingRef = useRef(false);
+  const emailRef = useRef<HTMLInputElement | null>(null);
 
   const memberEmailError = fieldError(t, newEmail, {
     required: true,
     email: true,
   });
+  const memberFieldError =
+    addError ?? (newEmail.trim() === "" ? null : memberEmailError);
 
   const [reloadKey, setReloadKey] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -215,7 +220,10 @@ export function BoardDetailPage() {
   };
 
   const addMember = async () => {
+    if (addingRef.current || memberEmailError !== null) return;
+    addingRef.current = true;
     setAdding(true);
+    setAddError(null);
     try {
       await adminApi.addBoardMember(board.id, {
         email: newEmail.trim(),
@@ -225,9 +233,20 @@ export function BoardDetailPage() {
       setAddOpen(false);
       setNewEmail("");
       reload();
-    } catch {
-      toast.error(t("admin.common.actionFailed"));
+    } catch (cause) {
+      if (
+        cause instanceof ApiError &&
+        cause.code === "limit_exceeded" &&
+        (cause.quota?.metric === "members" ||
+          (cause.body as { metric?: unknown } | null)?.metric === "members")
+      ) {
+        setAddError(t("admin.boardDetail.member.quota"));
+      } else {
+        toast.error(t("admin.common.actionFailed"));
+      }
+      emailRef.current?.focus();
     } finally {
+      addingRef.current = false;
       setAdding(false);
     }
   };
@@ -464,7 +483,10 @@ export function BoardDetailPage() {
             variant="outline"
             className="h-7 px-2 text-ui-label max-lg:h-11 max-lg:min-h-11"
             data-testid="admin-board-add-member"
-            onClick={() => setAddOpen(true)}
+            onClick={() => {
+              setAddError(null);
+              setAddOpen(true);
+            }}
           >
             {t("admin.boardDetail.member.add")}
           </Button>
@@ -545,7 +567,7 @@ export function BoardDetailPage() {
                               )
                             }
                           >
-                            {role}
+                            {t(roleLabelKey(role))}
                           </DropdownMenuItem>
                         ))}
                       <DropdownMenuItem
@@ -594,14 +616,26 @@ export function BoardDetailPage() {
           <div className="grid gap-3">
             <Field
               label={t("admin.boardDetail.member.email")}
-              error={newEmail.trim() === "" ? null : memberEmailError}
+              error={memberFieldError}
+              errorId="admin-add-member-email-error"
+              htmlFor="admin-add-member-email"
             >
               <Input
                 type="email"
+                id="admin-add-member-email"
+                ref={emailRef}
                 value={newEmail}
-                invalid={newEmail.trim() !== "" && memberEmailError !== null}
+                invalid={memberFieldError !== null}
+                aria-describedby={
+                  memberFieldError === null
+                    ? undefined
+                    : "admin-add-member-email-error"
+                }
                 data-testid="admin-add-member-email"
-                onChange={(event) => setNewEmail(event.target.value)}
+                onChange={(event) => {
+                  setAddError(null);
+                  setNewEmail(event.target.value);
+                }}
               />
             </Field>
             <label className="flex flex-col gap-1 text-ui-label">
@@ -614,9 +648,11 @@ export function BoardDetailPage() {
                 className="h-9 rounded-md border border-input bg-transparent px-2 text-ui-body"
                 onChange={(event) => setNewRole(event.target.value)}
               >
-                <option value="MEMBER">MEMBER</option>
-                <option value="ADMIN">ADMIN</option>
-                <option value="VIEWER">VIEWER</option>
+                {(["MEMBER", "ADMIN", "VIEWER"] as const).map((role) => (
+                  <option key={role} value={role}>
+                    {t(roleLabelKey(role))}
+                  </option>
+                ))}
               </select>
             </label>
           </div>

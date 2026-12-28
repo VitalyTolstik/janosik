@@ -7,7 +7,7 @@ import {
 import type { JournalEntityKind } from "@janosik/shared";
 import { jobTarget } from "./queue-journal";
 import { setTimeout as delay } from "node:timers/promises";
-import { Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { env } from "@/config/env";
 import { ApprovalsService } from "@/approvals/approvals.service";
@@ -23,6 +23,7 @@ import {
 } from "@/users/account-deletion.service";
 import { OpsSettingsService } from "./ops-settings.service";
 import { AttentionService } from "@/notifications/attention.service";
+import { RealtimeService } from "@/realtime/realtime.service";
 import {
   deleteBoardAttention,
   deleteCardsAttention,
@@ -195,6 +196,8 @@ export class MaintenanceService {
     private readonly attention: AttentionService,
     private readonly approvals: ApprovalsService,
     private readonly boardWrite: BoardWriteService,
+    @Inject(RealtimeService)
+    private readonly realtime: Pick<RealtimeService, "publish">,
   ) {}
 
   /** Runs one named sweep, or all of them. */
@@ -1051,72 +1054,81 @@ export class MaintenanceService {
 
     let cleared = 0;
     for (const [boardId, boardCards] of byBoard) {
-      // One board can hold an unbounded number of lapsed leases. Chunk so no
-      // single `BoardWriteService.run` approaches its 15 s transaction cap;
-      // each chunk commits and only then raises its attention rows.
-      for (
-        let start = 0;
-        start < boardCards.length;
-        start += CLAIM_SWEEP_CHUNK
-      ) {
-        const chunk = boardCards.slice(start, start + CLAIM_SWEEP_CHUNK);
-        const outcome = await this.boardWrite.run(boardId, async (tx) => {
-          const notifications: Array<{
-            boardId: string;
-            cardId: string;
-            cardTitle: string;
-            cardIssueKey: string | null;
-            claimedBy: string | null;
-            agentName: string | null;
-            leaseUntil: Date;
-          }> = [];
-          let count = 0;
-          for (const card of chunk) {
-            const leaseUntil = card.leaseUntil;
-            if (leaseUntil === null) continue;
-            const result = await tx.card.updateMany({
-              where: { id: card.id, leaseUntil: { lte: now } },
-              data: {
-                claimedBy: null,
-                claimedByTokenId: null,
-                claimedBySessionId: null,
-                leaseUntil: null,
+      const clearedBeforeBoard = cleared;
+      try {
+        // One board can hold an unbounded number of lapsed leases. Chunk so no
+        // single `BoardWriteService.run` approaches its 15 s transaction cap;
+        // each chunk commits and only then raises its attention rows.
+        for (
+          let start = 0;
+          start < boardCards.length;
+          start += CLAIM_SWEEP_CHUNK
+        ) {
+          const chunk = boardCards.slice(start, start + CLAIM_SWEEP_CHUNK);
+          const outcome = await this.boardWrite.run(boardId, async (tx) => {
+            const notifications: Array<{
+              boardId: string;
+              cardId: string;
+              cardTitle: string;
+              cardIssueKey: string | null;
+              claimedBy: string | null;
+              agentName: string | null;
+              leaseUntil: Date;
+            }> = [];
+            let count = 0;
+            for (const card of chunk) {
+              const leaseUntil = card.leaseUntil;
+              if (leaseUntil === null) continue;
+              const result = await tx.card.updateMany({
+                where: { id: card.id, leaseUntil: { lte: now } },
+                data: {
+                  claimedBy: null,
+                  claimedByTokenId: null,
+                  claimedBySessionId: null,
+                  leaseUntil: null,
+                },
+              });
+              if (result.count === 0) continue;
+              count += result.count;
+              const session =
+                card.claimedBySessionId === null
+                  ? null
+                  : await tx.agentSession.findUnique({
+                      where: { id: card.claimedBySessionId },
+                      select: { name: true, clientName: true },
+                    });
+              notifications.push({
+                boardId,
+                cardId: card.id,
+                cardTitle: card.title,
+                cardIssueKey: card.issueKey,
+                claimedBy: card.claimedBy,
+                agentName: session?.name ?? session?.clientName ?? null,
+                leaseUntil,
+              });
+            }
+            return { count, notifications };
+          });
+          cleared += outcome.count;
+          for (const notification of outcome.notifications) {
+            jobTarget(
+              { kind: "board", id: notification.boardId, role: "scope" },
+              {
+                kind: "card",
+                id: notification.cardId,
+                role: "target",
+                boardId: notification.boardId,
+                key: notification.cardIssueKey ?? undefined,
               },
-            });
-            if (result.count === 0) continue;
-            count += result.count;
-            const session =
-              card.claimedBySessionId === null
-                ? null
-                : await tx.agentSession.findUnique({
-                    where: { id: card.claimedBySessionId },
-                    select: { name: true, clientName: true },
-                  });
-            notifications.push({
-              boardId,
-              cardId: card.id,
-              cardTitle: card.title,
-              cardIssueKey: card.issueKey,
-              claimedBy: card.claimedBy,
-              agentName: session?.name ?? session?.clientName ?? null,
-              leaseUntil,
-            });
+            );
+            await this.attention.notifyClaimExpired(notification);
           }
-          return { count, notifications };
-        });
-        cleared += outcome.count;
-        for (const notification of outcome.notifications) {
-          jobTarget(
-            { kind: "board", id: notification.boardId, role: "scope" },
-            {
-              kind: "card",
-              id: notification.cardId,
-              role: "target",
-              boardId: notification.boardId,
-              key: notification.cardIssueKey ?? undefined,
-            },
-          );
-          await this.attention.notifyClaimExpired(notification);
+        }
+      } finally {
+        // Claim sweeps write no command. Refresh after all committed chunks,
+        // including a partial sweep if a later chunk or notice failed.
+        if (cleared !== clearedBeforeBoard) {
+          this.realtime.publish(boardId, { type: "resync" });
         }
       }
     }

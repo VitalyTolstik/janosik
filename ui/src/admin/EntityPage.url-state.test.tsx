@@ -1280,7 +1280,7 @@ describe("Audit hub filters", () => {
     expect(screen.getByTestId("admin-filter-action")).toHaveTextContent(
       "board.archive",
     );
-    expect(screen.getByText("1 admin actions")).toBeVisible();
+    expect(screen.getByText("1 admin action")).toBeVisible();
     expect(
       screen.queryByRole("button", { name: "Remove filter: type" }),
     ).not.toBeInTheDocument();
