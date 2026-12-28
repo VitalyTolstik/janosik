@@ -154,7 +154,11 @@ function permitted(method: string, url: URL, hasQuery: boolean) {
     /^\/api\/v1\/boards\/[A-Za-z0-9_-]{1,128}$/u.test(path)
   )
     return !hasQuery;
-  if (path === "/api/v1/boards/import") return method === "POST" && !hasQuery;
+  if (path === "/api/v1/boards/import")
+    return (
+      method === "POST" &&
+      (!hasQuery || /^\?dryRun=(?:1|true|0|false)$/u.test(url.search))
+    );
   if (/^\/api\/v1\/boards\/[A-Za-z0-9_-]{1,128}\/export$/u.test(path))
     return method === "GET" && (!hasQuery || url.search === "?attachments=1");
   if (path === "/api/v1/users/me/tokens")

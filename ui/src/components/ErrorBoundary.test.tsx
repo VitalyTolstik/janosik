@@ -1,14 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { parseExport } from "@janosik/shared";
 
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { downloadTextFile } from "@/utils/download";
 
 /**
  * Crash fallback (TASK-21.2): it is rendered *after* something below has
- * already failed, so it must stand on its own (hardcoded English, no i18n
- * provider in this test on purpose), and "reset" must never erase data
- * without a confirmation and a downloaded copy first.
+ * already failed, so it must stand on its own without an i18n provider.
+ * A reset requires a matching file and a separate confirmation.
  */
 
 vi.mock("@/utils/download", () => ({
@@ -42,17 +42,34 @@ function renderCrashed() {
   );
 }
 
+function beginReset() {
+  renderCrashed();
+  fireEvent.click(screen.getByTestId("error-reset"));
+  return screen.getByTestId("error-reset-confirm");
+}
+
+function downloadBackup() {
+  fireEvent.click(screen.getByTestId("error-reset-download"));
+  expect(downloadTextFile).toHaveBeenCalled();
+  const [filename, payload] = vi.mocked(downloadTextFile).mock.lastCall!;
+  return { filename, payload };
+}
+
+function selectBackup(filename: string, payload: string) {
+  const file = new File([payload], filename, { type: "application/json" });
+  fireEvent.change(screen.getByLabelText("Select the saved backup"), {
+    target: { files: [file] },
+  });
+}
+
 beforeEach(() => {
   localStorage.clear();
-  // The reload is scheduled on a timer; fake timers keep it from firing.
-  vi.useFakeTimers();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
 afterEach(() => {
-  vi.useRealTimers();
   vi.restoreAllMocks();
-  vi.mocked(downloadTextFile).mockClear();
+  vi.mocked(downloadTextFile).mockReset();
   localStorage.clear();
 });
 
@@ -73,57 +90,165 @@ describe("ErrorBoundary", () => {
 
   it("asks for confirmation instead of erasing straight away", () => {
     localStorage.setItem(BOARDS_KEY, JSON.stringify(BOARDS));
-    renderCrashed();
+    const erase = beginReset();
 
-    fireEvent.click(screen.getByTestId("error-reset"));
-
-    expect(screen.getByText("Erase local data?")).toBeInTheDocument();
+    expect(screen.getByText("Erase local data?")).toBeVisible();
+    expect(screen.getByTestId("error-reset-download")).toHaveFocus();
+    expect(erase).toBeDisabled();
     expect(localStorage.getItem(BOARDS_KEY)).not.toBeNull();
     expect(downloadTextFile).not.toHaveBeenCalled();
   });
 
   it("cancelling the confirmation leaves the data alone", () => {
     localStorage.setItem(BOARDS_KEY, JSON.stringify(BOARDS));
-    renderCrashed();
-
-    fireEvent.click(screen.getByTestId("error-reset"));
+    beginReset();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
     expect(screen.getByText("Something went wrong")).toBeInTheDocument();
+    expect(screen.getByTestId("error-reset")).toHaveFocus();
     expect(localStorage.getItem(BOARDS_KEY)).not.toBeNull();
     expect(downloadTextFile).not.toHaveBeenCalled();
   });
 
-  it("downloads a re-importable export before erasing the data", () => {
-    localStorage.setItem(BOARDS_KEY, JSON.stringify(BOARDS));
-    localStorage.setItem("unrelated-app-key", "keep me");
-    renderCrashed();
+  it("keeps all data if the browser silently blocks the download", () => {
+    const raw = JSON.stringify(BOARDS);
+    localStorage.setItem(BOARDS_KEY, raw);
+    localStorage.setItem("vortex-boards", "legacy data");
+    const erase = beginReset();
+    downloadBackup();
 
-    fireEvent.click(screen.getByTestId("error-reset"));
-    fireEvent.click(screen.getByTestId("error-reset-confirm"));
+    expect(erase).toBeDisabled();
+    fireEvent.click(erase);
+    expect(localStorage.getItem(BOARDS_KEY)).toBe(raw);
+    expect(localStorage.getItem("vortex-boards")).toBe("legacy data");
+  });
 
-    expect(downloadTextFile).toHaveBeenCalledTimes(1);
-    const [filename, payload] = vi.mocked(downloadTextFile).mock.calls[0]!;
-    expect(filename).toContain("janosik-before-reset");
-    // The regular export envelope — importable from the data menu.
-    expect(JSON.parse(payload as string)).toMatchObject({
-      app: "janosik",
-      boards: [{ id: "b-1", title: "Alpha" }],
+  it("keeps data when trying to download the copy throws", () => {
+    const raw = JSON.stringify(BOARDS);
+    localStorage.setItem(BOARDS_KEY, raw);
+    vi.mocked(downloadTextFile).mockImplementationOnce(() => {
+      throw new Error("Download unavailable");
     });
-    // Only the app's own keys are wiped.
+    const erase = beginReset();
+    downloadBackup();
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not start the download",
+    );
+    expect(erase).toBeDisabled();
+    expect(localStorage.getItem(BOARDS_KEY)).toBe(raw);
+  });
+
+  it("rejects a different file with the same name and size", async () => {
+    const raw = JSON.stringify(BOARDS);
+    localStorage.setItem(BOARDS_KEY, raw);
+    const erase = beginReset();
+    const { filename, payload } = downloadBackup();
+    selectBackup(filename, payload.replace("Alpha", "Other"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "does not match",
+    );
+    expect(erase).toBeDisabled();
+    expect(localStorage.getItem(BOARDS_KEY)).toBe(raw);
+  });
+
+  it("erases only app data after verifying a file that the data menu can import", async () => {
+    localStorage.setItem(BOARDS_KEY, JSON.stringify(BOARDS));
+    localStorage.setItem(`${BOARDS_KEY}.corrupt.1`, "{raw quarantine");
+    localStorage.setItem("vortex-boards", "legacy data");
+    localStorage.setItem("unrelated-app-key", "keep me");
+    const erase = beginReset();
+    const { filename, payload } = downloadBackup();
+    expect(filename).toContain("janosik-before-reset");
+    expect(parseExport(payload)).toMatchObject([{ id: "b-1", title: "Alpha" }]);
+    expect(JSON.parse(payload).browserStorage).toEqual({
+      [BOARDS_KEY]: JSON.stringify(BOARDS),
+      [`${BOARDS_KEY}.corrupt.1`]: "{raw quarantine",
+      "vortex-boards": "legacy data",
+    });
+
+    selectBackup(filename, payload);
+    expect(await screen.findByText(/You can import the boards/)).toBeVisible();
+    expect(localStorage.getItem(BOARDS_KEY)).not.toBeNull();
+    expect(erase).toBeEnabled();
+    fireEvent.click(erase);
     expect(localStorage.getItem(BOARDS_KEY)).toBeNull();
+    expect(localStorage.getItem(`${BOARDS_KEY}.corrupt.1`)).toBeNull();
+    expect(localStorage.getItem("vortex-boards")).toBeNull();
     expect(localStorage.getItem("unrelated-app-key")).toBe("keep me");
   });
 
-  it("dumps unparsable data verbatim rather than losing it", () => {
-    localStorage.setItem(BOARDS_KEY, "{not json");
-    renderCrashed();
+  it.each(["{not json", "[null]"])(
+    "retains damaged data %s in the verified file",
+    async (raw) => {
+      localStorage.setItem(BOARDS_KEY, raw);
+      const erase = beginReset();
+      const { filename, payload } = downloadBackup();
+      expect(JSON.parse(payload).browserStorage[BOARDS_KEY]).toBe(raw);
 
-    fireEvent.click(screen.getByTestId("error-reset"));
-    fireEvent.click(screen.getByTestId("error-reset-confirm"));
+      selectBackup(filename, payload);
+      expect(
+        await screen.findByText(/It contains the original data/),
+      ).toBeVisible();
+      fireEvent.click(erase);
+      expect(localStorage.getItem(BOARDS_KEY)).toBeNull();
+    },
+  );
 
-    expect(vi.mocked(downloadTextFile).mock.calls[0]?.[1]).toBe("{not json");
+  it("blocks erasing newer data after a verified copy becomes stale", async () => {
+    localStorage.setItem(BOARDS_KEY, JSON.stringify(BOARDS));
+    const erase = beginReset();
+    const { filename, payload } = downloadBackup();
+    selectBackup(filename, payload);
+    await screen.findByText(/You can import the boards/);
+
+    localStorage.setItem(BOARDS_KEY, "newer data");
+    localStorage.setItem("vortex-new", "other newer data");
+    fireEvent.click(erase);
+    expect(screen.getByRole("alert")).toHaveTextContent("Local data changed");
+    expect(erase).toBeDisabled();
+    expect(localStorage.getItem(BOARDS_KEY)).toBe("newer data");
+    expect(localStorage.getItem("vortex-new")).toBe("other newer data");
+  });
+
+  it("supports an empty board collection", async () => {
+    localStorage.setItem(BOARDS_KEY, "[]");
+    const erase = beginReset();
+    const { filename, payload } = downloadBackup();
+    expect(parseExport(payload)).toEqual([]);
+    selectBackup(filename, payload);
+    await screen.findByText(/You can import the boards/);
+    fireEvent.click(erase);
     expect(localStorage.getItem(BOARDS_KEY)).toBeNull();
+  });
+
+  it("allows a reset without a backup when there is no app data", () => {
+    localStorage.setItem("unrelated-app-key", "keep me");
+    const erase = beginReset();
+
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    expect(erase).toBeEnabled();
+    expect(
+      screen.queryByTestId("error-reset-download"),
+    ).not.toBeInTheDocument();
+    fireEvent.click(erase);
+    expect(localStorage.getItem("unrelated-app-key")).toBe("keep me");
+  });
+
+  it("cannot erase data when local storage is unavailable", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("Storage unavailable");
+    });
+    localStorage.setItem(BOARDS_KEY, JSON.stringify(BOARDS));
+    const erase = beginReset();
+    fireEvent.click(screen.getByTestId("error-reset-download"));
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not read local storage",
+    );
+    expect(erase).toBeDisabled();
+    expect(downloadTextFile).not.toHaveBeenCalled();
   });
 });
 

@@ -743,6 +743,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     syncRef.current = new ServerSync({
       localTransport,
       send: (boardId, request) => api.sendCommand(boardId, request),
+      sendOnPageHide: (boardId, commands) =>
+        api.sendCommandsOnPageHide(boardId, commands),
     });
   }
   const sync = syncRef.current;
@@ -1965,18 +1967,16 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     });
   }, [flushDrafts, serverMode, sync]);
 
-  // Flush pending writes when the tab is hidden, closed or the provider
-  // unmounts: staged drafts first, then the debounced local save (from the
-  // ref — the state effect has not run for what the drafts just applied)
-  // and the server queue's coalesced edits, which go out as `keepalive`
-  // requests that survive the unload (U-3). A hidden tab is flushed too: on
-  // mobile it is often the last event a page ever gets.
+  // Flush staged drafts first so persistence sees what they just applied.
+  // On pagehide the web queue also hands off ready commands that would
+  // otherwise wait for an in-flight response after the document is gone.
   useEffect(() => {
-    const flush = () => {
+    const flush = (event?: Event) => {
       flushDrafts();
       if (!serverMode) persistenceRef.current?.queueSave(stateRef.current);
       persistenceRef.current?.flush();
-      syncRef.current?.flush();
+      if (event?.type === "pagehide") sync.flushOnPageHide();
+      else sync.flush();
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") flush();
@@ -1990,7 +1990,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", onVisibility);
       persistenceRef.current?.flush();
     };
-  }, [flushDrafts, serverMode]);
+  }, [flushDrafts, serverMode, sync]);
 
   // Logout revokes the session: everything still queued must reach the
   // server before that, or `dispose()` drops it with the provider (U-3).

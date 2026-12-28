@@ -1,4 +1,12 @@
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import {
+  Component,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ErrorInfo,
+  type ReactNode,
+} from "react";
 import { Download, RotateCcw, Trash2 } from "lucide-react";
 
 import { recordBrowserIncident } from "@/utils/browser-diagnostics";
@@ -6,11 +14,14 @@ import { Button } from "@/components/ui/button";
 import { failureDiagnostics } from "@/utils/failure-diagnostics";
 import { ErrorScreen } from "@/components/errors/ErrorScreen";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
-import type { BoardState } from "@janosik/shared";
-import { serializeExport } from "@janosik/shared";
+import {
+  makeResetBackup,
+  readAppStorage,
+  sameAppStorage,
+} from "@/components/errors/reset-backup";
+import resetEn from "@/locales/en/reset-recovery.json";
+import resetRu from "@/locales/ru/reset-recovery.json";
 import { downloadTextFile, timestampedFilename } from "@/utils/download";
-import { readRaw } from "@/utils/storage";
-import { BOARD_STORAGE_KEY } from "@janosik/shared";
 
 /**
  * Error boundary — catches render errors below it and shows a branded,
@@ -23,14 +34,9 @@ import { BOARD_STORAGE_KEY } from "@janosik/shared";
  * it and takes the whole page down with it. The confirmation step is
  * therefore inlined rather than reusing `ConfirmDialog` (TASK-21.2).
  *
- * Resetting is destructive, so it is gated twice over: an explicit
- * confirmation, and a JSON copy of the stored boards downloaded *before*
- * anything is erased.
+ * Resetting requires explicit confirmation after reading a matching backup
+ * file from disk. A download request alone cannot establish that it was saved.
  */
-
-const APP_KEY_PREFIXES = ["janosik-", "vortex-"];
-/** Give the browser a moment to start the download before the page reloads. */
-const RELOAD_DELAY_MS = 400;
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -61,14 +67,13 @@ interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   failed: boolean;
-  confirmingReset: boolean;
 }
 
 export class ErrorBoundary extends Component<
   ErrorBoundaryProps,
   ErrorBoundaryState
 > {
-  state: ErrorBoundaryState = { failed: false, confirmingReset: false };
+  state: ErrorBoundaryState = { failed: false };
 
   static getDerivedStateFromError(): Partial<ErrorBoundaryState> {
     return { failed: true };
@@ -89,7 +94,7 @@ export class ErrorBoundary extends Component<
 
   componentDidUpdate(prevProps: ErrorBoundaryProps): void {
     if (this.state.failed && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ failed: false, confirmingReset: false });
+      this.setState({ failed: false });
     }
   }
 
@@ -102,21 +107,14 @@ export class ErrorBoundary extends Component<
               this.props.onReset === undefined
                 ? undefined
                 : () => {
-                    this.setState({ failed: false, confirmingReset: false });
+                    this.setState({ failed: false });
                     this.props.onReset?.();
                   }
             }
           />
         );
       }
-      return (
-        <ErrorFallback
-          confirmingReset={this.state.confirmingReset}
-          onConfirmingResetChange={(confirmingReset) =>
-            this.setState({ confirmingReset })
-          }
-        />
-      );
+      return <ErrorFallback />;
     }
     return this.props.children;
   }
@@ -156,93 +154,198 @@ function CompactFallback({ onReset }: { onReset?: () => void }) {
   );
 }
 
-/**
- * Download whatever is stored before it is erased: a regular Janosik export
- * (re-importable from the data menu) when the boards still parse, otherwise
- * the raw text as-is — damaged data is still data.
- */
-function downloadDataBeforeReset(): void {
-  const raw = readRaw(BOARD_STORAGE_KEY);
-  if (raw === null) return;
-  let payload = raw;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (Array.isArray(parsed)) payload = serializeExport(parsed as BoardState);
-  } catch {
-    /* unparsable — fall through and dump the raw text unchanged */
-  }
-  downloadTextFile(timestampedFilename("janosik-before-reset"), payload);
-}
-
-/** Wipe the app's own keys (nothing else) and reload. */
-function resetAppData(): void {
-  try {
-    const keys = Object.keys(localStorage).filter((key) =>
-      APP_KEY_PREFIXES.some((prefix) => key.startsWith(prefix)),
-    );
-    for (const key of keys) localStorage.removeItem(key);
-  } catch {
-    /* storage unreachable — the reload below is still the best next step */
-  }
-  window.setTimeout(() => window.location.reload(), RELOAD_DELAY_MS);
-}
-
-function ErrorFallback({
-  confirmingReset,
-  onConfirmingResetChange,
-}: {
-  confirmingReset: boolean;
-  onConfirmingResetChange: (confirming: boolean) => void;
-}) {
-  const handleReset = () => {
-    downloadDataBeforeReset();
-    resetAppData();
-  };
-
+function ErrorFallback() {
+  const [confirming, setConfirming] = useState(false);
+  const resetButton = useRef<HTMLButtonElement>(null);
+  const restoreFocus = useRef(false);
   const russian = document.documentElement.lang.toLowerCase().startsWith("ru");
+  const copy = russian ? resetRu : resetEn;
+
+  useEffect(() => {
+    if (!confirming && restoreFocus.current) resetButton.current?.focus();
+  }, [confirming]);
+
   return (
     <ErrorScreen
       recovery={
         <Button
+          ref={resetButton}
           variant="ghost"
           className="mt-4 text-muted-foreground"
           data-testid="error-reset"
-          onClick={() => onConfirmingResetChange(true)}
+          onClick={() => setConfirming(true)}
         >
           <Trash2 className="size-4" aria-hidden="true" />
-          {russian ? "Сбросить локальные данные" : "Reset data"}
+          {copy.open}
         </Button>
       }
       confirmation={
-        confirmingReset ? (
-          <div className="mt-5 space-y-3">
-            <h1 className="text-xl font-semibold">
-              {russian ? "Стереть локальные данные?" : "Erase local data?"}
-            </h1>
-            <p className="text-ui-body text-muted-foreground">
-              {russian
-                ? "Сначала скачается JSON-копия досок. Её можно импортировать через меню «Данные и бэкапы»."
-                : "A JSON copy is downloaded before the reset. You can import it from the data menu."}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                variant="outline"
-                onClick={() => onConfirmingResetChange(false)}
-              >
-                {russian ? "Отмена" : "Cancel"}
-              </Button>
-              <Button
-                variant="destructive"
-                data-testid="error-reset-confirm"
-                onClick={handleReset}
-              >
-                <Download className="size-4" aria-hidden="true" />
-                {russian ? "Скачать копию и стереть" : "Save a copy & erase"}
-              </Button>
-            </div>
-          </div>
+        confirming ? (
+          <ResetConfirmation
+            copy={copy}
+            onCancel={() => {
+              restoreFocus.current = true;
+              setConfirming(false);
+            }}
+          />
         ) : undefined
       }
     />
+  );
+}
+
+function ResetConfirmation({
+  copy,
+  onCancel,
+}: {
+  copy: typeof resetEn;
+  onCancel: () => void;
+}) {
+  const instructionsId = useId();
+  const downloadRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const [snapshot, setSnapshot] = useState(readAppStorage);
+  const [backup, setBackup] = useState<ReturnType<
+    typeof makeResetBackup
+  > | null>(null);
+  const [verification, setVerification] = useState<
+    "idle" | "checking" | "mismatch" | "verified"
+  >("idle");
+  const [issue, setIssue] = useState<
+    "unavailable" | "downloadFailed" | "changed" | "resetFailed" | null
+  >(null);
+  const empty = snapshot?.length === 0;
+  const canErase = empty || verification === "verified";
+
+  useEffect(() => {
+    (downloadRef.current ?? cancelRef.current)?.focus();
+  }, [empty]);
+
+  const handleDownload = () => {
+    const current = readAppStorage();
+    setSnapshot(current);
+    setBackup(null);
+    setVerification("idle");
+    setIssue(null);
+    if (current === null) {
+      setIssue("unavailable");
+      return;
+    }
+    if (current.length === 0) return;
+    try {
+      const next = makeResetBackup(current);
+      downloadTextFile(
+        timestampedFilename("janosik-before-reset"),
+        next.payload,
+      );
+      setBackup(next);
+    } catch {
+      setIssue("downloadFailed");
+    }
+  };
+
+  const verifyBackup = async (file: File) => {
+    if (backup === null) return;
+    setVerification("checking");
+    setIssue(null);
+    try {
+      const matches =
+        file.size === backup.bytes && (await file.text()) === backup.payload;
+      setVerification(matches ? "verified" : "mismatch");
+    } catch {
+      setVerification("mismatch");
+    }
+  };
+
+  const handleErase = () => {
+    if (!canErase || snapshot === null) return;
+    const current = readAppStorage();
+    if (current === null || !sameAppStorage(current, snapshot)) {
+      setSnapshot(current);
+      setBackup(null);
+      setVerification("idle");
+      setIssue(current === null ? "unavailable" : "changed");
+      return;
+    }
+
+    try {
+      for (const [key] of snapshot) localStorage.removeItem(key);
+    } catch {
+      setIssue("resetFailed");
+      return;
+    }
+    window.location.reload();
+  };
+
+  return (
+    <div className="mt-5 space-y-3">
+      <h1 className="text-xl font-semibold">{copy.title}</h1>
+      <p id={instructionsId} className="text-ui-body text-muted-foreground">
+        {empty ? copy.empty : copy.instructions}
+      </p>
+      {!empty && (
+        <>
+          <Button
+            ref={downloadRef}
+            aria-describedby={instructionsId}
+            variant="outline"
+            className="min-h-11"
+            data-testid="error-reset-download"
+            disabled={verification === "checking"}
+            onClick={handleDownload}
+          >
+            <Download className="size-4" aria-hidden="true" />
+            {copy.download}
+          </Button>
+          {backup !== null && (
+            <label className="block space-y-1 text-ui-body">
+              <span>{copy.select}</span>
+              <input
+                type="file"
+                className="block w-full min-w-0 rounded-md border border-input text-ui-body file:mr-2 file:min-h-11 file:border-0 file:bg-hover file:px-3 file:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                disabled={verification === "checking"}
+                onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = "";
+                  if (file) void verifyBackup(file);
+                }}
+              />
+            </label>
+          )}
+        </>
+      )}
+      {verification === "checking" && <p role="status">{copy.checking}</p>}
+      {verification === "verified" && (
+        <p role="status">
+          {backup?.importable ? copy.verified : copy.verifiedRaw}
+        </p>
+      )}
+      {(issue !== null || verification === "mismatch") && (
+        <p role="alert" className="text-ui-body text-destructive">
+          {issue === null ? copy.mismatch : copy[issue]}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          ref={cancelRef}
+          aria-describedby={empty ? instructionsId : undefined}
+          variant="outline"
+          className="min-h-11"
+          onClick={onCancel}
+        >
+          {copy.cancel}
+        </Button>
+        <Button
+          variant="destructive"
+          className="min-h-11"
+          data-testid="error-reset-confirm"
+          disabled={!canErase}
+          onClick={handleErase}
+        >
+          <Trash2 className="size-4" aria-hidden="true" />
+          {copy.erase}
+        </Button>
+      </div>
+    </div>
   );
 }
