@@ -336,7 +336,7 @@ describe("Personal inbox SSE (e2e)", () => {
     expect(forbidden.body).toMatchObject({ code: "pat_forbidden" });
   });
 
-  it("streams notification.created, read, read_all and heartbeats", async () => {
+  it("streams notification.created, read, unread, read_all and heartbeats", async () => {
     const response = await openReader(recipient.token);
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/event-stream");
@@ -370,6 +370,16 @@ describe("Personal inbox SSE (e2e)", () => {
         type: "notification.read",
         id: created.item.id,
         unreadCount: 0,
+      });
+
+      await server()
+        .post(`/api/v1/users/me/notifications/${created.item.id}/unread`)
+        .set(auth(recipient.token))
+        .expect(200);
+      expect(await sse.next("notification.unread")).toEqual({
+        type: "notification.unread",
+        id: created.item.id,
+        unreadCount: 1,
       });
 
       const readAll = await server()

@@ -14,6 +14,7 @@ import { MembershipGuard } from "@/common/membership.guard";
 import { env } from "@/config/env";
 import { RealtimeModule } from "@/realtime/realtime.module";
 import { BoardReadModelService } from "./board-read-model";
+import { BoardTrashService } from "./board-trash.service";
 import { BoardsController } from "./boards.controller";
 import { BoardsService } from "./boards.service";
 import { DeletedItemsService } from "./deleted-items.service";
@@ -33,6 +34,7 @@ import { ReadyPollAdmission, ReadyService } from "./ready.service";
   providers: [
     BoardsService,
     BoardReadModelService,
+    BoardTrashService,
     CardIssueKeyRepairService,
     DeletedItemsService,
     ReadyService,

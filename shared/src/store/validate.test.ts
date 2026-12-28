@@ -1024,6 +1024,56 @@ describe("validateBoardAction — rebuilds the action (S-4)", () => {
     });
   });
 
+  it("round-trips an item deletion with a maximum-length checklist activity entry", () => {
+    const state = initialBoardState();
+    const board = state[0];
+    const checked = {
+      id: "long",
+      text: "x".repeat(LIMITS.checklistItem),
+      done: true,
+    };
+    const short = { id: "short", text: "Follow up", done: false };
+    const card = board.cards["card-1"];
+    card.checklists = [
+      { id: "steps", title: "Steps", items: [checked, short] },
+    ];
+    card.activity = [
+      {
+        id: "completed",
+        type: "checklist-item-checked",
+        detail: checked.text,
+        at: card.updatedAt,
+        actorId: null,
+      },
+    ];
+    const remove: BoardAction = {
+      type: "DELETE_CHECKLIST_ITEM",
+      boardId: board.id,
+      cardId: card.id,
+      checklistId: "steps",
+      itemId: short.id,
+      at: card.updatedAt + 1,
+    };
+    const inverse = invert(board, remove);
+    const validated = validateBoardAction(inverse);
+    expect(validated).toMatchObject({
+      ok: true,
+      action: { type: "RESTORE_CHECKLIST_ITEM" },
+    });
+    if (!validated.ok) return;
+    const restored = boardReducer(
+      boardReducer(state, remove),
+      validated.action,
+    );
+    expect(restored[0].cards[card.id]).toEqual(card);
+    expect(
+      validateBoardAction({
+        ...inverse,
+        cardActivity: [{ ...card.activity[0], detail: checked.text + "x" }],
+      }),
+    ).toMatchObject({ ok: false, field: "action.cardActivity[0].detail" });
+  });
+
   it("rejects a clock outside the Date range", () => {
     for (const at of [1e300, -1e300, 8.64e15 + 1]) {
       expect(

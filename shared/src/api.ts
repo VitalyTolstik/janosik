@@ -1670,6 +1670,16 @@ export interface DeletedBoardItemsDto {
   truncated: boolean;
 }
 
+export type WorkspaceDeletedBoardDto = Omit<DeletedBoardItemDto, "type"> & {
+  type: "boards";
+  revision: number;
+  restorable: boolean;
+};
+
+export type WorkspaceDeletedBoardsDto = Omit<DeletedBoardItemsDto, "items"> & {
+  items: WorkspaceDeletedBoardDto[];
+};
+
 /** Public user projection returned by the auth endpoints (§7.4, TASK-24). */
 export interface AuthUserDto {
   id: string;
@@ -2866,7 +2876,7 @@ export interface AttentionNotificationReadAllResponse {
  *
  * One channel per recipient, browser-session only. `notification.created`
  * carries the same DTO as the list endpoint, so a client can prepend the row
- * without a second fetch; `notification.read` carries the recipient's global
+ * without a second fetch; `notification.read` and `notification.unread` carry the recipient's global
  * unread total and `notification.read_all` the authoritative per-tab counts.
  * Invitations still have no read state: `invitation.created`/`resolved`
  * represent the pending decision itself.
@@ -2878,6 +2888,7 @@ export interface AttentionNotificationReadAllResponse {
 export type UserSseEvent =
   | { type: "notification.created"; item: AttentionNotificationDto }
   | { type: "notification.read"; id: string; unreadCount: number }
+  | { type: "notification.unread"; id: string; unreadCount: number }
   | {
       type: "notification.read_all";
       category: NotificationCategoryFilter;

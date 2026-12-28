@@ -253,6 +253,11 @@ export interface WritePolicy {
   admitExecution(tx: SqlPort, intent: ExecutionIntent): Promise<Decision>;
   admitBatch(tx: SqlPort, intent: BatchAdmission): Promise<Decision>;
   direct(tx: SqlPort, intent: DirectIntent): Promise<Decision>;
+  /** Filter a bounded set of deleted boards to the host's actual owner. */
+  ownedDeletedBoards?(
+    tx: SqlPort,
+    intent: { readonly actorId: string; readonly boardIds: readonly string[] },
+  ): Promise<readonly string[]>;
   /** Optional hosted admission. No email, password or code crosses the port. */
   admitRegistration?(
     tx: SqlPort,

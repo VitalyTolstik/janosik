@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { UserSseEvent } from "@janosik/shared";
+import { useAuth } from "@/auth/AuthContext";
 import { onInboxRefresh } from "@/utils/inbox-summary-events";
 import { localTransport } from "@/utils/transport-readiness";
 
@@ -18,6 +19,7 @@ export function usePersonalEvents(
   onReconnect?: () => void,
   enabled = true,
 ): void {
+  const accountId = useAuth().user?.id;
   const eventRef = useRef(onEvent);
   const reconnectRef = useRef(onReconnect);
   useEffect(() => {
@@ -53,6 +55,7 @@ export function usePersonalEvents(
         unsubscribe = subscribePersonalEvents(
           localTransport ? invalidate : (event) => eventRef.current(event),
           refresh,
+          accountId,
         );
       })
       .catch(() => undefined);
@@ -62,5 +65,5 @@ export function usePersonalEvents(
       offRefresh?.();
       unsubscribe?.();
     };
-  }, [enabled]);
+  }, [enabled, accountId]);
 }

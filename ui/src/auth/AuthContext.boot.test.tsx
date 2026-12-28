@@ -148,4 +148,40 @@ describe("AuthProvider boot", () => {
     );
     expect(hasSessionHint()).toBe(false);
   });
+
+  it("drops the current account when another tab starts logout", async () => {
+    const fetch = vi.fn(async (_input: RequestInfo | URL) =>
+      json({ accessToken: "boot", user }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    render(
+      <AuthProvider>
+        <Probe />
+      </AuthProvider>,
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("auth-status")).toHaveTextContent(
+        "authenticated|-|admin@example.com",
+      ),
+    );
+
+    act(() =>
+      window.dispatchEvent(
+        new StorageEvent("storage", {
+          key: "janosik:pending-logout",
+          newValue: "1",
+          storageArea: localStorage,
+        }),
+      ),
+    );
+
+    expect(screen.getByTestId("auth-status")).toHaveTextContent(
+      "anonymous|-|-",
+    );
+    expect(api.getAccessToken()).toBeNull();
+    expect(hasSessionHint()).toBe(false);
+    expect(
+      fetch.mock.calls.filter(([url]) => String(url).endsWith("/auth/logout")),
+    ).toHaveLength(0);
+  });
 });

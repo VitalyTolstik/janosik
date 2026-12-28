@@ -205,7 +205,12 @@ describe("header command capabilities", () => {
     expect(
       within(data).getByRole("menuitem", { name: "Export this board" }),
     ).toBeVisible();
-    expect(within(data).queryByTestId("data-deleted")).toBeNull();
+    expect(
+      within(data).queryByRole("menuitem", { name: "Recently deleted" }),
+    ).toBeNull();
+    expect(
+      within(data).getByRole("menuitem", { name: "My deleted boards" }),
+    ).toBeVisible();
   });
 
   it.each([
