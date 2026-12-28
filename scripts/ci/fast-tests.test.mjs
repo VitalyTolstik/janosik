@@ -29,6 +29,27 @@ const workflow = new URL(
 const { jobs } = parse(readFileSync(workflow, "utf8"));
 const plan = jobs.scope.steps.find((step) => step.id === "plan");
 
+test("proxy probes retain the pinned digest on a registry fallback", () => {
+  const { run } = jobs.deploy.steps.find((step) =>
+    step.run?.includes("pull_probe_image()"),
+  );
+  const helper = run.match(/pull_probe_image\(\) \{[\s\S]*?\n\}/)[0];
+  const digest = "a".repeat(64);
+  const primary = "docker.io/library/node:24@sha256:" + digest;
+  const mirror = "public.ecr.aws/docker/library/node:24@sha256:" + digest;
+  const command = `
+    docker() { echo "$*"; [[ "$2" != docker.io/* ]]; }
+    ${helper}
+    pull_probe_image node:24 ${digest}
+  `;
+  assert.equal(
+    execFileSync("bash", ["-ec", command], { encoding: "utf8" }).trim(),
+    ["pull " + primary, "pull " + mirror, "tag " + mirror + " node:24"].join(
+      "\n",
+    ),
+  );
+});
+
 test("UI jobs install only the root tools and UI workspaces", () => {
   for (const job of [jobs.ui, jobs["desktop-ui"]]) {
     const installs = job.steps.filter((step) => step.run?.startsWith("npm ci"));
