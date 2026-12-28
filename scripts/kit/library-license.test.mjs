@@ -2,11 +2,11 @@ import { strict as assert } from "node:assert";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { fillLibraryLicenseNotices } from "./library-license.ts";
+import { fillLibraryLicenseNotices } from "../../ui/vite/library-license.ts";
 
 const intro =
   "# Licenses\n\nThe app bundles dependencies which contain the following licenses:\n";
-const entry = (heading: string, text?: string) =>
+const entry = (heading, text) =>
   `\n## ${heading}\n${text ? `\n${text}\n` : ""}`;
 
 test("fills each empty Vite entry with the corresponding complete MIT notice", async () => {
@@ -23,7 +23,7 @@ test("fills each empty Vite entry with the corresponding complete MIT notice", a
   const expected = await Promise.all(
     cases.map(async ([heading, name]) => {
       const notice = await readFile(
-        new URL(`../notices/${name}`, import.meta.url),
+        new URL(`../../ui/notices/${name}`, import.meta.url),
         "utf8",
       );
       assert.match(notice, /Copyright \(c\)/);
