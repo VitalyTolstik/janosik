@@ -56,37 +56,10 @@ get_ready() {
 }
 
 identity() {
-  python3 - "$profile" "$1" <<'PY'
-import pathlib, sqlite3, sys
-root = pathlib.Path(sys.argv[1])
-language = sys.argv[2]
-profiles = list(root.rglob("janosik.db"))
-assert len(profiles) == 1, len(profiles)
-with sqlite3.connect(profiles[0].as_uri() + "?mode=ro", uri=True) as db:
-    assert db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
-    if not language:
-        print(db.execute("SELECT id FROM Board ORDER BY id LIMIT 1").fetchone()[0])
-    else:
-        expected = {
-            "en": ("Owner", "My board", ["To do", "In progress", "Done"]),
-            "ru": ("Владелец", "Моя доска", ["План", "В работе", "Готово"]),
-        }
-        owner_name, board_title, column_titles = expected[language]
-        owners = db.execute(
-            "SELECT u.id, u.displayName, u.locale "
-            "FROM DesktopProfile p JOIN User u ON p.ownerId = u.id WHERE p.id = 1"
-        ).fetchall()
-        boards = db.execute("SELECT id, title FROM Board").fetchall()
-        assert len(owners) == len(boards) == 1, (language, owners, boards)
-        owner, board = owners[0], boards[0]
-        columns = db.execute(
-            'SELECT id, title FROM "Column" WHERE boardId = ? ORDER BY position', (board[0],)
-        ).fetchall()
-        assert owner[1:] == (owner_name, language), (language, owner)
-        assert board[1] == board_title, (language, board)
-        assert [title for _, title in columns] == column_titles, (language, columns)
-        print(owner[0], board[0], *(column_id for column_id, _ in columns))
-PY
+  local db
+  db="$(find "$profile" -type f -name janosik.db)"
+  [[ -f "$db" ]] || { echo "Expected exactly one packaged database" >&2; return 1; }
+  "${JANOSIK_TEST_NODE:-node}" "$(dirname "$0")/check-packaged-profile.mjs" "$db" "$1"
 }
 
 launch_and_save_identity() {

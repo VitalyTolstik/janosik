@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import {
   afterAll,
@@ -97,10 +97,8 @@ describe("table row windowing (TASK-139)", () => {
     localStorage.setItem("janosik-boards", JSON.stringify([board()]));
   });
 
-  afterEach(async () => {
-    // React's scheduler can defer a render callback past the test body; let
-    // it run while jsdom still has `window` instead of failing teardown.
-    await new Promise((resolve) => setTimeout(resolve, 25));
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it("mounts only the rows around the viewport", () => {
@@ -113,11 +111,20 @@ describe("table row windowing (TASK-139)", () => {
   });
 
   it("swaps the mounted rows when the table scrolls", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     renderTable();
     const scroller = screen.getByTestId("table-scroll");
     scroller.scrollTop = ROWS * 37;
     fireEvent.scroll(scroller);
 
+    expect(screen.getByText(`Row ${ROWS - 1}`)).toBeInTheDocument();
+    expect(screen.queryByText("Row 0")).toBeNull();
+
+    // Let the virtualizer finish its debounced scroll update before jsdom
+    // disposes the window. The same rows must remain visible after it settles.
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
     expect(screen.getByText(`Row ${ROWS - 1}`)).toBeInTheDocument();
     expect(screen.queryByText("Row 0")).toBeNull();
   });

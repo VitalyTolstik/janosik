@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/release-desktop.yml
       - scripts/desktop/check-packaged-runtime.sh
+      - scripts/desktop/check-packaged-profile.mjs
       - scripts/desktop/check-windows-bundles.ps1
   workflow_dispatch:
     inputs:
@@ -131,8 +132,8 @@ jobs:
             sudo unshare --net bash -ec '
               ip link set lo up
               [[ "$(ip -o link show | wc -l)" -eq 1 ]]
-              exec runuser -u "$1" -- dbus-run-session -- xvfb-run -a bash "$2" "$3" "$4"
-            ' bash "$(id -un)" "$smoke" "$kind" "$binary"
+              exec runuser -u "$1" -- env JANOSIK_TEST_NODE="$5" dbus-run-session -- xvfb-run -a bash "$2" "$3" "$4"
+            ' bash "$(id -un)" "$smoke" "$kind" "$binary" "$(command -v node)"
           done
       - name: Install and restart NSIS and MSI
         if: runner.os == 'Windows'
