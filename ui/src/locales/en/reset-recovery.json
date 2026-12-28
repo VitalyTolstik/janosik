@@ -1,0 +1,18 @@
+{
+  "open": "Reset local data",
+  "title": "Erase local data?",
+  "instructions": "Download a backup, then select the saved file to verify it before erasing your local data.",
+  "empty": "There is no Janosik data in this browser to back up.",
+  "download": "Download backup",
+  "select": "Select the saved backup",
+  "checking": "Checking the backup…",
+  "verified": "Backup verified. You can import the boards from the Data & backups menu.",
+  "verifiedRaw": "Backup verified. Keep the file for recovery. It contains the original data.",
+  "mismatch": "This file does not match the backup. Select the saved backup or try downloading it again.",
+  "unavailable": "Could not read local storage. Try again before resetting.",
+  "downloadFailed": "Could not start the download. Try downloading the backup again.",
+  "changed": "Local data changed. Download and verify a new backup before erasing it.",
+  "resetFailed": "Could not finish the reset. Keep the verified backup.",
+  "cancel": "Cancel",
+  "erase": "Erase local data"
+}
