@@ -1916,7 +1916,7 @@ describe("admin content and security pages", () => {
     vi.stubGlobal("fetch", new FakeAdminServer(state).fetchImpl);
     renderAdmin("/admin/sessions");
 
-    await screen.findByText("1 active sessions");
+    await screen.findByText("1 active session");
   });
 
   it("applies the activity period window as a from query bound", async () => {
