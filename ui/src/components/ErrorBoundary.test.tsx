@@ -92,7 +92,8 @@ describe("ErrorBoundary", () => {
     localStorage.setItem(BOARDS_KEY, JSON.stringify(BOARDS));
     const erase = beginReset();
 
-    expect(screen.getByText("Erase local data?")).toHaveFocus();
+    expect(screen.getByText("Erase local data?")).toBeVisible();
+    expect(screen.getByTestId("error-reset-download")).toHaveFocus();
     expect(erase).toBeDisabled();
     expect(localStorage.getItem(BOARDS_KEY)).not.toBeNull();
     expect(downloadTextFile).not.toHaveBeenCalled();
@@ -226,6 +227,7 @@ describe("ErrorBoundary", () => {
     localStorage.setItem("unrelated-app-key", "keep me");
     const erase = beginReset();
 
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
     expect(erase).toBeEnabled();
     expect(
       screen.queryByTestId("error-reset-download"),

@@ -1,6 +1,7 @@
 import {
   Component,
   useEffect,
+  useId,
   useRef,
   useState,
   type ErrorInfo,
@@ -200,7 +201,9 @@ function ResetConfirmation({
   copy: typeof resetEn;
   onCancel: () => void;
 }) {
-  const titleRef = useRef<HTMLHeadingElement>(null);
+  const instructionsId = useId();
+  const downloadRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const [snapshot, setSnapshot] = useState(readAppStorage);
   const [backup, setBackup] = useState<ReturnType<
     typeof makeResetBackup
@@ -214,7 +217,9 @@ function ResetConfirmation({
   const empty = snapshot?.length === 0;
   const canErase = empty || verification === "verified";
 
-  useEffect(() => titleRef.current?.focus(), []);
+  useEffect(() => {
+    (downloadRef.current ?? cancelRef.current)?.focus();
+  }, [empty]);
 
   const handleDownload = () => {
     const current = readAppStorage();
@@ -274,19 +279,15 @@ function ResetConfirmation({
 
   return (
     <div className="mt-5 space-y-3">
-      <h1
-        ref={titleRef}
-        tabIndex={-1}
-        className="text-xl font-semibold outline-none"
-      >
-        {copy.title}
-      </h1>
-      <p className="text-ui-body text-muted-foreground">
+      <h1 className="text-xl font-semibold">{copy.title}</h1>
+      <p id={instructionsId} className="text-ui-body text-muted-foreground">
         {empty ? copy.empty : copy.instructions}
       </p>
       {!empty && (
         <>
           <Button
+            ref={downloadRef}
+            aria-describedby={instructionsId}
             variant="outline"
             className="min-h-11"
             data-testid="error-reset-download"
@@ -325,7 +326,13 @@ function ResetConfirmation({
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" className="min-h-11" onClick={onCancel}>
+        <Button
+          ref={cancelRef}
+          aria-describedby={empty ? instructionsId : undefined}
+          variant="outline"
+          className="min-h-11"
+          onClick={onCancel}
+        >
           {copy.cancel}
         </Button>
         <Button
