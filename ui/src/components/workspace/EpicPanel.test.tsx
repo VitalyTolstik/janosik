@@ -1,4 +1,5 @@
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -6,6 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { MemoryRouter, useLocation } from "react-router-dom";
@@ -14,6 +16,7 @@ import type { Board } from "@janosik/shared";
 
 import { api } from "@/api/client";
 import { BoardSection } from "@/components/BoardSection";
+import { EpicForm } from "@/components/board/EpicForm";
 import { ToastProvider } from "@/components/Toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { BoardBackgroundProvider } from "@/hooks/use-board-background";
@@ -207,6 +210,51 @@ afterEach(() => {
 });
 
 describe("RP-07 epic workspace panel", () => {
+  it("returns focus to the retained epic title when the create attempt is refused", async () => {
+    let finish!: () => void;
+    const response = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    function Create() {
+      const [busy, setBusy] = useState(false);
+      return (
+        <EpicForm
+          members={[]}
+          busy={busy}
+          submitLabel="Create epic"
+          onCancel={() => undefined}
+          onSubmit={async () => {
+            setBusy(true);
+            await response;
+            setBusy(false);
+          }}
+        />
+      );
+    }
+    render(
+      <I18nProvider>
+        <Create />
+      </I18nProvider>,
+    );
+    const title = screen.getByTestId("epic-form-title");
+    const submit = screen.getByTestId("epic-form-submit");
+    fireEvent.change(title, { target: { value: "Retained epic title" } });
+    act(() => submit.focus());
+    fireEvent.click(submit);
+    expect(submit).toBeDisabled();
+    act(() => {
+      document.body.tabIndex = -1;
+      document.body.focus();
+      document.body.removeAttribute("tabindex");
+    });
+    await act(async () => {
+      finish();
+      await response;
+    });
+    expect(title).toHaveFocus();
+    expect(title).toHaveValue("Retained epic title");
+    expect(submit).toBeEnabled();
+  });
   it("opens the list from the backlog chip, filters it and opens detail with Back to the same list", async () => {
     const user = userEvent.setup();
     renderBoard();

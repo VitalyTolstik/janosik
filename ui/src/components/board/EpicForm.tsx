@@ -1,5 +1,13 @@
 import { X } from "lucide-react";
-import { lazy, Suspense, useId, useRef, useState, type FormEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { LIMITS, type BoardMemberDto, type Epic } from "@janosik/shared";
 
 import { CardDescriptionSkeleton } from "@/components/board/CardSectionSkeleton";
@@ -155,6 +163,7 @@ export function EpicForm({
   const titleId = useId();
   const firstSubtaskId = useId();
   const titleRef = useRef<HTMLInputElement>(null);
+  const restoreFocus = useRef(false);
   const [title, setTitle] = useState(epic?.title ?? "");
   const [description, setDescription] = useState(epic?.description ?? "");
   const [ownerId, setOwnerId] = useState(epic?.ownerId ?? NO_OWNER);
@@ -164,6 +173,18 @@ export function EpicForm({
   const [dueDate, setDueDate] = useState<number | undefined>(epic?.dueDate);
   const [firstSubtask, setFirstSubtask] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    if (busy) return;
+    const active = document.activeElement;
+    if (
+      restoreFocus.current &&
+      (active === document.body ||
+        active === titleRef.current?.closest('[role="dialog"]'))
+    )
+      titleRef.current?.focus({ preventScroll: true });
+    restoreFocus.current = false;
+  }, [busy]);
 
   const ownerOptions: SelectOption<string>[] = [
     { value: NO_OWNER, label: t("epic.noOwner") },
@@ -181,6 +202,7 @@ export function EpicForm({
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     event.stopPropagation();
+    if (busy) return;
     const nextTitle = title.trim();
     if (!nextTitle) {
       setError(t("epic.titleRequired"));
@@ -188,6 +210,7 @@ export function EpicForm({
       return;
     }
     setError(null);
+    restoreFocus.current = event.currentTarget.contains(document.activeElement);
     void onSubmit({
       title: nextTitle,
       // The editor caps plain text; markdown serialization can still add

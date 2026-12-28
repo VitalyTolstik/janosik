@@ -15,7 +15,11 @@ pub(crate) fn system_language() -> &'static str {
 }
 
 pub(crate) fn startup(en: &'static str, ru: &'static str) -> &'static str {
-    if system_language() == "ru" {
+    startup_in_language(system_language(), en, ru)
+}
+
+pub(crate) fn startup_in_language(lang: &str, en: &'static str, ru: &'static str) -> &'static str {
+    if language(lang) == "ru" {
         ru
     } else {
         en

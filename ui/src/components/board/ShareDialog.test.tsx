@@ -74,6 +74,7 @@ function openStream(): ReadableStream<Uint8Array> {
 let shares: BoardShareDto[];
 let publicSharesEnabled = true;
 let patchFailure = false;
+let denySnapshots = false;
 const requests: Array<{ method: string; path: string; body: unknown }> = [];
 
 function router(input: RequestInfo | URL, init?: RequestInit): Response {
@@ -107,6 +108,8 @@ function router(input: RequestInfo | URL, init?: RequestInit): Response {
   if (path === "/boards/b1/members") return json([]);
   if (path === "/boards/b1/shares" && method === "GET") return json(shares);
   if (path === "/boards/b1/shares" && method === "POST") {
+    if (denySnapshots && body.mode === "snapshot")
+      return json({ code: "free_snapshot_disabled" }, 403);
     const created = share({
       id: "sh-new",
       token: "newtok",
@@ -117,6 +120,12 @@ function router(input: RequestInfo | URL, init?: RequestInit): Response {
   }
   const revoke = path.match(/^\/boards\/b1\/shares\/([^/]+)$/);
   const permanent = path.match(/^\/boards\/b1\/shares\/([^/]+)\/permanent$/);
+  if (
+    denySnapshots &&
+    path.endsWith("/shares/sh1/refresh") &&
+    method === "POST"
+  )
+    return json({ code: "free_snapshot_disabled" }, 403);
   if (revoke && method === "PATCH") {
     if (patchFailure) return json({ message: "boom" }, 500);
     const id = revoke[1] ?? "";
@@ -185,6 +194,7 @@ beforeEach(() => {
   shares = [];
   publicSharesEnabled = true;
   patchFailure = false;
+  denySnapshots = false;
   requests.length = 0;
   vi.stubEnv("VITE_API_URL", "http://api.test/api/v1");
   vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) =>
@@ -198,6 +208,43 @@ afterEach(() => {
 });
 
 describe("ShareDialog", () => {
+  it.each(["create", "refresh"])(
+    "keeps live sharing available after snapshots cannot %s",
+    async (action) => {
+      denySnapshots = true;
+      if (action === "refresh") shares = [share({ mode: "snapshot" })];
+      renderDialog();
+      fireEvent.click(await screen.findByTestId("share-trigger"));
+      fireEvent.click(await screen.findByTestId("share-mode-snapshot"));
+      const submit =
+        action === "create"
+          ? await screen.findByTestId("share-create")
+          : await screen.findByRole("button", { name: "Refresh" });
+      await waitFor(() => expect(submit).toBeEnabled());
+      fireEvent.click(submit);
+      expect(
+        await screen.findByText(
+          /Your plan does not allow creating or refreshing snapshots/,
+        ),
+      ).toBeVisible();
+      expect(screen.queryByTestId("share-create")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+      fireEvent.click(screen.getByTestId("share-mode-live"));
+      fireEvent.click(screen.getByTestId("share-create"));
+      await waitFor(() =>
+        expect(shares.some((row) => row.mode === "live")).toBe(true),
+      );
+      expect(
+        requests.filter(
+          ({ method, path, body }) =>
+            method === "POST" &&
+            (path.endsWith("/refresh") ||
+              (body as { mode?: string } | null)?.mode === "snapshot"),
+        ),
+      ).toHaveLength(1);
+    },
+  );
+
   it("hides the entry point when the operator disabled public shares (M4)", async () => {
     publicSharesEnabled = false;
     renderDialog();

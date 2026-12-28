@@ -1,9 +1,16 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useSearchParams } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api } from "@/api/client";
+import { api, ApiError } from "@/api/client";
 import { AuthProvider } from "@/auth/AuthContext";
 import { AccountPanel } from "@/components/account/AccountPanel";
 import { ToastProvider } from "@/components/Toast";
@@ -76,6 +83,8 @@ describe("AccountPanel (TASK-36.1, RP-08)", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
@@ -301,5 +310,46 @@ describe("AccountPanel (TASK-36.1, RP-08)", () => {
     );
     expect(server.account.displayName).toBe("Vera");
     expect(server.account.avatarColor).toBe("teal");
+  });
+
+  it("shows when a rate-limited profile can be saved again and retains its draft", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const server = new FakeServer();
+    const saveProfile = api.updateProfile.bind(api);
+    let blocked = true;
+    const update = vi
+      .spyOn(api, "updateProfile")
+      .mockImplementation(async (patch) => {
+        if (blocked && patch.displayName === "Retained draft")
+          throw new ApiError(429, { code: "free_write_rate", retryAfter: 3 });
+        return saveProfile(patch);
+      });
+    const submissions = () =>
+      update.mock.calls.filter(
+        ([patch]) => patch.displayName === "Retained draft",
+      );
+    renderPanel(server);
+
+    const name = await screen.findByTestId("account-display-name");
+    fireEvent.change(name, { target: { value: "Retained draft" } });
+    const save = screen.getByTestId("account-profile-save");
+    await act(async () => {
+      fireEvent.submit(save.closest("form")!);
+    });
+    expect(submissions()).toHaveLength(1);
+    expect(await screen.findByText(/save again in 3 s/)).toBeVisible();
+    expect(save).toBeDisabled();
+    expect(name).toHaveValue("Retained draft");
+    vi.setSystemTime(Date.now() + 2000);
+    expect(await screen.findByText(/save again in 1 s/)).toBeVisible();
+    expect(submissions()).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 1000);
+    await waitFor(() => expect(save).toBeEnabled());
+    blocked = false;
+    fireEvent.submit(save.closest("form")!);
+    await waitFor(() =>
+      expect(server.account.displayName).toBe("Retained draft"),
+    );
+    expect(submissions()).toHaveLength(2);
   });
 });
