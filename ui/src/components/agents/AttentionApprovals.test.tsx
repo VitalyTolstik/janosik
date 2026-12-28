@@ -352,6 +352,65 @@ describe("AttentionApprovals", () => {
     );
   });
 
+  it("expires an open confirmation at the deadline and blocks stale submission", async () => {
+    vi.useFakeTimers();
+    try {
+      const expiresAt = Date.now() + 1_000;
+      await act(async () => {
+        renderDetail(approval({ expiresAt }));
+      });
+      fireEvent.click(screen.getByTestId("approval-approve"));
+      const confirm = screen.getByTestId("approval-confirm");
+      // A suspended tab can receive input before its queued timer runs.
+      vi.setSystemTime(expiresAt);
+      fireEvent.click(confirm);
+      expect(hoisted.decideApproval).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(screen.queryByTestId("approval-approve")).not.toBeInTheDocument();
+      expect(screen.getByTestId("approval-status")).toHaveAttribute(
+        "data-status",
+        "expired",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names the actual destination in a completion approval and its confirmation", async () => {
+    hoisted.getBoard.mockResolvedValue({
+      ...BOARD,
+      columns: [{ id: "complete", title: "Complete", cardIds: [] }],
+    });
+    renderDetail(
+      approval({
+        kind: "done",
+        actionType: "MOVE_CARD",
+        summary: "Apply MOVE_CARD (1 command)",
+        plan: {
+          schemaVersion: 1,
+          boardId: BOARD.id,
+          commands: [
+            {
+              commandId: "move",
+              action: {
+                type: "MOVE_CARD",
+                cardId: "card-1",
+                toColumnId: "complete",
+              },
+            },
+          ],
+        },
+      }),
+    );
+    expect(await screen.findByText("to Complete")).toBeVisible();
+    await userEvent.click(screen.getByTestId("approval-approve"));
+    expect(screen.getByTestId("approval-approve-dialog")).toHaveTextContent(
+      "Moves to “Complete”.",
+    );
+  });
+
   it("uses the resolved token name and opens Account → API keys from the token dialog", async () => {
     const user = userEvent.setup();
     const openApiKeys = vi.fn();

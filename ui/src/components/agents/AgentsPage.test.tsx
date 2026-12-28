@@ -555,25 +555,18 @@ describe("AgentsPage", () => {
     expect(screen.queryByTestId("agents-approval-detail")).toBeNull();
   });
 
-  it("shows the runs empty state and clear-all action", async () => {
+  it("shows the runs empty state without a filter reset action", async () => {
     renderPage("/agents?section=runs");
 
     expect(await screen.findByTestId("agents-runs-empty")).toHaveTextContent(
       "No runs yet",
     );
-    expect(screen.getByTestId("agents-runs-clear-all")).toBeInTheDocument();
-    expect(screen.getByTestId("agents-runs-clear-all").className).toContain(
-      "h-7",
-    );
-    expect(screen.getByTestId("agents-runs-clear-all").className).toContain(
-      "font-[650]",
-    );
-    expect(screen.getByTestId("agents-runs-empty-clear").className).toContain(
-      "h-7",
-    );
-    expect(screen.getByTestId("agents-runs-empty-clear").className).toContain(
-      "text-ui-label",
-    );
+    expect(
+      screen.queryByTestId("agents-runs-clear-all"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("agents-runs-empty-clear"),
+    ).not.toBeInTheDocument();
     const rollback = screen.getByRole("link", {
       name: "How rollback works",
     });
@@ -582,6 +575,51 @@ describe("AgentsPage", () => {
     expect(rollback.getAttribute("href")).toMatch(
       /\/docs\/user-guide\/agents\/#rollback-and-run-recovery$/,
     );
+  });
+
+  it("keeps the filtered empty run action and resets only run filters", async () => {
+    renderPage("/agents?section=runs&board=board-1&kind=revert");
+    await userEvent.click(
+      await screen.findByTestId("agents-runs-clear-filters"),
+    );
+    expect(await screen.findByTestId("agents-runs-empty")).toBeVisible();
+    expect(screen.getByTestId("location")).toHaveTextContent("board=board-1");
+    expect(screen.getByTestId("location")).not.toHaveTextContent("kind=");
+  });
+
+  it("returns from a run to the same filtered row", async () => {
+    hoisted.listRuns.mockResolvedValue([run()]);
+    hoisted.getRun.mockResolvedValue(runDetail());
+    renderPage("/agents?section=runs&board=board-1&kind=batch");
+
+    const row = await screen.findByTestId("agents-run-row-run-1");
+    await userEvent.click(row);
+    await userEvent.click(await screen.findByTestId("agent-run-detail-back"));
+    await waitFor(() => expect(row).toHaveFocus());
+    expect(screen.getByTestId("location")).toHaveTextContent("kind=batch");
+  });
+
+  it("retains keyboard focus through a manual refresh", async () => {
+    const user = userEvent.setup();
+    renderPage("/agents?section=sessions");
+    await screen.findByTestId("agents-session-list");
+    const refresh = screen.getByTestId("agents-refresh");
+    let finish!: (value: AgentSessionDto[]) => void;
+    const pending = new Promise<AgentSessionDto[]>((resolve) => {
+      finish = resolve;
+    });
+    hoisted.listAgentSessions.mockReturnValue(pending);
+    refresh.focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(refresh).toHaveAttribute("aria-disabled", "true"),
+    );
+    expect(refresh).toHaveFocus();
+    finish([]);
+    await waitFor(() =>
+      expect(refresh).toHaveAttribute("aria-disabled", "false"),
+    );
+    expect(refresh).toHaveFocus();
   });
 
   it("reads run filters from the URL, sends them to the API and clears them", async () => {
@@ -871,6 +909,51 @@ describe("AgentsPage", () => {
     ).toHaveTextContent("another writer changed an affected entity");
     await waitFor(() => expect(hoisted.getRun).toHaveBeenCalledTimes(2));
     expect(screen.getByTestId("agent-run-action-error")).toBeVisible();
+  });
+
+  it.each([1, 2])(
+    "pluralizes a failed rollback with %i conflicts",
+    async (count) => {
+      hoisted.listRuns.mockResolvedValue([run()]);
+      hoisted.getRun.mockResolvedValue(runDetail());
+      hoisted.previewRunRevert.mockResolvedValue(revertPreview());
+      hoisted.revertRun.mockRejectedValue(
+        new ApiError(409, {
+          code: "run_conflict",
+          details: { conflicts: Array.from({ length: count }, () => ({})) },
+        }),
+      );
+      renderPage("/agents?section=runs&board=board-1&run=run-1");
+      await userEvent.click(
+        await screen.findByTestId("agent-run-revert-apply"),
+      );
+      await userEvent.click(await screen.findByTestId("run-revert-confirm"));
+      expect(
+        await screen.findByTestId("agent-run-action-error"),
+      ).toHaveTextContent(
+        count === 1
+          ? "1 conflict with later changes"
+          : "2 conflicts with later changes",
+      );
+    },
+  );
+
+  it("shows one expiry message after rollback and refreshed preview both refuse", async () => {
+    hoisted.listRuns.mockResolvedValue([run()]);
+    hoisted.getRun.mockResolvedValue(runDetail());
+    hoisted.previewRunRevert.mockResolvedValue(revertPreview());
+    const expired = new ApiError(409, { code: "run_expired" });
+    hoisted.revertRun.mockImplementation(async () => {
+      hoisted.previewRunRevert.mockRejectedValue(expired);
+      throw expired;
+    });
+    renderPage("/agents?section=runs&board=board-1&run=run-1");
+    await userEvent.click(await screen.findByTestId("agent-run-revert-apply"));
+    await userEvent.click(await screen.findByTestId("run-revert-confirm"));
+    expect(
+      await screen.findByTestId("agent-run-preview-unavailable"),
+    ).toBeVisible();
+    expect(screen.getAllByText(/Retention removed the run/)).toHaveLength(1);
   });
 
   it("is honest when a run records commands but has no stored log", async () => {
@@ -2343,7 +2426,6 @@ describe("AgentsPage", () => {
   it.each([
     ["sessions", "agents-empty", "Create API key"],
     ["attention", "agents-attention-empty", "Create API key"],
-    ["runs", "agents-runs-empty", "Clear filters"],
   ])("keeps local actions without docs in %s", async (section, id, action) => {
     hoisted.authConfig.mockResolvedValue({ docsBaseUrl: null });
     hoisted.listAgentSessions.mockResolvedValue([]);

@@ -197,6 +197,7 @@ export function RunList({
                       <button
                         type="button"
                         data-testid={`${testIdPrefix}-row-${run.id}`}
+                        data-run-id={run.id}
                         data-status={run.status}
                         aria-current={selected ? "true" : undefined}
                         onClick={() => onSelect(run)}
@@ -231,6 +232,7 @@ export function RunList({
                     <button
                       type="button"
                       data-testid={`${testIdPrefix}-row-${run.id}`}
+                      data-run-id={run.id}
                       data-status={run.status}
                       aria-current={selected ? "true" : undefined}
                       onClick={() => onSelect(run)}
@@ -990,7 +992,10 @@ export function RunDetail({
             </p>
           )}
 
-          {actionError !== null ? (
+          {actionError !== null &&
+          (actionError.refusal ||
+            previewError === null ||
+            actionError.message !== runErrorText(previewError, t)) ? (
             <div
               data-testid="agent-run-action-error"
               className="mt-2 rounded-md border border-danger/40 bg-danger/10 p-2 text-ui-body text-[color:var(--agent-tone-danger)]"

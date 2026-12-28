@@ -218,6 +218,10 @@ export function AgentsAutomation({
   });
   const [showKeys, setShowKeys] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  const resetConfirmed = useRef(false);
+  const resetButton = useRef<HTMLButtonElement>(null);
+  const limitsHeading = useRef<HTMLHeadingElement>(null);
+  const lastField = useRef<HTMLElement | null>(null);
   const destructiveSectionRef = useRef<HTMLElement | null>(null);
   const destructiveInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -374,15 +378,21 @@ export function AgentsAutomation({
     const outcome = await policy.save();
     if (outcome === "saved") {
       toast.success(t("agentControl.policy.savedToast"));
+      window.requestAnimationFrame(() => {
+        if (document.activeElement === document.body)
+          limitsHeading.current?.focus({ preventScroll: true });
+      });
     }
   };
 
   const requestReset = () => {
     if (resetDisabled) return;
+    resetConfirmed.current = false;
     setResetOpen(true);
   };
 
   const confirmReset = () => {
+    resetConfirmed.current = true;
     setResetOpen(false);
     policy.resetDraft();
     toast.success(t("agentControl.policy.resetDraftToast"));
@@ -392,6 +402,15 @@ export function AgentsAutomation({
     <div
       className="@container/policy flex h-full min-h-0 flex-col"
       data-testid="agent-policy-panel"
+      onFocusCapture={(event) => {
+        if (
+          event.target instanceof HTMLInputElement ||
+          event.target instanceof HTMLSelectElement ||
+          event.target instanceof HTMLTextAreaElement
+        ) {
+          lastField.current = event.target;
+        }
+      }}
     >
       <div
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-[18px] pb-5 pt-4 max-md:px-2.5 max-md:pb-4 max-md:pt-[11px]"
@@ -411,6 +430,7 @@ export function AgentsAutomation({
             onClick={requestReset}
             disabled={resetDisabled}
             data-testid="agent-policy-reset"
+            ref={resetButton}
             title={
               draftIsDefaults
                 ? t("board.settings.agents.resetDisabledHint")
@@ -660,7 +680,11 @@ export function AgentsAutomation({
 
           <section className="min-w-0 border-t border-border pt-2.5">
             <div className="mb-[7px] flex flex-wrap items-baseline gap-[7px]">
-              <h3 className="text-ui-heading font-[650] leading-[1.45]">
+              <h3
+                ref={limitsHeading}
+                tabIndex={-1}
+                className="text-ui-heading font-[650] leading-[1.45]"
+              >
                 {t("board.settings.agents.limitsTitle")}
               </h3>
               <p className="text-ui-body leading-[1.45] text-muted-foreground">
@@ -946,7 +970,13 @@ export function AgentsAutomation({
         <div className="ml-auto flex flex-none items-center justify-end gap-1.5 max-lg:w-full">
           <button
             type="button"
-            onClick={policy.discard}
+            onClick={() => {
+              policy.discard();
+              const field = lastField.current;
+              (field?.isConnected ? field : limitsHeading.current)?.focus({
+                preventScroll: true,
+              });
+            }}
             disabled={!policy.dirty || policy.saving}
             data-testid="agents-automation-discard"
             className="inline-flex h-8 flex-1 items-center justify-center rounded-[6px] border border-transparent px-[9px] text-ui-label font-[650] leading-tight text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-40 motion-reduce:transition-none max-lg:h-11 md:flex-none"
@@ -975,6 +1005,12 @@ export function AgentsAutomation({
         impact={t("agentControl.policy.resetImpact")}
         confirmLabel={t("agentControl.policy.reset")}
         onConfirm={confirmReset}
+        onClosed={() => {
+          (resetConfirmed.current
+            ? limitsHeading.current
+            : resetButton.current
+          )?.focus({ preventScroll: true });
+        }}
       />
     </div>
   );

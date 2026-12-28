@@ -20,6 +20,7 @@ import { useBoardState } from "@/store/BoardContext";
 import { ApprovalStatusBadge } from "@/components/approvals/approval-ui";
 import { AttentionApprovalDetail } from "@/components/agents/AttentionApprovals";
 import { shortTokenId } from "@/components/agents/agent-model";
+import { useApprovalDeadline } from "@/components/agents/use-approval-deadline";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { AgentControlError } from "./AgentControlError";
 import type { BoardApprovalQueue } from "./use-board-approval-queue";
@@ -37,15 +38,6 @@ import type { BoardApprovalQueue } from "./use-board-approval-queue";
  */
 
 type ApprovalFilter = "needs" | "decided" | "all";
-
-function useNow(intervalMs = 30_000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(timer);
-  }, [intervalMs]);
-  return now;
-}
 
 function QueueSkeleton() {
   const { t } = useI18n();
@@ -102,7 +94,11 @@ export function ApprovalsPanel({
   );
   const [tokens, setTokens] = useState<UserTokenDto[]>([]);
   const [sessions, setSessions] = useState<AgentSessionDto[]>([]);
-  const now = useNow();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const boardId = board?.id;
 
   const { current, reload, loadMore } = queueState;
@@ -170,6 +166,7 @@ export function ApprovalsPanel({
     }
     return [...merged.values()];
   }, [pending, decided]);
+  useApprovalDeadline(queue, now, setNow);
   const selectedRow =
     selectedId === null
       ? undefined

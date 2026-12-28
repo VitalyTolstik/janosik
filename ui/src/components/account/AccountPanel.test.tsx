@@ -175,7 +175,16 @@ describe("AccountPanel (TASK-36.1, RP-08)", () => {
       paused: false,
       effectiveTokenScope: "worker",
     });
-    renderPanel(server, "/board/b-1?account=tokens");
+    renderPanel(server, "/board/b-1?account=tokens", async (input, init) => {
+      if (
+        init?.method === "PATCH" &&
+        String(input).endsWith("/users/me/tokens/token-1")
+      ) {
+        Object.assign(server.apiTokens[0], JSON.parse(String(init.body)));
+        return Response.json(server.apiTokens[0]);
+      }
+      return server.handle(input, init);
+    });
     await screen.findByTestId("account-tokens");
 
     await userEvent.click(screen.getByTestId("token-create"));
@@ -191,6 +200,26 @@ describe("AccountPanel (TASK-36.1, RP-08)", () => {
     );
     await userEvent.click(screen.getByTestId("token-edit-cancel"));
     expect(screen.getByTestId("account-tokens")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("token-edit")).toHaveFocus());
+
+    await userEvent.click(screen.getByTestId("token-edit"));
+    const name = await screen.findByTestId("token-edit-name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Updated release bot");
+    await userEvent.click(screen.getByTestId("token-edit-save"));
+    expect(await screen.findByText("Updated release bot")).toBeVisible();
+    await waitFor(() => expect(screen.getByTestId("token-edit")).toHaveFocus());
+
+    await userEvent.click(screen.getByTestId("token-edit"));
+    await screen.findByTestId("token-edit-name");
+    server.apiTokens[0].revokedAt = Date.now();
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(
+      await screen.findByText(
+        "This API key has been revoked and can no longer be edited.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByTestId("token-edit-save")).not.toBeInTheDocument();
   });
 
   it("moves to the keys section when a surface asks for the API keys", async () => {

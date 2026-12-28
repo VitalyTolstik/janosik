@@ -25,6 +25,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { isApiEnabled } from "@/api/client";
+import { useRunListReturn } from "./use-run-list-return";
+import { useApprovalDeadline } from "./use-approval-deadline";
 import {
   AGENT_STATUS_FILTERS,
   agentLabel,
@@ -270,8 +272,14 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
       { replace: true },
     );
   }, [setParams]);
+  const {
+    listRef: runListRef,
+    rememberRunRow,
+    markRunReturn,
+  } = useRunListReturn(section === "runs", params.get("run"));
   const openRun = useCallback(
     (run: { id: string; boardId: string }) => {
+      rememberRunRow(run.id);
       setAutoRunId(run.id);
       setParams(
         (current) => {
@@ -287,9 +295,10 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
         { replace: !embedded },
       );
     },
-    [embedded, setParams],
+    [embedded, rememberRunRow, setParams],
   );
   const closeRun = useCallback(() => {
+    markRunReturn();
     setParams(
       (current) => {
         const next = new URLSearchParams(current);
@@ -302,7 +311,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
       },
       { replace: true },
     );
-  }, [setParams]);
+  }, [markRunReturn, setParams]);
   const openRunSession = useCallback(
     (sessionId: string) => {
       setParams(
@@ -632,6 +641,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
     },
     [setParams],
   );
+  useApprovalDeadline(approvalQueue.rows, now, setNow);
   const approvalAgentNames = useMemo(
     () => new Map(state.tokens.map((token) => [token.id, token.name])),
     [state.tokens],
@@ -1328,16 +1338,18 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                 variant="outline"
                 size="sm"
                 onClick={() => {
+                  if (state.refreshing || (section === "runs" && runs.loading))
+                    return;
                   state.reload();
                   reloadApprovals();
                   runCount.reload();
                   if (section === "runs") runs.reload();
                 }}
-                disabled={
+                aria-disabled={
                   state.refreshing || (section === "runs" && runs.loading)
                 }
                 data-testid="agents-refresh"
-                className="h-7 min-h-0 gap-[6px] rounded-[6px] border-border bg-[color-mix(in_oklab,var(--surface)_65%,transparent)] px-[9px] text-ui-label leading-none font-[650] max-lg:h-11 max-lg:min-h-11"
+                className="h-7 min-h-0 gap-[6px] rounded-[6px] border-border bg-[color-mix(in_oklab,var(--surface)_65%,transparent)] px-[9px] text-ui-label leading-none font-[650] aria-disabled:opacity-50 max-lg:h-11 max-lg:min-h-11"
               >
                 <RefreshCw
                   className={cn(
@@ -1362,7 +1374,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                   {t("agents.shell.manageTokens")}
                 </Button>
               ) : null}
-              {section === "runs" ? (
+              {section === "runs" && hasRunFilter(runFilter) ? (
                 <button
                   type="button"
                   onClick={clearRunFilters}
@@ -1724,6 +1736,8 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
           ) : null}
           <div
             className="min-h-0 flex-1 md:overflow-y-auto"
+            ref={runListRef}
+            tabIndex={-1}
             aria-busy={state.refreshing}
           >
             {state.loading ? (
@@ -1799,31 +1813,21 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
                     title={t("agents.runs.emptyTitle")}
                     body={t("agents.runs.emptyBody")}
                     action={
-                      <>
+                      rollbackDocs ? (
                         <Button
-                          variant="outline"
-                          onClick={clearRunFilters}
-                          data-testid="agents-runs-empty-clear"
-                          className={SMALL_OUTLINE_CLASS}
+                          variant="ghost"
+                          asChild
+                          className={`${SMALL_BUTTON_CLASS} text-muted-foreground hover:text-foreground`}
                         >
-                          {t("agents.clearFilters")}
-                        </Button>
-                        {rollbackDocs && (
-                          <Button
-                            variant="ghost"
-                            asChild
-                            className={`${SMALL_BUTTON_CLASS} text-muted-foreground hover:text-foreground`}
+                          <a
+                            href={rollbackDocs}
+                            target="_blank"
+                            rel="noopener noreferrer"
                           >
-                            <a
-                              href={rollbackDocs}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                            >
-                              {t("agents.runs.howRollback")}
-                            </a>
-                          </Button>
-                        )}
-                      </>
+                            {t("agents.runs.howRollback")}
+                          </a>
+                        </Button>
+                      ) : undefined
                     }
                   />
                 )

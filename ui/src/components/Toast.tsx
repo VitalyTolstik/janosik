@@ -229,7 +229,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         }
       }
       const protectedPanel = document.querySelector<HTMLElement>(
-        "[data-workspace-contain-focus]:not([hidden])",
+        "[data-workspace-avoid-toast]:not([hidden])",
       );
       const panelBounds = protectedPanel?.getBoundingClientRect();
       const leftRoom = panelBounds?.width
@@ -240,10 +240,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       // Use the other side of a split workspace when it fits a readable
       // toast. On narrower screens keep the active panel header clear.
       const sideRoom = leftRoom >= 272 ? leftRoom : 0;
+      const protectedHeader =
+        protectedPanel?.querySelector("[data-workspace-toast-header]") ??
+        protectedPanel?.querySelector("header");
       const protectedBottom =
         panelBounds?.height && !sideRoom
-          ? (protectedPanel?.querySelector("header")?.getBoundingClientRect()
-              .bottom ?? 0)
+          ? (protectedHeader?.getBoundingClientRect().bottom ?? 0)
           : 0;
       // Keep at least one toast card visible even if chrome is unexpectedly
       // tall. An active dialog's header remains reachable even then.
@@ -310,7 +312,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       subtree: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["class", "style", "lang", "dir"],
+      attributeFilter: ["class", "style", "lang", "dir", "hidden"],
     });
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
@@ -366,6 +368,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         ref={regionRef}
+        data-workspace-keep-open=""
         // The measured header + board toolbar keep the stack below real
         // controls; the sheet adds its own header inset when open. The
         // stack scrolls inside the short-viewport cap, so its last card and X

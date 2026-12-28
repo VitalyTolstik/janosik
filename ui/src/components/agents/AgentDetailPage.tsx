@@ -603,7 +603,13 @@ function EmbeddedAgentDetail({
       state.reload();
       setConfirm(null);
     } catch {
-      setError(t("agents.error.title"));
+      setError(
+        t(
+          confirm === "pause"
+            ? "agents.agentDetail.pauseError"
+            : "agents.agentDetail.resumeError",
+        ),
+      );
     } finally {
       setBusy(false);
     }
