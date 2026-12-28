@@ -947,6 +947,65 @@ describe("Diagnostic journal HTTP contracts", () => {
     }
   });
 
+  it("uses safe route templates and links only an accepted board restore", async () => {
+    const owner = bearer(user);
+    const title = "Private board trash marker";
+    const created = await server()
+      .post("/api/v1/boards")
+      .set(owner)
+      .send({ title })
+      .expect(201);
+    const id: string = created.body.id;
+    await server()
+      .delete("/api/v1/boards/" + id)
+      .set(owner)
+      .expect(200);
+    const list = await server()
+      .get("/api/v1/boards/deleted")
+      .set(owner)
+      .expect(200);
+    const { revision } = list.body.items.find(
+      (item: { id: string }) => item.id === id,
+    );
+    const restore = (value: number) =>
+      server()
+        .post("/api/v1/boards/deleted/" + id + "/restore")
+        .set(owner)
+        .send({ revision: value });
+    const rejected = await restore(revision + 1).expect(409);
+    const restored = await restore(revision).expect(200);
+    await app.get(JournalHistoryService).flush();
+    const get = (response: { headers: Record<string, string> }) =>
+      prisma.journalAttempt.findFirstOrThrow({
+        where: { requestId: response.headers["x-request-id"] },
+        include: { links: true },
+      });
+    const [listed, stale, success] = await Promise.all(
+      [list, rejected, restored].map(get),
+    );
+    expect(listed).toMatchObject({
+      route: "boards/deleted",
+      event: "boards.get",
+    });
+    for (const row of [stale, success]) {
+      expect(row).toMatchObject({
+        route: "boards/deleted/:id/restore",
+        event: "boards.post",
+      });
+    }
+    expect(stale.links.some((link) => link.kind === "board")).toBe(false);
+    expect(success.links).toContainEqual(
+      expect.objectContaining({ kind: "board", ref: id, role: "scope" }),
+    );
+    for (const { requestId } of [listed, stale, success]) {
+      const entries = push.mock.calls.filter(
+        ([row]) => row.requestId === requestId,
+      );
+      expect(entries).toHaveLength(1);
+      expect(JSON.stringify(entries)).not.toContain(title);
+    }
+  });
+
   it("matches the registered templates in the running Express router", () => {
     const router = app.getHttpAdapter().getInstance().router as {
       stack: Array<{
