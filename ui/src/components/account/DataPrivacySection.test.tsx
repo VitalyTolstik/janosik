@@ -120,6 +120,39 @@ describe("DataPrivacySection (TASK-166)", () => {
     );
   });
 
+  it("recovers the prior downloadable archive after a replacement fails", async () => {
+    localStorage.setItem("janosik:account-export:user-1", "failed");
+    vi.spyOn(api, "accountExportStatus").mockResolvedValue({
+      id: "failed",
+      status: "failed",
+      createdAt: 2,
+      expiresAt: Date.now() + 60_000,
+      sizeBytes: null,
+      error: "write_failed",
+    });
+    vi.mocked(api.latestAccountExport).mockResolvedValue({
+      id: "previous",
+      status: "ready",
+      createdAt: 1,
+      expiresAt: Date.now() + 60_000,
+      sizeBytes: 10,
+      error: null,
+    });
+    const download = vi
+      .spyOn(api, "downloadAccountExport")
+      .mockResolvedValue(new Blob(["{}"]));
+    renderSection();
+
+    const button = await screen.findByRole("button", {
+      name: "Download previous copy",
+    });
+    expect(screen.getByTestId("account-export-status")).toHaveTextContent(
+      "Export failed",
+    );
+    await userEvent.click(button);
+    expect(download).toHaveBeenCalledExactlyOnceWith("previous");
+  });
+
   it("prepares a new copy from the expired state", async () => {
     vi.mocked(api.latestAccountExport).mockResolvedValue({
       id: "old",
@@ -237,6 +270,7 @@ describe("DataPrivacySection (TASK-166)", () => {
     expect(status).toHaveAttribute("aria-live", "polite");
     expect(screen.queryByTestId("account-export-download")).toBeNull();
     expect(screen.queryByTestId("account-export-error")).toBeNull();
+    expect(screen.getByTestId("account-export-request")).toHaveFocus();
   });
 
   it("keeps a newer export when an older download reports 410", async () => {

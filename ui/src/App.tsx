@@ -545,7 +545,7 @@ function BoardNotices() {
  * empty board list (TASK-29).
  */
 function BoardShell() {
-  const { syncStatus } = useBoard();
+  const { syncStatus, maintenanceNotice } = useBoard();
 
   if (syncStatus === "loading") {
     return (
@@ -562,6 +562,7 @@ function BoardShell() {
         <BoardNotices />
         <WorkspaceUnavailable
           reason={syncStatus === "maintenance" ? "maintenance" : "boards"}
+          maintenanceNotice={maintenanceNotice}
           onRetry={() => window.location.reload()}
         />
       </>

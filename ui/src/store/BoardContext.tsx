@@ -260,6 +260,7 @@ interface BoardStateValue {
    * and `error` for other failed loads. Always `ready` in local mode.
    */
   syncStatus: "loading" | "ready" | "error" | "maintenance";
+  maintenanceNotice?: string;
 }
 
 /**
@@ -650,6 +651,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const [syncStatus, setSyncStatus] = useState<BoardStateValue["syncStatus"]>(
     serverMode ? "loading" : "ready",
   );
+  const [maintenanceNotice, setMaintenanceNotice] = useState<string>();
   const [pendingBoardCount, setPendingBoardCount] = useState(0);
   const [partialBoardList, setPartialBoardList] = useState(false);
   const [disconnectedBoardId, setDisconnectedBoardId] = useState<string>();
@@ -1525,6 +1527,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   /** Toast for a command the server refused or the network dropped. */
   const showFailure = useCallback(
     (failure: SendFailure, actionType?: BoardAction["type"]) => {
+      if (failure.kind === "storage_pressure") {
+        toast.error(t("limits.storagePressure"));
+        return;
+      }
       if (failure.kind === "rejected" && failure.quota) {
         toast.error(
           formatQuotaError?.(failure.quota, lang) ||
@@ -2490,11 +2496,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       })
       .catch((error: unknown) => {
         if (cancelled || !aliveRef.current) return;
-        setSyncStatus(
-          error instanceof ApiError && error.maintenance
-            ? "maintenance"
-            : "error",
-        );
+        const maintenance = error instanceof ApiError && error.maintenance;
+        setMaintenanceNotice(maintenance ? error.maintenanceNotice : undefined);
+        setSyncStatus(maintenance ? "maintenance" : "error");
       });
     return () => {
       cancelled = true;
@@ -3802,11 +3806,18 @@ export function BoardProvider({ children }: { children: ReactNode }) {
               error instanceof ApiError && error.code === "limit_exceeded"
                 ? (error.body as { limit?: unknown } | null)?.limit
                 : undefined;
-            toast.error(
-              typeof limit === "number"
-                ? t("limits.maxBoards", { limit })
-                : t("sync.rejected"),
-            );
+            const code = error instanceof ApiError ? error.code : undefined;
+            if (code === "email_verification_required") {
+              toast.error(t("limits.emailVerificationRequired"));
+            } else if (code === "storage_pressure") {
+              toast.error(t("limits.storagePressure"));
+            } else {
+              toast.error(
+                typeof limit === "number"
+                  ? t("limits.maxBoards", { limit })
+                  : t("sync.rejected"),
+              );
+            }
             return null;
           }
         });
@@ -4034,6 +4045,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         board?.id !== undefined && readModelPartialBoards.has(board.id),
       dataIssue,
       syncStatus,
+      maintenanceNotice,
     }),
     [
       board,
@@ -4046,6 +4058,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       readModelPartialBoards,
       dataIssue,
       syncStatus,
+      maintenanceNotice,
       archiveBatch,
     ],
   );

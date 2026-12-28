@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/Toast";
 import { useAvatarObjectUrl } from "@/hooks/use-avatar-object-url";
+import { useRetryCountdown } from "@/hooks/use-retry-countdown";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -55,6 +56,7 @@ export function ProfileSection({
   // INBOX-08: mention mail is a separate preference from operational alerts.
   const [mentions, setMentions] = useState(user?.notifyMentions ?? true);
   const [saving, setSaving] = useState(false);
+  const retryProfile = useRetryCountdown();
   const [uploading, setUploading] = useState(false);
   const photoInputRef = useRef<HTMLInputElement>(null);
 
@@ -68,10 +70,11 @@ export function ProfileSection({
     color !== user.avatarColor ||
     digest !== (user.notifyDigest ?? true);
   const dirty = profileChanged || attentionChanged || mentionsChanged;
+  const profileRateLimited = profileChanged && retryProfile.seconds > 0;
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!dirty || saving) return;
+    if (!dirty || saving || profileRateLimited) return;
     const previousAttention = user.notifyAttention ?? true;
     const previousMentions = user.notifyMentions ?? true;
     let next = user;
@@ -84,9 +87,32 @@ export function ProfileSection({
             avatarColor: color,
             notifyDigest: digest,
           });
-        } catch {
+        } catch (error) {
           setAttention(previousAttention);
           setMentions(previousMentions);
+          if (
+            error instanceof ApiError &&
+            error.status === 429 &&
+            error.code === "free_write_rate"
+          ) {
+            const retryAfter = (error.body as { retryAfter?: unknown } | null)
+              ?.retryAfter;
+            if (
+              typeof retryAfter === "number" &&
+              Number.isFinite(retryAfter) &&
+              retryAfter > 0
+            ) {
+              retryProfile.waitUntil(Date.now() + retryAfter * 1000);
+              return;
+            }
+            if (
+              error.quota?.resetAt !== undefined &&
+              error.quota.resetAt > Date.now()
+            ) {
+              retryProfile.waitUntil(error.quota.resetAt);
+              return;
+            }
+          }
           toast.error(t("account.profile.saveError"));
           return;
         }
@@ -292,11 +318,23 @@ export function ProfileSection({
               type="submit"
               data-testid="account-profile-save"
               className="max-lg:min-h-11"
-              disabled={!dirty || saving}
+              aria-describedby={
+                profileRateLimited ? "account-profile-retry" : undefined
+              }
+              disabled={!dirty || saving || profileRateLimited}
             >
               {saving ? t("common.saving") : t("common.save")}
             </Button>
           </div>
+          {profileRateLimited && (
+            <p
+              id="account-profile-retry"
+              role="status"
+              className="text-ui-label text-muted-foreground"
+            >
+              {t("account.profile.retryIn", { seconds: retryProfile.seconds })}
+            </p>
+          )}
           <p className="text-ui-meta text-muted-foreground">
             {t("account.profile.nameHint", { max: DISPLAY_NAME_MAX })}
           </p>

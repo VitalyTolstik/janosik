@@ -5,9 +5,11 @@ import { useI18n } from "@/i18n";
 
 export function WorkspaceUnavailable({
   reason,
+  maintenanceNotice,
   onRetry,
 }: {
   reason: "maintenance" | "boards";
+  maintenanceNotice?: string;
   onRetry: () => void;
 }) {
   const { t } = useI18n();
@@ -17,7 +19,11 @@ export function WorkspaceUnavailable({
     <ServiceFallback
       appearance={`service-fallback-${reason}`}
       title={t(maintenance ? "sync.maintenanceTitle" : "sync.loadFailed")}
-      hint={t(maintenance ? "sync.maintenanceHint" : "sync.loadFailedHint")}
+      hint={
+        maintenance
+          ? (maintenanceNotice ?? t("sync.maintenanceHint"))
+          : t("sync.loadFailedHint")
+      }
       testId={maintenance ? "maintenance-screen" : "boards-unavailable"}
       retryTestId="sync-retry"
       onRetry={onRetry}
