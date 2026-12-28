@@ -101,6 +101,17 @@ function renderBoard(search = "") {
 }
 
 describe("LinkedCardsPopover (card-front badges)", () => {
+  it("returns Escape focus to the blocker that opened the shared popover", async () => {
+    seedBoard();
+    renderBoard();
+    const blocker = await screen.findByTestId("card-blocked-badge");
+    blocker.focus();
+    fireEvent.click(blocker);
+    const popover = await screen.findByTestId("card-links-popover");
+    fireEvent.keyDown(popover, { key: "Escape" });
+    await waitFor(() => expect(blocker).toHaveFocus());
+    expect(screen.queryByTestId("card-links-popover")).toBeNull();
+  });
   it("opens the list from the link badge without opening the host card", async () => {
     seedBoard();
     renderBoard();

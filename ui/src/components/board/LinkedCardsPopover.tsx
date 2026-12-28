@@ -1,5 +1,5 @@
 import { Ban, Link2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { CardReference } from "@/components/board/CardReference";
@@ -55,18 +55,26 @@ export function LinkedCardsPopover({
   facts,
 }: LinkedCardsPopoverProps) {
   const [open, setOpen] = useState(false);
+  const openerRef = useRef<HTMLButtonElement | null>(null);
   if (facts.degree === 0 && !facts.blocked) return null;
+  const rememberOpener = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.stopPropagation();
+    openerRef.current = event.currentTarget;
+  };
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      {facts.blocked ? <BlockedBadgeTrigger /> : null}
-      {facts.degree > 0 ? <CountBadgeTrigger degree={facts.degree} /> : null}
+      {facts.blocked ? <BlockedBadgeTrigger onOpen={rememberOpener} /> : null}
+      {facts.degree > 0 ? (
+        <CountBadgeTrigger degree={facts.degree} onOpen={rememberOpener} />
+      ) : null}
       <LinkedCardsContent
         boardId={boardId}
         cardId={cardId}
         open={open}
         facts={facts}
         close={() => setOpen(false)}
+        openerRef={openerRef}
       />
     </Popover>
   );
@@ -78,7 +86,11 @@ export function LinkedCardsPopover({
  * shows the icon only; the wording stays in the tooltip and the popover so
  * the card's meta row has room for the link count, checklist and priority.
  */
-function BlockedBadgeTrigger() {
+function BlockedBadgeTrigger({
+  onOpen,
+}: {
+  onOpen: React.MouseEventHandler<HTMLButtonElement>;
+}) {
   const { t } = useI18n();
   return (
     <Tooltip>
@@ -89,10 +101,7 @@ function BlockedBadgeTrigger() {
             aria-label={t("card.links.blockedTooltip")}
             data-testid="card-blocked-badge"
             className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-danger/40 bg-danger/10 text-(--chip-red) transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/50"
-            onClick={(event) => {
-              // Don't let the click open the card dialog.
-              event.stopPropagation();
-            }}
+            onClick={onOpen}
           >
             <Ban className="h-3 w-3" aria-hidden />
           </button>
@@ -103,7 +112,13 @@ function BlockedBadgeTrigger() {
   );
 }
 
-function CountBadgeTrigger({ degree }: { degree: number }) {
+function CountBadgeTrigger({
+  degree,
+  onOpen,
+}: {
+  degree: number;
+  onOpen: React.MouseEventHandler<HTMLButtonElement>;
+}) {
   const { t } = useI18n();
   return (
     <Tooltip>
@@ -113,11 +128,8 @@ function CountBadgeTrigger({ degree }: { degree: number }) {
             type="button"
             aria-label={t("card.links.badgeTooltip", { count: degree })}
             data-testid="card-links-badge"
-            className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md border border-border/60 bg-muted/50 px-1.5 @max-[10rem]/meta:px-0.5 text-ui-meta font-medium tabular-nums text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 group-hover:border-primary/40 group-hover:text-primary"
-            onClick={(event) => {
-              // Don't let the click open the card dialog.
-              event.stopPropagation();
-            }}
+            className="inline-flex h-5 shrink-0 items-center gap-1 rounded-md border border-border/60 bg-muted/50 px-1.5 @max-[10rem]/meta:px-0.5 text-ui-meta font-medium tabular-nums text-muted-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 group-hover:border-primary/40 group-hover:text-foreground"
+            onClick={onOpen}
           >
             <Link2 className="h-3.5 w-3.5" aria-hidden />
             {degree}
@@ -142,17 +154,20 @@ function LinkedCardsContent({
   open,
   facts,
   close,
+  openerRef,
 }: {
   boardId?: string;
   cardId: string;
   open: boolean;
   facts: CardLinkFacts;
   close: () => void;
+  openerRef: React.RefObject<HTMLButtonElement>;
 }) {
   const { t } = useI18n();
   const { board } = useBoardState();
   const { loadCardDetail } = useBoardActions();
   const [searchParams, setSearchParams] = useSearchParams();
+  const restoreOpener = useRef(false);
   const reverseStale =
     board?.cards[cardId]?.readModel?.reverseLinksStale === true;
   // A summary card only carries its link counter. Open the popover with the
@@ -192,6 +207,17 @@ function LinkedCardsContent({
       align="start"
       className="w-72 p-2"
       data-testid="card-links-popover"
+      onEscapeKeyDown={() => {
+        restoreOpener.current = true;
+      }}
+      onCloseAutoFocus={(event) => {
+        if (!restoreOpener.current) return;
+        restoreOpener.current = false;
+        const opener = openerRef.current;
+        if (!opener?.isConnected) return;
+        event.preventDefault();
+        opener.focus({ preventScroll: true });
+      }}
       /* React events bubble through the React tree — and the portaled
          content is still a child of the card's <article onClick> there.
          Without this, every row click ALSO fired the host card's dialog,

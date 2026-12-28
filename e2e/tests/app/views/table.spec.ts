@@ -445,13 +445,13 @@ test("keeps the title readable at 768 with a long assignee e-mail", async ({
   );
   await expect(row).toBeVisible();
 
-  // Labels stay in the tablet projection; the settings trigger that would
-  // toggle columns the layout cannot show is not offered below lg.
+  // Labels stay in the tablet projection, and this width offers priority
+  // among the columns that fit.
   await expect(
     page.getByRole("columnheader", { name: "Labels", exact: true }),
   ).toBeVisible();
   await expect(row.getByTestId("table-labels-cell")).toContainText("Design");
-  await expect(page.getByTestId("table-columns-settings")).toBeHidden();
+  await expect(page.getByTestId("table-columns-settings")).toBeVisible();
 
   // The title is the dominant column again: the long fixture e-mail is
   // truncated inside its bounded assignee cell instead of widening it
@@ -470,6 +470,48 @@ test("keeps the title readable at 768 with a long assignee e-mail", async ({
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth),
   ).toBeLessThanOrEqual(768);
+});
+
+test("sorts by priority in both directions at 768 pixels", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Todo");
+  const low = await board.card(column, "Low task");
+  const high = await board.card(column, "High task");
+  await board.command({
+    type: "SET_CARD_PRIORITY",
+    cardId: low,
+    priority: "low",
+  });
+  await board.command({
+    type: "SET_CARD_PRIORITY",
+    cardId: high,
+    priority: "high",
+  });
+  await page.setViewportSize({ width: 768, height: 900 });
+  await board.open(page);
+  await openTable(page);
+  await page.getByTestId("table-columns-settings").click();
+  const setting = page.getByRole("menuitemcheckbox", {
+    name: "Priority",
+    exact: true,
+  });
+  if ((await setting.getAttribute("aria-checked")) !== "true")
+    await setting.click();
+  await page.keyboard.press("Escape");
+
+  const sort = page.getByTestId("table-sort-priority");
+  const header = page.locator("th").filter({ has: sort });
+  const titles = page
+    .getByTestId("table-row")
+    .getByTestId("card-reference-title");
+  await sort.click();
+  await expect(header).toHaveAttribute("aria-sort", "ascending");
+  await expect(titles).toHaveText(["High task", "Low task"]);
+  await sort.click();
+  await expect(header).toHaveAttribute("aria-sort", "descending");
+  await expect(titles).toHaveText(["Low task", "High task"]);
 });
 
 test("keeps the title column when every optional column is enabled", async ({

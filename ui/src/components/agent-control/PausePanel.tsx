@@ -292,7 +292,7 @@ function BoardPauseInline({
           className={cn(
             "grid h-7 w-7 shrink-0 place-items-center rounded-[7px] border",
             pause
-              ? "border-danger/40 text-[color:var(--danger)]"
+              ? "border-danger/40 text-danger"
               : "border-primary/35 text-[color:var(--primary)]",
           )}
           aria-hidden
@@ -343,7 +343,7 @@ function BoardPauseInline({
         <p
           role="alert"
           data-testid="board-pause-error"
-          className="mt-1.5 text-ui-meta text-[color:var(--danger)]"
+          className="mt-1.5 text-ui-meta text-danger"
         >
           {error}
         </p>
@@ -578,7 +578,7 @@ function AgentActionInline({
           className={cn(
             "grid h-7 w-7 shrink-0 place-items-center rounded-[7px] border",
             action === "end"
-              ? "border-danger/40 text-[color:var(--danger)]"
+              ? "border-danger/40 text-danger"
               : "border-border text-muted-foreground",
           )}
           aria-hidden

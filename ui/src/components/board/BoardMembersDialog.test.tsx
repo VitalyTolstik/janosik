@@ -457,6 +457,38 @@ describe("BoardMembersPanel (TASK-35)", () => {
     }
   });
 
+  it("applies an hour selected with the pointer from the member expiry panel", async () => {
+    const expiresAt = new Date();
+    expiresAt.setDate(expiresAt.getDate() + 2);
+    expiresAt.setHours(12, 0, 0, 0);
+    vi.spyOn(api, "listMembers").mockResolvedValue([
+      ADMIN,
+      { ...MEMBER, role: "VIEWER", expiresAt: expiresAt.getTime() },
+    ]);
+    const update = vi.spyOn(api, "updateMember").mockResolvedValue({
+      ...MEMBER,
+      role: "VIEWER",
+      expiresAt: expiresAt.getTime(),
+    });
+    renderPanel(true);
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: /^Access until — quiet@example\.com\b/,
+      }),
+    );
+    fireEvent.click(await screen.findByTestId("due-date-time"));
+    const time = screen.getByTestId("expiry-time-panel");
+    const hour = time.querySelector('[data-value="13"]');
+    expect(hour).not.toBeNull();
+    fireEvent.click(hour!);
+    expiresAt.setHours(13);
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith("board-1", "user-2", {
+        expiresAt: expiresAt.toISOString(),
+      }),
+    );
+  });
+
   it("locks demote/remove for the last ADMIN with a reason", async () => {
     vi.spyOn(api, "listMembers").mockResolvedValue([ADMIN]);
 

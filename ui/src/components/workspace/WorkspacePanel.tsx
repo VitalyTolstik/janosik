@@ -53,6 +53,7 @@ interface WorkspacePanelProps {
   /** Let the child own the scrollport instead of the panel chrome. */
   fill?: boolean;
   onScrollRef?: RefObject<HTMLDivElement>;
+  scrollClassName?: string;
   children: ReactNode;
   /** A nested screen can replace the content and receive initial focus. */
   viewKey?: string;
@@ -116,6 +117,7 @@ export function WorkspacePanel({
   flush,
   fill,
   onScrollRef,
+  scrollClassName,
   children,
   viewKey,
   initialFocusRef,
@@ -420,6 +422,7 @@ export function WorkspacePanel({
         className={cn(
           "workspace-panel-scroll",
           fill && "workspace-panel-scroll--fill",
+          scrollClassName,
         )}
         data-workspace-scroll={fill ? undefined : "self"}
         tabIndex={focusableScroll ? 0 : undefined}

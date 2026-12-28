@@ -98,8 +98,12 @@ export function BoardMenu({
   const shortcutsFromMenu = useRef(false);
   const searchFromMenu = useRef(false);
   const boardActionFromMenu = useRef<string | null>(null);
+  const dataPanelFromMenu = useRef<(() => void) | null>(null);
   const peopleFromMenu = useRef<PeopleDialog | null>(null);
   const { openPanel } = useWorkspacePanel();
+  const openDataPanelAfterMenu = (open: () => void) => {
+    dataPanelFromMenu.current = open;
+  };
 
   const openShortcutsFromMenu = () => {
     shortcutsFromMenu.current = true;
@@ -185,6 +189,13 @@ export function BoardMenu({
           // so the last rows stay reachable.
           className="w-60 max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto"
           onCloseAutoFocus={(event) => {
+            const openDataPanel = dataPanelFromMenu.current;
+            dataPanelFromMenu.current = null;
+            if (openDataPanel !== null) {
+              event.preventDefault();
+              openDataPanel();
+              return;
+            }
             const actionLocationKey = boardActionFromMenu.current;
             boardActionFromMenu.current = null;
             if (actionLocationKey === location.key && boardAction) {
@@ -319,7 +330,11 @@ export function BoardMenu({
               >
                 {t("data.tooltip")}
               </DropdownMenuLabel>
-              <DataMenuItems menu={data} includeArchive={false} />
+              <DataMenuItems
+                menu={data}
+                includeArchive={false}
+                openAfterMenu={openDataPanelAfterMenu}
+              />
             </>
           ) : (
             <DropdownMenuSub
@@ -335,7 +350,11 @@ export function BoardMenu({
                 {t("data.tooltip")}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-64">
-                <DataMenuItems menu={data} includeArchive={false} />
+                <DataMenuItems
+                  menu={data}
+                  includeArchive={false}
+                  openAfterMenu={openDataPanelAfterMenu}
+                />
               </DropdownMenuSubContent>
             </DropdownMenuSub>
           )}
@@ -345,7 +364,9 @@ export function BoardMenu({
               <DropdownMenuItem
                 className="max-lg:h-11"
                 data-testid="board-menu-archive"
-                onClick={() => data.setArchiveOpen(true)}
+                onSelect={() =>
+                  openDataPanelAfterMenu(() => data.setArchiveOpen(true))
+                }
               >
                 <Archive className="h-4 w-4" />
                 {data.archivedCount > 0

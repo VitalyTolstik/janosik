@@ -1680,7 +1680,7 @@ export function AgentsPage({ embedded = false }: { embedded?: boolean } = {}) {
           (approvalQueue.error || pending.error) &&
           !(state.error && state.rows.length === 0) ? (
             <div
-              className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-ui-body text-[color:var(--agent-tone-warning)]"
+              className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-ui-body text-(--chip-warning)"
               data-testid="agents-approvals-error"
               role="alert"
             >

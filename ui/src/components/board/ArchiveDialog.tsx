@@ -344,7 +344,7 @@ function ArchiveContent({
           )}
         </div>
       )}
-      {archived.length > 0 ? (
+      {archived.length > 0 || query !== "" ? (
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <Input
@@ -587,7 +587,7 @@ function ArchiveContent({
                   {canManage ? (
                     confirming ? (
                       <div
-                        className="mt-1 flex w-full min-w-0 items-center justify-end gap-0.5 lg:mt-0 lg:w-auto"
+                        className="flex w-full min-w-0 items-center justify-end gap-0.5"
                         onKeyDown={(event) => {
                           if (event.key !== "Escape") return;
                           event.preventDefault();
@@ -606,6 +606,11 @@ function ArchiveContent({
                           disabled={busy}
                           onClick={() => {
                             rowDeleteOpener.current = null;
+                            const nextFocus =
+                              archived.length > 1 || query !== ""
+                                ? searchRef.current
+                                : titleRef.current;
+                            nextFocus?.focus({ preventScroll: true });
                             setConfirmDeleteId(null);
                             void dispatch(
                               bulkAction("delete", board.id, card.id),

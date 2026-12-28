@@ -53,9 +53,14 @@ describe("LabelPicker", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "New label" }));
     await userEvent.type(screen.getByPlaceholderText("Label name"), "Feature");
+    const swatch = screen.getByRole("button", { name: "Red", pressed: false });
+    swatch.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(swatch).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getAllByRole("button", { pressed: true })).toEqual([swatch]);
     await userEvent.click(screen.getByRole("button", { name: "Create" }));
 
-    expect(onCreate).toHaveBeenCalledWith("Feature", "brand");
+    expect(onCreate).toHaveBeenCalledWith("Feature", "red");
   });
 
   it("deletes a label after the inline confirmation", async () => {
