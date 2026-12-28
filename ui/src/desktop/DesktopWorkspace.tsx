@@ -210,6 +210,8 @@ function Workspace() {
   const { address, routePanel, back, workspaceSearch } =
     useWorkspaceNavigation(board);
   const navigate = useNavigate();
+  const selectingBoard =
+    !board && boards.some(({ archivedAt }) => archivedAt === undefined);
   if (syncStatus === "loading") return <BoardShellSkeleton />;
   if (syncStatus === "error" || syncStatus === "maintenance") {
     return <DesktopStart onRetry={() => window.location.reload()} />;
@@ -224,7 +226,7 @@ function Workspace() {
     <>
       <WorkspaceRouteGuard />
       <EmbeddedImagePanel />
-      <header className="flex h-14 shrink-0 items-center gap-1.5 border-b bg-background px-2 sm:gap-3 sm:px-4">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-1.5 border-b bg-background px-2 py-1 sm:h-14 sm:flex-nowrap sm:gap-3 sm:px-4 sm:py-0">
         <Link className="group" to={routes.home} aria-label="Janosik">
           <BrandMark />
         </Link>
@@ -232,7 +234,7 @@ function Workspace() {
           {board && <BoardTitle />}
           <BoardSwitcher />
         </div>
-        <div className="ml-auto flex shrink-0 items-center gap-1 lg:gap-2">
+        <div className="ml-auto flex max-w-full items-center gap-1 max-sm:w-full max-sm:flex-wrap max-sm:justify-end sm:shrink-0 lg:gap-2">
           {board &&
             board.archivedAt === undefined &&
             roleOf(board.id) === "ADMIN" && (
@@ -307,6 +309,7 @@ function Workspace() {
           icon={inbox ? Inbox : Bot}
           testId={inbox ? "inbox-workspace-panel" : "desktop-agents-panel"}
           preserveWhenNested
+          avoidToastOverlap={agents}
           flush
           fill
         >
@@ -332,7 +335,7 @@ function Workspace() {
         </div>
       ) : (
         <p className="m-auto text-sm text-muted-foreground" role="status">
-          {t("desktop.empty")}
+          {t(selectingBoard ? "sync.loading" : "desktop.empty")}
         </p>
       )}
     </BoardWorkspace>
@@ -367,7 +370,7 @@ export default function DesktopWorkspace({ owner }: { owner: AuthUserDto }) {
         <ToastProvider>
           <TooltipProvider delayDuration={150}>
             <AuthContext.Provider value={auth}>
-              <div className="flex h-dvh flex-col overflow-hidden bg-background text-foreground">
+              <div className="flex h-dvh flex-col overflow-clip bg-background text-foreground">
                 <RouterProvider router={router} />
               </div>
             </AuthContext.Provider>

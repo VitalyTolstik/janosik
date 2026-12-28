@@ -330,6 +330,35 @@ it("uses a single authenticated blob for the inline editor and lightbox until th
   await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith(url));
 });
 
+it("reopens unused uploads and focuses the same image after leaving its preview", async () => {
+  const server = fixture();
+  const user = userEvent.setup();
+  trackBlobUrls();
+  await openDesktop(async (input, init) => {
+    const url = new URL(String(input));
+    if (url.pathname === files)
+      return Response.json(url.searchParams.has("detached") ? [photo] : []);
+    if (url.pathname === `${media}${photo.id}/content`)
+      return new Response(new Blob(["png"], { type: "image/png" }));
+    return server.handle(input, init);
+  });
+  await user.click(screen.getByTestId("card-title"));
+  const original = within(await desktopPanel());
+  await user.click(await original.findByText(/Unused uploads/u));
+  await user.click(original.getByRole("button", { name: photo.fileName }));
+  const preview = within(await desktopPanel("attachment-panel"));
+  expect(await preview.findByAltText(photo.fileName)).toBeVisible();
+  await user.click(preview.getByRole("button", { name: "Back" }));
+
+  const returned = within(await desktopPanel());
+  await waitFor(() =>
+    expect(returned.getByTestId("card-detached-attachments")).toHaveAttribute(
+      "open",
+    ),
+  );
+  expect(returned.getByRole("button", { name: photo.fileName })).toHaveFocus();
+});
+
 it("opens video by id only on a user click, including a real markdown directive", async () => {
   const server = fixture();
   const user = userEvent.setup();

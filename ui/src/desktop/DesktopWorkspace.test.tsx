@@ -39,6 +39,87 @@ it("keeps ordinary card navigation and hides new-tab actions in both Lite menus"
   ).toBeNull();
 });
 
+it("keeps checklist history unchanged when leaving an unedited title", async () => {
+  const server = fixture();
+  server.boards.get("b")!.cards.task.checklists = [
+    { id: "list", title: "Original list", items: [] },
+  ];
+  await openDesktop(server.handle);
+  const user = userEvent.setup();
+  await user.click(screen.getByTestId("card-title"));
+  const panel = within(await desktopPanel());
+  const edit = async () => {
+    await user.click(panel.getByRole("button", { name: "Checklist actions" }));
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Rename checklist" }),
+    );
+    return panel.findByDisplayValue("Original list");
+  };
+  const commands = () =>
+    server.requests.filter(
+      ({ method, path }) => method === "POST" && path.endsWith("/commands"),
+    );
+
+  expect(await edit()).toHaveFocus();
+  await user.tab();
+  expect(panel.queryByDisplayValue("Original list")).toBeNull();
+  expect(commands()).toHaveLength(0);
+
+  const input = await edit();
+  await user.clear(input);
+  await user.type(input, "Renamed list{Enter}");
+  await waitFor(() =>
+    expect(server.boards.get("b")?.cards.task.checklists?.[0].title).toBe(
+      "Renamed list",
+    ),
+  );
+  expect(commands()).toHaveLength(1);
+});
+
+it("returns focus to the card action opener when cancelling epic creation", async () => {
+  const server = fixture();
+  const user = userEvent.setup();
+  await openDesktop(server.handle);
+  const title = screen.getByTestId("card-title");
+  const opener = title.closest<HTMLElement>("[tabindex]");
+  fireEvent.contextMenu(title);
+  fireEvent.click(await screen.findByTestId("ctx-epic-trigger"));
+  const menu = within(await screen.findByTestId("ctx-epic-content"));
+  fireEvent.click(menu.getByRole("menuitem", { name: /Epic/ }));
+  const form = within(await screen.findByRole("dialog", { name: "New epic" }));
+  await user.click(form.getByRole("button", { name: "Cancel" }));
+
+  expect(screen.queryByRole("dialog", { name: "New epic" })).toBeNull();
+  expect(opener).toHaveFocus();
+  expect(
+    server.requests.some(
+      ({ method, path }) => method === "POST" && path.endsWith("/commands"),
+    ),
+  ).toBe(false);
+});
+
+it("boots a board without rendering the empty profile message during board selection", async () => {
+  const messages: string[] = [];
+  const changed = new MutationObserver((records) => {
+    for (const record of records) {
+      for (const node of record.addedNodes) {
+        if (node.textContent?.includes("No local boards yet."))
+          messages.push(node.textContent);
+      }
+    }
+  });
+  changed.observe(document.body, { childList: true, subtree: true });
+  try {
+    await openDesktop(fixture().handle);
+    expect(await screen.findByTestId("card-title")).toHaveTextContent(
+      "Local task",
+    );
+    expect(messages).toEqual([]);
+  } finally {
+    changed.disconnect();
+  }
+});
+
 it("opens Recently deleted from the workspace and restores a board item over the local transport", async () => {
   const server = fixture();
   const paths: string[] = [];

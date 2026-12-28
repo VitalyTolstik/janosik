@@ -211,7 +211,7 @@ async fn card_snapshot<'a>(
     Ok((snapshot_in(tx, principal, &board).await?, board))
 }
 
-async fn snapshot_in<'a>(
+pub(super) async fn snapshot_in<'a>(
     tx: Transaction<'a, Sqlite>,
     principal: &Principal,
     id: &str,

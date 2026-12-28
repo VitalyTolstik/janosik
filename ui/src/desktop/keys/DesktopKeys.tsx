@@ -7,7 +7,11 @@ import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
 import { useBoard } from "@/store/BoardContext";
-import { desktopMcpEndpointChanged, desktopMcpUrl } from "../transport";
+import {
+  DESKTOP_TOKEN_PAUSE_EVENT,
+  desktopMcpEndpointChanged,
+  desktopMcpUrl,
+} from "../transport";
 import { KeyDialog } from "./KeyDialog";
 import { KeyRow } from "./KeyRow";
 import { McpSetup } from "./McpSetup";
@@ -44,8 +48,11 @@ export function DesktopKeys() {
   }, []);
 
   useEffect(() => {
-    void refresh();
+    const reload = () => void refresh();
+    reload();
+    window.addEventListener(DESKTOP_TOKEN_PAUSE_EVENT, reload);
     return () => {
+      window.removeEventListener(DESKTOP_TOKEN_PAUSE_EVENT, reload);
       request.current++;
     };
   }, [refresh]);

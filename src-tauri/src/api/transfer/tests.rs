@@ -34,6 +34,68 @@ fn repack(bytes: &[u8], change: impl FnOnce(&mut Value)) -> Vec<u8> {
 }
 
 #[tokio::test]
+async fn native_save_writes_both_importable_formats_without_overwriting_profile_files() -> Test {
+    let profile = tempdir()?;
+    let destination = tempdir()?;
+    let s = Site::new(profile.path()).await;
+    data(
+        s.send(with(s.owner(), &add(&s, 0, "native-file-card").await))
+            .await,
+        200,
+    )
+    .await;
+    let mut upload = s.owner();
+    *upload.uri_mut() = "/api/v1/cards/native-file-card/attachments".parse()?;
+    upload.headers_mut().insert(
+        header::CONTENT_TYPE,
+        "multipart/form-data; boundary=TEST".parse()?,
+    );
+    *upload.body_mut() = Body::from(concat!(
+        "--TEST\r\nContent-Disposition: form-data; name=\"file\"; filename=\"note.txt\"\r\n",
+        "Content-Type: text/plain\r\n\r\nlocal notes\r\n--TEST--\r\n"
+    ));
+    data(s.send(upload).await, 201).await;
+
+    for (local, name, key) in [
+        (true, "board.janosik", "save-archive"),
+        (false, "board.json", "save-json"),
+    ] {
+        let target = destination.path().join(name);
+        native::persist_export(s.profile.clone(), &s.board, &target, local)
+            .await
+            .unwrap();
+        let bytes = std::fs::read(&target)?;
+        let imported = data(s.send(submit(s.owner(), bytes, local, key)).await, 201).await;
+        assert_eq!(
+            imported[0]["columns"][0]["cardIds"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(files(&s), 2);
+    }
+    let protected = s.profile.root().join("protected.json");
+    std::fs::write(&protected, "before")?;
+    assert!(matches!(
+        native::persist_export(s.profile.clone(), &s.board, &protected, false).await,
+        Err(SaveError::Unavailable)
+    ));
+    assert_eq!(std::fs::read_to_string(protected)?, "before");
+
+    let missing_parent = destination.path().join("missing/board.json");
+    assert!(
+        native::persist_export(s.profile.clone(), &s.board, &missing_parent, false)
+            .await
+            .is_err()
+    );
+    assert!(!missing_parent.exists());
+    assert_eq!(std::fs::read_dir(destination.path())?.count(), 2);
+    s.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn local_copy_checks_integrity_rolls_back_media_and_reopens_new_ids() -> Test {
     let root = tempdir()?;
     let s = Site::new(root.path()).await;

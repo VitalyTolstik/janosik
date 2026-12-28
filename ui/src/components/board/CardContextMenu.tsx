@@ -153,6 +153,7 @@ export function CardContextMenu({
     null,
   );
   const triggerRef = useRef<HTMLDivElement>(null);
+  const epicOpener = useRef<HTMLElement | null>(null);
   const menuFinalFocus = useCallback(
     () =>
       anchor instanceof HTMLElement
@@ -225,6 +226,7 @@ export function CardContextMenu({
               });
             }}
             onNewEpic={(submit) => {
+              epicOpener.current = menuFinalFocus();
               setOpen(false);
               setNewEpic(() => submit);
             }}
@@ -235,6 +237,7 @@ export function CardContextMenu({
       {newEpic && !readOnly ? (
         <NewAssignmentEpicDialog
           returnFocus={returnFocus}
+          returnFocusRef={epicOpener}
           onClose={() => setNewEpic(null)}
           onSubmit={(title) => {
             setNewEpic(null);

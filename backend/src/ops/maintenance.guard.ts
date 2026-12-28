@@ -25,9 +25,11 @@ export class MaintenanceGuard implements CanActivate {
 
     const { mode, message } = await this.ops.maintenance();
     if (!mode) return true;
+    const notice = message?.trim() || undefined;
     throw new ServiceUnavailableException({
-      details: { reason: "maintenance" },
-      message: message?.trim() ? message : "The service is under maintenance",
+      details: { reason: "maintenance", ...(notice && { notice }) },
+      message:
+        notice === undefined ? "The service is under maintenance" : message,
     });
   }
 }

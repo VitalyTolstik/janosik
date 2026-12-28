@@ -795,6 +795,7 @@ function CardEditor({
   // Title grows with its content (Jira-style) instead of reserving three
   // blank rows: one line at rest, a scrollbar past four rows.
   const titleRef = useRef<HTMLTextAreaElement | null>(null);
+  const titleReceivedFocus = useRef(false);
   // Local title draft (TASK-150, C8): keystrokes stay here, the store sees
   // one quietly-stamped write after an idle gap (or on blur/close), so typing
   // the title no longer re-renders the description editor.
@@ -1630,7 +1631,13 @@ function CardEditor({
               onBlur={() => {
                 if (!readOnly) flushTitle();
               }}
-              onFocus={(e) => e.target.select()}
+              onFocus={(event) => {
+                // WebView2 can send a late focus event after the native
+                // resume handler has restored the editor's saved range.
+                if (!localTransport || !titleReceivedFocus.current)
+                  event.currentTarget.select();
+                titleReceivedFocus.current = true;
+              }}
               rows={1}
               className="col-start-1 row-start-1 min-h-10 min-w-0 resize-none break-words border-transparent bg-transparent px-2 text-xl font-semibold shadow-none focus-visible:ring-0 focus-visible:ring-offset-0"
               placeholder={t("card.titlePlaceholder")}

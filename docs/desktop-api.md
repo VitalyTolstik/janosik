@@ -1,6 +1,6 @@
 # Desktop API coverage
 
-The desktop target keeps **94** of the **243** Web method/path pairs. The local router mounts **86** operations. The renderer permits **69** of the 86. **8** target operations are missing. All **149** excluded pairs are absent from the local router and blocked by the renderer.
+The desktop target keeps **94** of the **243** Web method/path pairs. The local router mounts **86** operations. The renderer permits **70** of the 86. **8** target operations are missing. All **149** excluded pairs are absent from the local router and blocked by the renderer.
 
 The Web contract column shows the operation ID, authentication alternatives and response status codes from [OpenAPI](../contracts/openapi.yaml). It covers 118 pairs across both tables. `Nest` means the path exists only in a [Web controller](../backend/src). The tables omit the common `/api/v1` prefix. Parameter names are interchangeable for matching. Methods and literal segments must agree.
 
@@ -65,7 +65,7 @@ The following references identify test coverage and remaining manual checks. Rel
 
 | Method | Path | Profile | Web contract | Axum module | Renderer |
 | --- | --- | --- | --- | --- | --- |
-| GET | `/boards/{boardId}/activity` | REST | listBoardActivity · UI + PAT · 200, 400, 401, 403, 404, 429 | reads/mod.rs | no |
+| GET | `/boards/{boardId}/activity` | REST | listBoardActivity · UI + PAT · 200, 400, 401, 403, 404, 429 | reads/mod.rs | yes |
 | GET | `/cards/{cardId}/activity` | REST | listCardActivity · UI + PAT · 200, 400, 401, 403, 404, 429 | reads/mod.rs | yes |
 | POST | `/agents/pause-all` | REST | pauseAllAgentTokens · UI · 200, 401, 403, 429 | tokens.rs | yes |
 | POST | `/agents/resume-all` | REST | resumeAllAgentTokens · UI · 200, 401, 403, 409, 429 | tokens.rs | yes |

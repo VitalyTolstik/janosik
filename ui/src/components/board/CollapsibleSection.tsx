@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type HTMLAttributes, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -19,6 +19,10 @@ interface CollapsibleSectionProps {
   testId?: string;
   /** Extra classes for the content wrapper (border, padding, gap). */
   contentClassName?: string;
+  contentDragHandlers?: Pick<
+    HTMLAttributes<HTMLDivElement>,
+    "onDragOver" | "onDrop"
+  >;
   children: ReactNode;
 }
 
@@ -40,6 +44,7 @@ export function CollapsibleSection({
   action,
   testId,
   contentClassName,
+  contentDragHandlers,
   children,
 }: CollapsibleSectionProps) {
   const [open, setOpen] = useState(defaultExpanded);
@@ -77,7 +82,11 @@ export function CollapsibleSection({
         {action}
       </div>
 
-      {isOpen ? <div className={contentClassName}>{children}</div> : null}
+      {isOpen ? (
+        <div className={contentClassName} {...contentDragHandlers}>
+          {children}
+        </div>
+      ) : null}
     </section>
   );
 }
