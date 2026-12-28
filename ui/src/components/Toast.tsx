@@ -229,7 +229,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         }
       }
       const protectedPanel = document.querySelector<HTMLElement>(
-        "[data-workspace-contain-focus]:not([hidden])",
+        "[data-workspace-avoid-toast]:not([hidden])",
       );
       const panelBounds = protectedPanel?.getBoundingClientRect();
       const leftRoom = panelBounds?.width
@@ -310,7 +310,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       subtree: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["class", "style", "lang", "dir"],
+      attributeFilter: ["class", "style", "lang", "dir", "hidden"],
     });
     window.addEventListener("resize", schedule);
     window.addEventListener("scroll", schedule, true);
@@ -366,6 +366,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         ref={regionRef}
+        data-workspace-keep-open=""
         // The measured header + board toolbar keep the stack below real
         // controls; the sheet adds its own header inset when open. The
         // stack scrolls inside the short-viewport cap, so its last card and X

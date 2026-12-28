@@ -383,17 +383,27 @@ export function CardAttachments({
   const revealedFocusRef = useRef<string | null>(null);
   useEffect(() => {
     if (!focusId || !loaded || revealedFocusRef.current === focusId) return;
-    const row = Array.from(
-      listRef.current?.querySelectorAll<HTMLElement>("[data-attachment-id]") ??
-        [],
-    ).find((element) => element.dataset.attachmentId === focusId);
+    const row = [
+      ...(listRef.current?.querySelectorAll<HTMLElement>(
+        "[data-attachment-id]",
+      ) ?? []),
+      ...(detachedListRef.current?.querySelectorAll<HTMLElement>(
+        "[data-attachment-id]",
+      ) ?? []),
+    ].find((element) => element.dataset.attachmentId === focusId);
     if (!row) return;
     // Mark only a successful reveal: a later refresh can still bring the
     // target, while a found row must not be scrolled to twice.
     revealedFocusRef.current = focusId;
+    const bin = detachedRef.current;
+    if (bin?.contains(row)) bin.open = true;
     row.scrollIntoView?.({ block: "center" });
-    row.focus?.({ preventScroll: true });
-  }, [focusId, loaded, items.length]);
+    const target =
+      row.querySelector<HTMLButtonElement>(
+        'button[data-testid="card-detached-file-name"]',
+      ) ?? row;
+    target.focus({ preventScroll: true });
+  }, [focusId, loaded, items.length, detachedItems.length]);
 
   const load = useCallback(async () => {
     if (!serverMode) return;
@@ -929,6 +939,8 @@ export function CardAttachments({
                   key={attachment.id}
                   className="flex flex-wrap items-center gap-2 py-1 max-lg:gap-y-1"
                   data-testid="card-detached-attachment-row"
+                  data-attachment-id={attachment.id}
+                  tabIndex={attachment.id === focusId ? -1 : undefined}
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-2">
                     <AttachmentPreview attachment={attachment} />

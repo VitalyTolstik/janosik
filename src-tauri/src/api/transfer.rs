@@ -1,17 +1,24 @@
 //! Owner-only single-board transfer. A successful import creates a new board.
 //! Loading, inspecting and staging bytes never holds the SQLite writer.
 mod archive;
+mod native;
 mod source;
 #[cfg(test)]
 mod tests;
 
-use super::{access::Principal, comments::idempotency_key, reads::snapshot, AppState};
+use super::{
+    access::Principal,
+    comments::idempotency_key,
+    reads::{snapshot, snapshot_in},
+    AppState,
+};
 use crate::{
     db::writer::{
         transfer::{Attachment, Comment, Envelope, Import, Stored},
         WriteError,
     },
     media,
+    profile::Profile,
 };
 use axum::{
     body::{Body, Bytes, HttpBody},
@@ -30,6 +37,7 @@ use std::{sync::Arc, time::Duration};
 use tokio::{io::AsyncWriteExt, sync::Semaphore};
 use tokio_util::io::ReaderStream;
 
+pub(crate) use native::{save_board_file, SaveError};
 pub(super) use source::aggregate;
 
 const MAX_MANIFEST: usize = 12 * 1024 * 1024;
@@ -91,6 +99,27 @@ fn free(state: &AppState) -> Result<u64, WriteError> {
     fs2::available_space(state.profile.root()).map_err(|_| WriteError::FileIo)
 }
 
+async fn export_source(
+    profile: &Profile,
+    principal: &Principal,
+    board: &str,
+    local: bool,
+) -> Result<(source::Source, Vec<u8>), WriteError> {
+    let mut snap = snapshot_in(profile.pool.begin().await?, principal, board).await?;
+    let source = source::collect(&mut snap.tx, board, local).await?;
+    snap.tx.commit().await?;
+    let header = if local {
+        serde_json::to_vec(&source.bundle)
+    } else {
+        serde_json::to_vec(&source.bundle.data)
+    }
+    .map_err(|_| WriteError::Corrupt)?;
+    if header.len() > MAX_MANIFEST {
+        return Err(WriteError::TooLarge);
+    }
+    Ok((source, header))
+}
+
 async fn export(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
@@ -106,18 +135,7 @@ async fn export(
         _ => return Err(WriteError::InvalidField("attachments")),
     };
     let permit = slot.try_acquire_owned().map_err(|_| WriteError::Busy)?;
-    let mut snap = snapshot(&state, &principal, &board).await?;
-    let source = source::collect(&mut snap.tx, &board, local).await?;
-    snap.tx.commit().await?;
-    let header = if local {
-        serde_json::to_vec(&source.bundle)
-    } else {
-        serde_json::to_vec(&source.bundle.data)
-    }
-    .map_err(|_| WriteError::Corrupt)?;
-    if header.len() > MAX_MANIFEST {
-        return Err(WriteError::TooLarge);
-    }
+    let (source, header) = export_source(&state.profile, &principal, &board, local).await?;
     if !local {
         return Ok((
             [

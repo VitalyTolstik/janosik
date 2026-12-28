@@ -98,6 +98,7 @@ pub fn run() {
         .on_window_event(tray::window_event)
         .invoke_handler(tauri::generate_handler![
             window::desktop_bootstrap,
+            window::desktop_save_board_file,
             window::open_video,
             shutdown::desktop_listen,
             shutdown::desktop_action,

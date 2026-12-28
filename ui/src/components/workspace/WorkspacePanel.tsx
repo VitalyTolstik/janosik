@@ -39,6 +39,8 @@ interface WorkspacePanelProps {
   closeRef?: RefObject<HTMLButtonElement>;
   /** Keep Tab in this workflow and reserve its header from toast overlap. */
   containFocus?: boolean;
+  /** Reserve space beside this panel without trapping keyboard focus. */
+  avoidToastOverlap?: boolean;
   preserveWhenNested?: boolean;
   dismissOnOutside?: boolean;
   /** Opt-in keyboard access for panels whose own content has no tab stops. */
@@ -104,6 +106,7 @@ export function WorkspacePanel({
   closeTestId,
   closeRef,
   containFocus,
+  avoidToastOverlap,
   preserveWhenNested,
   dismissOnOutside = role !== "dialog",
   focusableScroll,
@@ -339,6 +342,9 @@ export function WorkspacePanel({
       aria-labelledby={ariaLabel ? undefined : titleId}
       data-workspace-panel=""
       data-workspace-contain-focus={containFocus ? "" : undefined}
+      data-workspace-avoid-toast={
+        containFocus || avoidToastOverlap ? "" : undefined
+      }
       hidden={suspended}
       onFocusCapture={(event) => {
         if (event.target instanceof HTMLElement)

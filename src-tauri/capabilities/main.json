@@ -6,6 +6,7 @@
   "permissions": [
     "allow-bootstrap",
     "allow-open-video",
+    "allow-save-board",
     "allow-desktop-lifecycle",
     "notification:allow-is-permission-granted"
   ]

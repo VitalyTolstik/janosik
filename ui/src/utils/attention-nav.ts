@@ -27,7 +27,7 @@ export interface AttentionLinkTarget {
 
 /** Fields attentionTarget reads; `cardState`/`boardArchived` are INBOX-11. */
 export interface AttentionTargetItem {
-  type: AttentionNotificationDto["type"];
+  type: AttentionNotificationDto["type"] | "card.due";
   boardId: string | null;
   data: Record<string, unknown> | null;
   cardId?: string | null;
@@ -140,6 +140,7 @@ export function attentionTarget(
   if (
     item.type === "agent.blocked" ||
     item.type === "agent.needs_human" ||
+    item.type === "card.due" ||
     item.type === "claim.expired" ||
     item.type === "comment.mention"
   ) {
@@ -150,7 +151,7 @@ export function attentionTarget(
     // An archived board is read-only but still reachable through the explicit
     // card deep link that `BoardContext` permits.
     const commentId =
-      item.type === "claim.expired"
+      item.type === "claim.expired" || item.type === "card.due"
         ? null
         : stringField(item.data, "commentId");
     if (boardArchived) {

@@ -13,7 +13,7 @@ pub(crate) struct Filter {
 }
 
 const DTO: &str = r#"
-json_object('id',r.id,'boardId',r.boardId,'cardId',r.cardId,
+json_patch(json_object('id',r.id,'boardId',r.boardId,'cardId',r.cardId,
     'requestedBy',r.requestedBy,'requestedByTokenId',r.requestedByTokenId,
     'agentSessionId',r.agentSessionId,'kind',r.kind,'actionType',r.actionType,
     'summary',r.summary,'risk',r.risk,'planHash',r.planHash,
@@ -21,7 +21,13 @@ json_object('id',r.id,'boardId',r.boardId,'cardId',r.cardId,
                   THEN 'expired' ELSE r.status END,
     'expiresAt',r.expiresAt,'decidedBy',r.decidedBy,'decidedAt',r.decidedAt,
     'decisionComment',r.decisionComment,'runId',r.runId,'consumedAt',r.consumedAt,
-    'createdAt',r.createdAt)
+    'createdAt',r.createdAt), json_object('cardIssueKey',k.issueKey))
+"#;
+
+const APPROVAL_WITH_CARD: &str = r#"
+FROM ApprovalRequest r
+LEFT JOIN Card k ON k.id=r.cardId AND k.deletedAt IS NULL
+  AND EXISTS(SELECT 1 FROM [Column] c WHERE c.id=k.columnId AND c.boardId=r.boardId)
 "#;
 
 fn invalid_status(status: &str) -> bool {
@@ -74,12 +80,12 @@ pub(crate) async fn list(
     {
         return Err(WriteError::Invalid);
     }
-    let sql = format!("SELECT {DTO} FROM ApprovalRequest r WHERE boardId=?1
-        AND (?2 IS NULL OR requestedByTokenId=?2)
-        AND (?4 IS NULL OR CASE WHEN status IN ('pending','approved') AND expiresAt<=?3 THEN 'expired'
-                               ELSE status END = ?4)
-        AND (?5 IS NULL OR kind=?5) AND (?6 IS NULL OR cardId=?6)
-        ORDER BY createdAt DESC,id DESC LIMIT ?7");
+    let sql = format!("SELECT {DTO} {APPROVAL_WITH_CARD} WHERE r.boardId=?1
+        AND (?2 IS NULL OR r.requestedByTokenId=?2)
+        AND (?4 IS NULL OR CASE WHEN r.status IN ('pending','approved') AND r.expiresAt<=?3 THEN 'expired'
+                               ELSE r.status END = ?4)
+        AND (?5 IS NULL OR r.kind=?5) AND (?6 IS NULL OR r.cardId=?6)
+        ORDER BY r.createdAt DESC,r.id DESC LIMIT ?7");
     Ok(
         sqlx::query_scalar::<_, Json<Value>>(sqlx::AssertSqlSafe(sql))
             .bind(board)
@@ -116,12 +122,10 @@ async fn row(
     now: i64,
 ) -> Result<Value, WriteError> {
     let sql = format!(
-        "SELECT {DTO},r.plan,k.issueKey FROM ApprovalRequest r
-        LEFT JOIN Card k ON k.id=r.cardId AND k.deletedAt IS NULL
-          AND EXISTS(SELECT 1 FROM [Column] c WHERE c.id=k.columnId AND c.boardId=r.boardId)
+        "SELECT {DTO},r.plan {APPROVAL_WITH_CARD}
         WHERE r.boardId=?1 AND (?2 IS NULL OR r.requestedByTokenId=?2) AND r.id=?4"
     );
-    let (Json(mut dto), Json(plan), key): (Json<Value>, Json<Value>, Option<String>) =
+    let (Json(mut dto), Json(plan)): (Json<Value>, Json<Value>) =
         sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(board)
             .bind(token)
@@ -130,9 +134,6 @@ async fn row(
             .fetch_optional(&mut *db)
             .await?
             .ok_or(WriteError::ApprovalNotFound)?;
-    if let Some(key) = key {
-        dto["cardIssueKey"] = json!(key);
-    }
     if dto["actionType"] == "DELETE_CARD" {
         if let Some(card) = dto["cardId"].as_str() {
             let impact: (i64,i64) = sqlx::query_as(
