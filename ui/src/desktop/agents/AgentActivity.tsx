@@ -7,7 +7,7 @@ import type {
 } from "@janosik/shared";
 import { ClipboardCheck, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api } from "@/api/client";
+import { api, ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { DialogFooter } from "@/components/ui/dialog";
@@ -24,6 +24,8 @@ import {
 } from "@/components/approvals/approval-ui";
 import { RunKindChip, RunStatusBadge } from "@/components/agents/run-ui";
 import { SessionStatusPill } from "@/components/agents/session-ui";
+import { needsNudge } from "@/components/agents/agent-model";
+import { StatusBadge } from "@/components/agents/status-badge";
 
 type Activity = {
   approvals: ApprovalRequestDto[];
@@ -34,6 +36,12 @@ type Activity = {
 type Review =
   | { type: "approval"; value: ApprovalRequestDto }
   | { type: "run"; value: RevertPreviewDto; commandId: string };
+type RequestScope = "policy" | "inspect" | "review";
+type RequestError = "failed" | "approvalConflict";
+
+function isApprovalConflict(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "approval_conflict";
+}
 
 export function AgentActivity({
   boardId,
@@ -46,7 +54,10 @@ export function AgentActivity({
   const { agentControl, activity } = useBoardLive();
   const [revision, refresh] = useState(0);
   const [view, setView] = useState<Activity>();
-  const [failed, setFailed] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [errors, setErrors] = useState<
+    Partial<Record<RequestScope, RequestError>>
+  >({});
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
   const [sessionAction, setSessionAction] = useState<{
@@ -54,6 +65,7 @@ export function AgentActivity({
     type: AgentSessionAction;
   }>();
   const pending = useRef(false);
+  const reviewOpener = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (!initialApproval || !/^[A-Za-z0-9_-]{1,128}$/u.test(initialApproval))
@@ -64,7 +76,8 @@ export function AgentActivity({
         if (current) setReview({ type: "approval", value });
       },
       () => {
-        if (current) setFailed(true);
+        if (current)
+          setErrors((previous) => ({ ...previous, inspect: "failed" }));
       },
     );
     return () => {
@@ -107,10 +120,10 @@ export function AgentActivity({
       ([approvals, sessions, runs, policy]) => {
         if (!current) return;
         setView({ approvals, sessions, runs, policy });
-        setFailed(false);
+        setLoadFailed(false);
       },
       () => {
-        if (current) setFailed(true);
+        if (current) setLoadFailed(true);
       },
     );
     return () => {
@@ -118,15 +131,27 @@ export function AgentActivity({
     };
   }, [boardId, revision]);
 
-  async function act(task: () => Promise<void>) {
+  function setRequestError(scope: RequestScope, error?: RequestError) {
+    setErrors((previous) => ({ ...previous, [scope]: error }));
+  }
+
+  function closeReview() {
+    setReview(null);
+    setRequestError("review");
+  }
+
+  async function act(scope: RequestScope, task: () => Promise<void>) {
     if (pending.current) return;
     pending.current = true;
     setBusy(true);
-    setFailed(false);
     try {
       await task();
-    } catch {
-      setFailed(true);
+      setRequestError(scope);
+    } catch (error) {
+      setRequestError(
+        scope,
+        isApprovalConflict(error) ? "approvalConflict" : "failed",
+      );
     } finally {
       pending.current = false;
       setBusy(false);
@@ -138,11 +163,23 @@ export function AgentActivity({
     value: ApprovalRequestDto,
     decision: "approve" | "reject",
   ) {
-    await api.decideApproval(boardId, value.id, {
-      decision,
-      planHash: value.planHash,
-    });
-    setReview(null);
+    try {
+      await api.decideApproval(boardId, value.id, {
+        decision,
+        planHash: value.planHash,
+      });
+      closeReview();
+    } catch (error) {
+      if (isApprovalConflict(error)) {
+        // The list refresh cannot replace the detail of the plan under review.
+        setRequestError("review", "approvalConflict");
+        const latest = await api
+          .getApproval(boardId, value.id)
+          .catch(() => undefined);
+        if (latest) setReview({ type: "approval", value: latest });
+      }
+      throw error;
+    }
   }
 
   return (
@@ -158,7 +195,7 @@ export function AgentActivity({
                   "move_to_done",
                 )}
                 onCheckedChange={(next) => {
-                  void act(async () => {
+                  void act("policy", async () => {
                     const requested =
                       view.policy.effective.requireApprovalFor.filter(
                         (key) => key !== "move_to_done",
@@ -188,12 +225,16 @@ export function AgentActivity({
             {t("desktop.agentWork.refresh")}
           </Button>
         </header>
-        {failed && (
-          <p role="alert" className="text-sm text-destructive">
-            {t("desktop.agentWork.error")}
-          </p>
+        {loadFailed && (
+          <RequestProblem>{t("desktop.agentWork.error")}</RequestProblem>
         )}
-        {!view && !failed && <p role="status">{t("common.loading")}</p>}
+        {errors.policy && (
+          <RequestProblem>{t("desktop.agentWork.policyError")}</RequestProblem>
+        )}
+        {errors.inspect && (
+          <RequestProblem>{t("desktop.agentWork.inspectError")}</RequestProblem>
+        )}
+        {!view && !loadFailed && <p role="status">{t("common.loading")}</p>}
         {view && (
           <>
             <Section
@@ -216,14 +257,15 @@ export function AgentActivity({
                     type="button"
                     variant="outline"
                     disabled={busy}
-                    onClick={() =>
-                      void act(async () =>
+                    onClick={(event) => {
+                      reviewOpener.current = event.currentTarget;
+                      void act("inspect", async () =>
                         setReview({
                           type: "approval",
                           value: await api.getApproval(boardId, row.id),
                         }),
-                      )
-                    }
+                      );
+                    }}
                   >
                     {t("desktop.agentWork.inspect")}
                   </Button>
@@ -243,7 +285,15 @@ export function AgentActivity({
                   <div className="min-w-0 flex-[1_1_7rem] truncate text-sm">
                     {row.name ?? row.clientName ?? row.id}
                   </div>
-                  <SessionStatusPill status={row.status} />
+                  {row.endedAt === null && needsNudge(row) ? (
+                    <StatusBadge
+                      status="stale"
+                      tone="warn"
+                      label={t("agents.status.stale")}
+                    />
+                  ) : (
+                    <SessionStatusPill status={row.status} />
+                  )}
                   {row.endedAt === null && (
                     <>
                       <Button
@@ -296,8 +346,9 @@ export function AgentActivity({
                       size="sm"
                       variant="outline"
                       disabled={busy}
-                      onClick={() =>
-                        void act(async () => {
+                      onClick={(event) => {
+                        reviewOpener.current = event.currentTarget;
+                        void act("inspect", async () => {
                           const value = await api.previewRunRevert(
                             boardId,
                             row.id,
@@ -307,8 +358,8 @@ export function AgentActivity({
                             value,
                             commandId: crypto.randomUUID(),
                           });
-                        })
-                      }
+                        });
+                      }}
                     >
                       {t("desktop.agentWork.previewRevert")}
                     </Button>
@@ -332,11 +383,13 @@ export function AgentActivity({
         <WorkspaceDialog
           open
           nested
+          containFocus
+          returnFocusRef={reviewOpener}
           testId="desktop-agent-review"
           contentClassName="min-w-0 space-y-4"
           onBeforeLeave={busy ? ({ cancel }) => cancel() : undefined}
           onOpenChange={(open) => {
-            if (!open && !pending.current) setReview(null);
+            if (!open && !pending.current) closeReview();
           }}
           icon={review.type === "approval" ? ClipboardCheck : Undo2}
           title={t(
@@ -350,10 +403,17 @@ export function AgentActivity({
               : "desktop.agentWork.revertDetails",
           )}
         >
-          {failed && (
-            <p role="alert" className="text-sm text-destructive">
-              {t("desktop.agentWork.error")}
-            </p>
+          {review.type === "approval" && (
+            <ApprovalStatusBadge status={review.value.status} />
+          )}
+          {errors.review && (
+            <RequestProblem>
+              {t(
+                errors.review === "approvalConflict"
+                  ? "desktop.agentWork.approvalConflict"
+                  : "desktop.agentWork.error",
+              )}
+            </RequestProblem>
           )}
           <pre
             className="max-h-[48vh] overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-3 text-xs"
@@ -374,7 +434,7 @@ export function AgentActivity({
               size="sm"
               variant="outline"
               disabled={busy}
-              onClick={() => setReview(null)}
+              onClick={closeReview}
             >
               {t("common.close")}
             </Button>
@@ -387,7 +447,7 @@ export function AgentActivity({
                     variant="outline"
                     disabled={busy}
                     onClick={() =>
-                      void act(() => decide(review.value, "reject"))
+                      void act("review", () => decide(review.value, "reject"))
                     }
                   >
                     {t("desktop.agentWork.reject")}
@@ -396,7 +456,7 @@ export function AgentActivity({
                     size="sm"
                     disabled={busy}
                     onClick={() =>
-                      void act(() => decide(review.value, "approve"))
+                      void act("review", () => decide(review.value, "approve"))
                     }
                   >
                     {t("desktop.agentWork.approve")}
@@ -409,11 +469,11 @@ export function AgentActivity({
                 variant="destructive"
                 disabled={busy}
                 onClick={() =>
-                  void act(async () => {
+                  void act("review", async () => {
                     await api.revertRun(boardId, review.value.run.id, {
                       commandId: review.commandId,
                     });
-                    setReview(null);
+                    closeReview();
                   })
                 }
               >
@@ -424,6 +484,17 @@ export function AgentActivity({
         </WorkspaceDialog>
       )}
     </div>
+  );
+}
+
+function RequestProblem({ children }: { children: ReactNode }) {
+  return (
+    <p
+      role="alert"
+      className="rounded-md border border-destructive/40 bg-surface p-3 text-sm text-foreground"
+    >
+      {children}
+    </p>
   );
 }
 

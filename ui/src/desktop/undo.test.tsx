@@ -43,7 +43,10 @@ afterEach(() => {
 const boardKey = "board:b";
 const dueDate = 1_800_000_000_000;
 
-async function openBoard(omitBoardVersionAt?: number) {
+async function openBoard(
+  omitBoardVersionAt?: number,
+  includeSecondCard = false,
+) {
   const board = emptyBoard("b", "Board");
   board.columns = [
     { id: "todo", title: "Todo", cardIds: ["task"], createdAt: 1 },
@@ -57,6 +60,10 @@ async function openBoard(omitBoardVersionAt?: number) {
     updatedAt: 2,
   };
   board.cards.task = task;
+  if (includeSecondCard) {
+    board.cards.other = { ...task, id: "other", title: "A first card" };
+    board.columns[0].cardIds.push("other");
+  }
   const server = new FakeServer([board]);
   const posts: CommandRequest[] = [];
   const request: typeof fetch = async (input, init) => {
@@ -79,6 +86,18 @@ async function openBoard(omitBoardVersionAt?: number) {
         body: JSON.stringify({
           ...command,
           action: { ...command.action, card: task, columnId: "todo" },
+        }),
+      };
+    }
+    if (command.action.type === "RESTORE_COLUMN_CARDS") {
+      init = {
+        ...init,
+        body: JSON.stringify({
+          ...command,
+          action: {
+            ...command.action,
+            cards: command.action.cardIds.map((id) => board.cards[id]),
+          },
         }),
       };
     }
@@ -134,6 +153,38 @@ function shortcut(redo = false) {
     shiftKey: redo,
   });
 }
+
+it("undoes and redoes sorting and bulk archive from the document surface", async () => {
+  const { result, server } = await openBoard(undefined, true);
+  const order = () => server.boards.get("b")?.columns[0].cardIds;
+  const press = (redo = false) =>
+    fireEvent.keyDown(document.body, {
+      key: "z",
+      code: "KeyZ",
+      ctrlKey: true,
+      shiftKey: redo,
+    });
+  const expectOrder = (ids: string[]) =>
+    waitFor(() => expect(order()).toEqual(ids));
+
+  await act(async () => {
+    await result.current.sortColumn("todo", "title");
+  });
+  await expectOrder(["other", "task"]);
+  press();
+  await expectOrder(["task", "other"]);
+  press(true);
+  await expectOrder(["other", "task"]);
+
+  await act(async () => {
+    await result.current.archiveColumnCards("todo");
+  });
+  await expectOrder([]);
+  press();
+  await expectOrder(["other", "task"]);
+  press(true);
+  await expectOrder([]);
+});
 
 function changeTitleElsewhere(server: FakeServer) {
   server.advanceRevision("b", (board) => {

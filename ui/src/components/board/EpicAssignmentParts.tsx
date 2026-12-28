@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent, type RefObject } from "react";
 import { LIMITS } from "@janosik/shared";
 import { Layers } from "lucide-react";
 import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
@@ -115,10 +115,12 @@ export function NewAssignmentEpicDialog({
   onSubmit,
   onClose,
   returnFocus,
+  returnFocusRef,
 }: {
   onSubmit: (title: string) => void;
   onClose: () => void;
   returnFocus: () => void;
+  returnFocusRef?: RefObject<HTMLElement>;
 }) {
   const { t } = useI18n();
   const workspace = useOptionalWorkspacePanel();
@@ -127,6 +129,7 @@ export function NewAssignmentEpicDialog({
       <WorkspaceDialog
         open
         nested
+        returnFocusRef={returnFocusRef}
         onOpenChange={(open) => {
           if (!open) onClose();
         }}

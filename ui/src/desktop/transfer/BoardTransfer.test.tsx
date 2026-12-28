@@ -5,11 +5,14 @@ import { serializeExport, type Board } from "@janosik/shared";
 import { api } from "@/api/client";
 import * as downloads from "@/utils/download";
 import { desktopPanel, fixture, openDesktop } from "../card-test-fixture";
+import * as transport from "../transport";
 
-vi.hoisted(() => {
+const nativeInvoke = vi.hoisted(() => {
   vi.stubEnv("MODE", "desktop");
   vi.stubEnv("VITE_API_URL", "/api/v1");
+  return vi.fn();
 });
+vi.mock("@tauri-apps/api/core", () => ({ invoke: nativeInvoke }));
 vi.mock("@/utils/client-transport", () => import("../transport"));
 vi.mock("@/utils/browser-diagnostics", () => import("../local-errors"));
 vi.mock("@/utils/failure-diagnostics", () => import("../local-errors"));
@@ -21,6 +24,7 @@ afterAll(() => {
 afterEach(() => {
   cleanup();
   api.clearAccessToken();
+  nativeInvoke.mockReset();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -128,6 +132,52 @@ it("downloads the authenticated local copy and shows the space shortfall", async
     "Only 1 MiB available. This operation needs 3 MiB.",
   );
   expect(save).toHaveBeenCalledOnce();
+});
+
+it("uses the native save dialog for both formats when Linux advertises it", async () => {
+  const server = fixture();
+  const user = userEvent.setup();
+  vi.spyOn(transport, "desktopUsesNativeExport").mockReturnValue(true);
+  const browserDownload = vi.spyOn(downloads, "downloadBlob");
+  nativeInvoke
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce(true)
+    .mockRejectedValueOnce({ code: "unavailable" });
+  await openDesktop(server.handle);
+  await user.click(screen.getByTestId("desktop-transfer"));
+  const copy = screen.getByRole("button", { name: "Download a local copy" });
+  const json = screen.getByRole("button", { name: "Download JSON" });
+
+  await user.click(copy);
+  await waitFor(() => expect(copy).toBeEnabled());
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(json);
+  await waitFor(() => expect(nativeInvoke).toHaveBeenCalledTimes(2));
+  expect(nativeInvoke.mock.calls).toEqual([
+    [
+      "desktop_save_board_file",
+      {
+        boardId: "b",
+        local: true,
+        filename: expect.stringMatching(/\.janosik$/u),
+      },
+    ],
+    [
+      "desktop_save_board_file",
+      {
+        boardId: "b",
+        local: false,
+        filename: expect.stringMatching(/\.json$/u),
+      },
+    ],
+  ]);
+  expect(browserDownload).not.toHaveBeenCalled();
+  expect(server.requests.some(({ path }) => path.endsWith("/export"))).toBe(
+    false,
+  );
+
+  await user.click(copy);
+  expect(await screen.findByRole("alert")).toHaveTextContent("did not confirm");
 });
 
 it("retries a lost import response with the same file and idempotency key", async () => {

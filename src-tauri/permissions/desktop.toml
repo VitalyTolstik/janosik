@@ -9,6 +9,12 @@ description = "Open a verified video attachment by ID using its system file asso
 commands.allow = ["open_video"]
 
 [[permission]]
+identifier = "allow-save-board"
+description = "Save a board to a destination selected in the native Linux picker."
+commands.allow = ["desktop_save_board_file"]
+platforms = ["linux"]
+
+[[permission]]
 identifier = "allow-desktop-lifecycle"
 description = "Coordinate window transitions and save private recovery drafts in this profile."
 commands.allow = ["desktop_listen", "desktop_action", "desktop_drafts"]

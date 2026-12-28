@@ -51,6 +51,7 @@ async fn ipc_is_local_to_main_and_waits_for_a_session() {
     let app = mock_builder()
         .invoke_handler(tauri::generate_handler![
             desktop_bootstrap,
+            desktop_save_board_file,
             open_video,
             crate::shutdown::desktop_action,
             crate::shutdown::drafts::desktop_drafts
@@ -85,8 +86,29 @@ async fn ipc_is_local_to_main_and_waits_for_a_session() {
         .unwrap();
     assert_eq!(
         result,
-        json!({"port":3848, "accessToken":"test-only","mcpEndpointChanged":false})
+        json!({
+            "port":3848, "accessToken":"test-only", "mcpEndpointChanged":false,
+            "nativeExport":cfg!(target_os = "linux")
+        })
     );
+    // Only the local Linux main window can reach the picker. This mock has
+    // no profile, so even that call returns before displaying any dialog.
+    let export = "desktop_save_board_file";
+    let file = json!({"boardId":"board","filename":"board.json","local":false});
+    let unavailable = json!({"code":"unavailable"});
+    let result = invoke_json(&main, local_url(), export, file.clone())
+        .err()
+        .unwrap();
+    assert_eq!(result == unavailable, cfg!(target_os = "linux"));
+    for (window, url) in [
+        (&other, local_url()),
+        (&main, "https://example.invalid/".parse().unwrap()),
+    ] {
+        let denied = invoke_json(window, url, export, file.clone())
+            .err()
+            .unwrap();
+        assert_ne!(denied, unavailable);
+    }
     let denied = invoke(&other, local_url(), command).err().unwrap();
     assert_ne!(
         denied,

@@ -70,6 +70,24 @@ describe("attention-nav card.assigned", () => {
   });
 });
 
+it("links an older due reminder to its card on another board without using deleted targets", async () => {
+  const { attentionTarget } = await import("./attention-nav");
+  const location = { pathname: "/board/current", search: "" };
+  const reminder = {
+    type: "card.due" as const,
+    boardId: "previous-board",
+    cardId: "due-previously",
+    data: { dueDate: "2026-04-04", commentId: "unrelated" },
+  };
+  expect(attentionTarget(reminder, location, "ADMIN")).toMatchObject({
+    kind: "card",
+    path: "/board/previous-board?card=due-previously",
+  });
+  expect(
+    attentionTarget({ ...reminder, cardState: "deleted" }, location, "ADMIN"),
+  ).toBeNull();
+});
+
 describe("attention-nav approvals (INBOX-03)", () => {
   const location = { pathname: "/board/b-1", search: "" };
   const approval = (

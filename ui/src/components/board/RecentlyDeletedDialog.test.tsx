@@ -1,4 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -132,6 +139,37 @@ describe("RecentlyDeletedDialog", () => {
     expect(onBoardRestored).toHaveBeenCalledOnce();
     expect(hoisted.listDeleted).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+  });
+
+  it("allows one reload of both lists after a partial trash read failure", async () => {
+    let finish!: () => void;
+    const pending = new Promise((resolve) => {
+      finish = () => resolve(page);
+    });
+    hoisted.listDeleted
+      .mockRejectedValueOnce(new ApiError(503, null))
+      .mockReturnValueOnce(pending);
+    hoisted.listDeletedDesktopBoards.mockResolvedValue({ ...page, items: [] });
+    renderDialog(prepareSlots({}), {
+      boardId: "b-1",
+      onBoardRestored: vi.fn(),
+    });
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    fireEvent.click(retry);
+    expect(retry).toBeDisabled();
+    expect(screen.getByTestId("deleted-list")).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    fireEvent.click(retry);
+    expect(hoisted.listDeleted).toHaveBeenCalledTimes(2);
+    expect(hoisted.listDeletedDesktopBoards).toHaveBeenCalledTimes(2);
+    await act(async () => finish());
+    expect(await screen.findByText(card.title)).toBeVisible();
+    expect(screen.getByTestId("deleted-list")).toHaveAttribute(
+      "aria-busy",
+      "false",
+    );
   });
 
   it("keeps a refused restore in its original row with an explicit retry", async () => {

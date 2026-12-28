@@ -70,18 +70,15 @@ export function CardChecklists({
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   // Adding from a collapsed header must reveal the new checklist.
   const [expanded, setExpanded] = useState(true);
-  const draftRef = useRef("");
   const listQuota = useQuotaFeedback();
 
-  const commitTitle = (checklistId: string) => {
-    const title = draftRef.current.trim();
-    if (title) renameChecklist(cardId, checklistId, title);
+  const commitTitle = (checklistId: string, title: string) => {
+    renameChecklist(cardId, checklistId, title);
     setEditingTitleId(null);
   };
 
-  const commitItem = (checklistId: string, itemId: string) => {
-    const text = draftRef.current.trim();
-    if (text) renameChecklistItem(cardId, checklistId, itemId, text);
+  const commitItem = (checklistId: string, itemId: string, text: string) => {
+    renameChecklistItem(cardId, checklistId, itemId, text);
     setEditingItemId(null);
   };
 
@@ -155,13 +152,9 @@ export function CardChecklists({
           readOnly={readOnly}
           editingTitle={editingTitleId === checklist.id}
           editingItemId={editingItemId}
-          onEditTitle={(draft) => {
-            draftRef.current = draft;
-            setEditingTitleId(checklist.id);
-          }}
-          onCommitTitle={() => commitTitle(checklist.id)}
+          onEditTitle={() => setEditingTitleId(checklist.id)}
+          onCommitTitle={(title) => commitTitle(checklist.id, title)}
           onCancelTitle={() => setEditingTitleId(null)}
-          onRename={(title) => renameChecklist(cardId, checklist.id, title)}
           onDelete={() => {
             listQuota.clear();
             deleteChecklist(cardId, checklist.id);
@@ -172,11 +165,10 @@ export function CardChecklists({
           onToggleItem={(itemId) =>
             toggleChecklistItem(cardId, checklist.id, itemId)
           }
-          onEditItem={(itemId, draft) => {
-            draftRef.current = draft;
-            setEditingItemId(itemId);
-          }}
-          onCommitItem={(itemId) => commitItem(checklist.id, itemId)}
+          onEditItem={setEditingItemId}
+          onCommitItem={(itemId, text) =>
+            commitItem(checklist.id, itemId, text)
+          }
           onCancelItem={() => setEditingItemId(null)}
           onDeleteItem={(itemId) =>
             deleteChecklistItem(cardId, checklist.id, itemId)
@@ -193,15 +185,14 @@ interface ChecklistCardProps {
   readOnly?: boolean;
   editingTitle: boolean;
   editingItemId: string | null;
-  onEditTitle: (draft: string) => void;
-  onCommitTitle: () => void;
+  onEditTitle: () => void;
+  onCommitTitle: (title: string) => void;
   onCancelTitle: () => void;
-  onRename: (title: string) => void;
   onDelete: () => void;
   onAddItem: AddEntry;
   onToggleItem: (itemId: string) => void;
-  onEditItem: (itemId: string, draft: string) => void;
-  onCommitItem: (itemId: string) => void;
+  onEditItem: (itemId: string) => void;
+  onCommitItem: (itemId: string, title: string) => void;
   onCancelItem: () => void;
   onDeleteItem: (itemId: string) => void;
 }
@@ -225,6 +216,7 @@ function ChecklistCard({
   const { t } = useI18n();
   const newItem = useChecklistInput(onAddItem);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const renameAfterMenu = useRef(false);
   // One checklist folds on its own: with several lists (some already
   // finished) the section stays scannable without touching the others.
   const [expanded, setExpanded] = useState(true);
@@ -239,7 +231,6 @@ function ChecklistCard({
           <TitleInput
             defaultValue={checklist.title}
             maxLength={LIMITS.checklistTitle}
-            onDraft={onEditTitle}
             onCommit={onCommitTitle}
             onCancel={onCancelTitle}
           />
@@ -280,9 +271,22 @@ function ChecklistCard({
                 <MoreHorizontal className="h-4 w-4" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuContent
+              align="end"
+              className="w-48"
+              onCloseAutoFocus={(event) => {
+                if (!renameAfterMenu.current) return;
+                renameAfterMenu.current = false;
+                event.preventDefault();
+                onEditTitle();
+              }}
+            >
               <DropdownMenuLabel>{t("checklist.menuLabel")}</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => onEditTitle(checklist.title)}>
+              <DropdownMenuItem
+                onSelect={() => {
+                  renameAfterMenu.current = true;
+                }}
+              >
                 <Pencil className="h-3.5 w-3.5" />
                 {t("checklist.rename")}
               </DropdownMenuItem>
@@ -355,14 +359,13 @@ function ChecklistCard({
                 <TitleInput
                   defaultValue={item.text}
                   maxLength={LIMITS.checklistItem}
-                  onDraft={(draft) => onEditItem(item.id, draft)}
-                  onCommit={() => onCommitItem(item.id)}
+                  onCommit={(title) => onCommitItem(item.id, title)}
                   onCancel={onCancelItem}
                 />
               ) : (
                 <span
                   onDoubleClick={
-                    readOnly ? undefined : () => onEditItem(item.id, item.text)
+                    readOnly ? undefined : () => onEditItem(item.id)
                   }
                   className={cn(
                     "min-w-0 flex-1 break-words text-ui-body",
@@ -442,25 +445,28 @@ function ChecklistCard({
 interface TitleInputProps {
   defaultValue: string;
   maxLength: number;
-  onDraft: (draft: string) => void;
-  onCommit: () => void;
+  onCommit: (title: string) => void;
   onCancel: () => void;
 }
 
 /**
- * Shared inline editor for checklist and item titles: the current draft is
- * reported back through `onDraft` (so the parent can re-commit it), Enter
- * commits, Escape cancels and blur commits — mirroring the column rename UX.
+ * Enter and blur submit intentional edits to checklist and item titles.
+ * Keep the original value for comparison even if the server updates it.
  */
 function TitleInput({
   defaultValue,
   maxLength,
-  onDraft,
   onCommit,
   onCancel,
 }: TitleInputProps) {
   // Uncontrolled input; only the length is mirrored for the limit counter.
   const [length, setLength] = useState(defaultValue.length);
+  const original = useRef(defaultValue.trim());
+  const commit = (value: string) => {
+    const title = value.trim();
+    if (title && title !== original.current) onCommit(title);
+    else onCancel();
+  };
   return (
     <span className="relative min-w-0 flex-1">
       <Input
@@ -468,19 +474,16 @@ function TitleInput({
         name="checklist-item-edit"
         defaultValue={defaultValue}
         maxLength={maxLength}
-        onChange={(e) => {
-          setLength(e.target.value.length);
-          onDraft(e.target.value);
-        }}
+        onChange={(e) => setLength(e.target.value.length)}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            onCommit();
+            commit(e.currentTarget.value);
           } else if (e.key === "Escape") {
             onCancel();
           }
         }}
-        onBlur={onCommit}
+        onBlur={(e) => commit(e.currentTarget.value)}
         className="h-7 text-ui-body"
       />
       <LimitCounter

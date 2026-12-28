@@ -24,6 +24,7 @@ pub(crate) struct DesktopBootstrap {
     #[serde(flatten)]
     session: DesktopSession,
     mcp_endpoint_changed: bool,
+    native_export: bool,
 }
 
 fn trusted_origin(url: &Url, development: bool) -> bool {
@@ -59,6 +60,7 @@ fn bootstrap(api: &crate::api::Server) -> Option<DesktopBootstrap> {
     .then(|| DesktopBootstrap {
         session: api.session.clone(),
         mcp_endpoint_changed: api.mcp_endpoint_changed,
+        native_export: cfg!(target_os = "linux"),
     })
 }
 
@@ -91,6 +93,22 @@ pub(crate) async fn open_video<R: Runtime>(
     crate::media::open_video(profile, attachment_id)
         .await
         .map_err(|_| "video_unavailable")
+}
+
+#[tauri::command]
+pub(crate) async fn desktop_save_board_file<R: Runtime>(
+    window: WebviewWindow<R>,
+    board_id: String,
+    filename: String,
+    local: bool,
+) -> Result<bool, crate::api::SaveError> {
+    use crate::api::SaveError;
+    desktop_bootstrap(window.clone()).map_err(|_| SaveError::Unavailable)?;
+    let profile = window
+        .try_state::<crate::shutdown::Host>()
+        .and_then(|host| host.profile())
+        .ok_or(SaveError::Unavailable)?;
+    crate::api::save_board_file(&window, profile, &board_id, &filename, local).await
 }
 
 pub(crate) fn open_main<R: Runtime>(

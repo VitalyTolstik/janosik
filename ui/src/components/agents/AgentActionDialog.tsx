@@ -286,6 +286,7 @@ export function AgentActionDialog({
       <WorkspaceDialog
         open
         nested
+        containFocus={inWorkspace}
         onBeforeLeave={busy ? ({ cancel }) => cancel() : undefined}
         contentClassName="min-w-0 wrap-anywhere"
         onOpenChange={(open) => {
