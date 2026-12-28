@@ -117,17 +117,15 @@ anything addressed to that mailbox:
 
 ### Boot guard on HTTP
 
-In production, if `PUBLIC_ORIGIN` is not HTTPS while the refresh cookie is
-`Secure`, the API refuses to start rather than silently drop the cookie:
+In production the API refuses to start if `PUBLIC_ORIGIN` is not HTTPS and
+the refresh cookie is `Secure`. The stock container reports `api_start_failed`
+in `docker compose logs app`. That code covers several startup failures.
+Check `NODE_ENV`, `PUBLIC_ORIGIN` and `COOKIE_SECURE` in the deployment.
+The detailed error is defined in [`assertBootSecurity`](../../../backend/src/config/security.ts).
 
-```
-Refusing to start: NODE_ENV=production but PUBLIC_ORIGIN is not HTTPS (...)
-```
-
-The full message explains the 15-minute logout trap and offers
-`COOKIE_SECURE=false` as an explicit opt-out. When that opt-out is set in
-production, the server logs a loud warning instead. The guard is a no-op
-outside production, so dev and e2e over plain HTTP are untouched.
+Use HTTPS in production. For a trusted local HTTP trial, you can explicitly
+set `COOKIE_SECURE=false`. The server warns when this is set in production.
+The startup check applies only in production.
 
 ### Rate limits
 

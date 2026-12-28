@@ -76,8 +76,10 @@ The tabs stay visible as you scroll.
 
 Notifications load in groups of 10. Choose **Show more** to load another group.
 Use **Unread only** to hide read notifications or find them under **Earlier**.
-Each notification offers **Mark read** or **Mark unread** and, where available,
-**Copy link**. **Mark all read** applies to the selected tab and leaves
+In the web app, open an unread notification with a destination to mark it read.
+For an unread notification without a destination, use **Mark read** in its menu.
+The menu also offers **Mark unread** for read notifications and **Copy link** when
+there is a link. **Mark all read** applies to the selected tab and leaves
 invitations pending.
 
 Use `←` and `→` to switch tabs or `Home` and `End` to jump to the first
