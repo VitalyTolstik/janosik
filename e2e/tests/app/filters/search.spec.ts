@@ -10,6 +10,80 @@ import {
   searchInput,
 } from "@/helpers/filters.js";
 
+test("rapid edits and native IME leave one complete query in the board URL", async ({
+  page,
+  board,
+  browserName,
+}) => {
+  test.skip(
+    browserName !== "chromium",
+    "Native composition uses the Chromium input protocol",
+  );
+  const column = await board.column("Todo");
+  await board.card(column, "North mapping");
+  await board.card(column, "東京 office");
+  await board.open(page);
+  const input = searchInput(page);
+  await input.focus();
+  await input.pressSequentially("North mapping", { delay: 0 });
+  await expect(input).toHaveValue("North mapping");
+  await expectCardTitles(page, ["North mapping"]);
+  await input.press("Control+a");
+  await input.press("Backspace");
+  await expectCardTitles(page, ["North mapping", "東京 office"]);
+
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("Input.imeSetComposition", {
+      text: "東",
+      selectionStart: 1,
+      selectionEnd: 1,
+    });
+    await cdp.send("Input.imeSetComposition", {
+      text: "東京",
+      selectionStart: 2,
+      selectionEnd: 2,
+    });
+    await expect(input).toHaveValue("東京");
+    expect(new URL(page.url()).searchParams.has("f.q")).toBe(false);
+    await cdp.send("Input.insertText", { text: "東京" });
+    await expect(input).toHaveValue("東京");
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("f.q"))
+      .toBe("東京");
+    await expectCardTitles(page, ["東京 office"]);
+    await page.reload();
+    await expect(input).toHaveValue("東京");
+
+    await clearSearchWithButton(page);
+    await page.locator(`[data-composer-trigger="${column}"]`).click();
+    const composer = page.locator('textarea[name="card-composer"]');
+    await expect(composer).toBeFocused();
+    await cdp.send("Input.imeSetComposition", {
+      text: "北",
+      selectionStart: 1,
+      selectionEnd: 1,
+    });
+    await page.keyboard.press("Enter");
+    await expect(composer).toHaveValue("北");
+    await expectCardTitles(page, ["North mapping", "東京 office"]);
+    await cdp.send("Input.insertText", { text: "北海道" });
+    await expect(composer).toHaveValue("北海道");
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().includes(`/boards/${board.id}/commands`) &&
+        response.request().method() === "POST",
+    );
+    await page.keyboard.press("Enter");
+    expect((await saved).status()).toBe(200);
+    await expectCardTitles(page, ["North mapping", "東京 office", "北海道"]);
+    await page.reload();
+    await expectCardTitles(page, ["North mapping", "東京 office", "北海道"]);
+  } finally {
+    if (!page.isClosed()) await cdp.detach();
+  }
+});
+
 test("filters cards by a case-insensitive title substring", async ({
   page,
   board,

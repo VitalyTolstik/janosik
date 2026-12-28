@@ -209,6 +209,44 @@ function renderDetail(
 }
 
 describe("AttentionApprovals", () => {
+  it("offers the full hash for manual copying when both clipboard paths refuse", async () => {
+    const user = userEvent.setup();
+    const write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new Error("Denied"));
+    const execCommand = vi.fn().mockReturnValue(false);
+    const previous = Object.getOwnPropertyDescriptor(document, "execCommand");
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: execCommand,
+    });
+    try {
+      const request = approval();
+      renderDetail(request);
+      const copy = await screen.findByTestId("approval-copy-hash");
+      await user.click(copy);
+      expect(
+        await screen.findByRole("textbox", { name: "Copy manually" }),
+      ).toHaveValue(request.planHash);
+      expect(copy.querySelector(".lucide-check")).toBeNull();
+      expect(write).toHaveBeenCalledWith(request.planHash);
+      expect(execCommand).toHaveBeenCalledWith("copy");
+
+      execCommand.mockReturnValue(true);
+      await user.click(copy);
+      await waitFor(() =>
+        expect(copy.querySelector(".lucide-check")).toBeInTheDocument(),
+      );
+      expect(
+        screen.queryByRole("textbox", { name: "Copy manually" }),
+      ).toBeNull();
+    } finally {
+      write.mockRestore();
+      if (previous) Object.defineProperty(document, "execCommand", previous);
+      else Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
   it("uses the mockup board-detail header spacing", async () => {
     renderDetail(approval(), AGENT, "board");
     const header = (

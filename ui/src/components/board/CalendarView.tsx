@@ -124,7 +124,7 @@ function CardMenuButton({
   compact = false,
   className,
 }: {
-  onOpen: () => void;
+  onOpen: (anchor: HTMLElement) => void;
   testId: string;
   /** Month chips are ~43 px wide; a 24 px overlay would swallow the chip. */
   compact?: boolean;
@@ -139,7 +139,7 @@ function CardMenuButton({
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
-        onOpen();
+        onOpen(event.currentTarget);
       }}
       className={cn(
         "absolute right-0 top-1/2 z-10 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-opacity hover:bg-hover hover:text-foreground focus-visible:opacity-100 no-hover:opacity-100 sm:opacity-0 sm:group-hover/chip:opacity-100",
@@ -324,6 +324,17 @@ export function CalendarView({
   });
   /** Day key whose day panel (composer + full card list) is open. */
   const [openDayKey, setOpenDayKey] = useState<string | null>(null);
+  const dayOpener = useRef<{ key: string; element: HTMLElement } | null>(null);
+  const returnToDay = useRef(false);
+  const openDay = (key: string, element: HTMLElement) => {
+    dayOpener.current = { key, element };
+    returnToDay.current = false;
+    setOpenDayKey(key);
+  };
+  const cancelDay = () => {
+    returnToDay.current = true;
+    setOpenDayKey(null);
+  };
   /** Day key currently highlighted as a drag target. */
   const [dragOverKey, setDragOverKey] = useState<string | null>(null);
   /** Shared scroll container of the month/week grid (week windowing). */
@@ -1114,7 +1125,15 @@ export function CalendarView({
                     {...dragProps(key)}
                     data-testid="calendar-day"
                     data-date={key}
-                    onClick={() => setOpenDayKey(key)}
+                    tabIndex={-1}
+                    onClick={(event) => {
+                      const cell = event.currentTarget;
+                      openDay(
+                        key,
+                        cell.querySelector("[data-calendar-day-trigger]") ??
+                          cell,
+                      );
+                    }}
                     className={cn(
                       "group/cell relative flex flex-col overflow-hidden border-b border-r border-border/40 p-1 sm:p-1.5 [&:nth-child(7n)]:border-r-0",
                       isWeek ? "min-h-72" : "h-32 sm:h-28",
@@ -1143,9 +1162,11 @@ export function CalendarView({
                               type="button"
                               aria-label={t("composer.add")}
                               data-testid="day-add"
+                              data-calendar-day-trigger
                               onClick={(event) => {
                                 event.stopPropagation();
-                                setOpenDayKey(isDayOpen ? null : key);
+                                if (isDayOpen) cancelDay();
+                                else openDay(key, event.currentTarget);
                               }}
                               className={cn(
                                 "no-hover:opacity-100 absolute right-1 top-1 z-10 flex h-6 w-6 items-center justify-center rounded-md bg-primary/15 text-(--tab-text) opacity-0 transition-opacity hover:bg-primary/25 group-hover/cell:opacity-100 focus-visible:opacity-100",
@@ -1163,7 +1184,7 @@ export function CalendarView({
                           data-testid="day-overflow"
                           onClick={(event) => {
                             event.stopPropagation();
-                            setOpenDayKey(key);
+                            openDay(key, event.currentTarget);
                           }}
                           className="hidden rounded px-1 text-ui-label text-muted-foreground transition-colors hover:text-foreground sm:block"
                         >
@@ -1194,6 +1215,28 @@ export function CalendarView({
                     className="w-64 p-2"
                     data-testid="day-panel"
                     onClick={(event) => event.stopPropagation()}
+                    onEscapeKeyDown={(event) => {
+                      // The context menu is portaled and uses a separate
+                      // dismissal layer. Give that menu the first Escape.
+                      if (
+                        event.target instanceof Element &&
+                        event.target.closest(
+                          '[data-slot="context-menu-content"], [data-slot="context-menu-sub-content"]',
+                        )
+                      ) {
+                        event.preventDefault();
+                        return;
+                      }
+                      returnToDay.current = true;
+                    }}
+                    onCloseAutoFocus={(event) => {
+                      const opener = dayOpener.current;
+                      if (!returnToDay.current || opener?.key !== key) return;
+                      returnToDay.current = false;
+                      event.preventDefault();
+                      if (opener.element.isConnected)
+                        opener.element.focus({ preventScroll: true });
+                    }}
                   >
                     <p className="mb-1.5 px-1 text-ui-body font-semibold text-foreground">
                       {formatDateOnly(day.getTime(), lang)}
@@ -1215,7 +1258,7 @@ export function CalendarView({
                           setOpenDayKey(null);
                           onCardClick(cardId);
                         }}
-                        onCancel={() => setOpenDayKey(null)}
+                        onCancel={cancelDay}
                       />
                     )}
                     <DayPanelEntries
@@ -1332,13 +1375,10 @@ function DayComposer({
         className="h-7 text-ui-body"
         onChange={(e) => setDraft({ title: e.target.value })}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+            return;
           if (e.key === "Enter") {
             submit();
-          }
-          if (e.key === "Escape") {
-            setDraft({ title: "" });
-            clearLabels();
-            (e.target as HTMLElement).blur();
           }
         }}
       />

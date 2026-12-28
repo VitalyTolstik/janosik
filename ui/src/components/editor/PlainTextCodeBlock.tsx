@@ -52,6 +52,21 @@ export function PlainTextCodeBlockEditor({
         rows={Math.max(2, code.split("\n").length)}
         spellCheck={false}
         value={draft}
+        onKeyDownCapture={(event) => {
+          if (
+            event.key.toLowerCase() !== "a" ||
+            (!event.ctrlKey && !event.metaKey) ||
+            event.altKey ||
+            event.shiftKey ||
+            event.nativeEvent.isComposing
+          )
+            return;
+          // Lexical handles Select All on the surrounding description. Keep
+          // the selection in the focused native textarea.
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.select();
+        }}
         onChange={(e) => {
           setDraft(e.target.value);
           setCode(e.target.value);

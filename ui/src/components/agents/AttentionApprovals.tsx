@@ -1,4 +1,6 @@
 import { cardPath } from "@/utils/card-nav";
+import { copyText } from "@/utils/clipboard";
+import { ManualCopyValue } from "@/components/agents/ManualCopyValue";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -619,6 +621,7 @@ function ApprovalDetail({
     if (focusBack) backButton.current?.focus();
   }, [focusBack]);
   const [hashCopied, setHashCopied] = useState(false);
+  const [manualHash, setManualHash] = useState<string | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
   const [members, setMembers] = useState<BoardMemberDto[]>([]);
   const [sessions, setSessions] = useState<AgentSessionDto[]>([]);
@@ -771,20 +774,10 @@ function ApprovalDetail({
 
   const copyHash = async () => {
     if (detail === null) return;
-    try {
-      await navigator.clipboard.writeText(detail.planHash);
-    } catch {
-      const area = document.createElement("textarea");
-      area.value = detail.planHash;
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      document.body.appendChild(area);
-      area.select();
-      document.execCommand("copy");
-      area.remove();
-    }
-    setHashCopied(true);
-    toast.success(t("agents.approvals.copiedToast"));
+    const copied = await copyText(detail.planHash);
+    setHashCopied(copied);
+    setManualHash(copied ? null : detail.planHash);
+    if (copied) toast.success(t("agents.approvals.copiedToast"));
   };
 
   const decide = async (
@@ -1223,6 +1216,9 @@ function ApprovalDetail({
                   )}
                 </button>
               </div>
+              {manualHash === detail.planHash && (
+                <ManualCopyValue value={manualHash} />
+              )}
               <p className="mt-1.5 text-ui-meta leading-[1.5] text-muted-foreground">
                 {t("agents.approvals.hashHint")}
               </p>

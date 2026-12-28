@@ -15,9 +15,16 @@ test("pages older comments with Show older", async ({ page, board }) => {
   await openCard(page, "Busy thread");
   const dialog = cardDialog(page);
   await expect(dialog.getByTestId("comment")).toHaveCount(50);
-  await dialog.getByTestId("comments-show-older").click();
+  const showOlder = dialog.getByTestId("comments-show-older");
+  await showOlder.focus();
+  await showOlder.press("Enter");
   await expect(dialog.getByTestId("comment")).toHaveCount(51);
   await expect(dialog.getByTestId("comments-show-older")).toHaveCount(0);
+  await expect(
+    dialog
+      .getByTestId("comment")
+      .filter({ has: page.getByText("Comment 1", { exact: true }) }),
+  ).toBeFocused();
 
   await closeCardDialog(page);
   await page.reload();

@@ -75,6 +75,34 @@ function lastApplied(
 }
 
 describe("FilterBar", () => {
+  it("keeps rapid text edits while the filter navigation is still pending", async () => {
+    const onChange = renderBar();
+    const search = screen.getByTestId("filter-search-input");
+    for (const value of ["N", "No", "Nor", "North", "North mapping"]) {
+      fireEvent.change(search, { target: { value } });
+      expect(search).toHaveValue(value);
+    }
+    await waitFor(() =>
+      expect(lastApplied(onChange).query).toBe("North mapping"),
+    );
+    fireEvent.change(search, { target: { value: "North" } });
+    expect(search).toHaveValue("North");
+    await waitFor(() => expect(lastApplied(onChange).query).toBe("North"));
+  });
+
+  it("keeps composition local and applies the completed IME query once", async () => {
+    const onChange = renderBar();
+    const search = screen.getByTestId("filter-search-input");
+    fireEvent.compositionStart(search);
+    fireEvent.change(search, { target: { value: "東" } });
+    fireEvent.change(search, { target: { value: "東京" } });
+    expect(search).toHaveValue("東京");
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(search, { data: "東京" });
+    await waitFor(() => expect(lastApplied(onChange).query).toBe("東京"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
   it("focuses the search only when the key types a slash (M38)", () => {
     renderBar();
     const search = screen.getByLabelText("Search cards", { selector: "input" });

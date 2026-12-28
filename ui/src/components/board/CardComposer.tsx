@@ -103,6 +103,12 @@ export function CardComposer({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+      // The IME owns candidate selection. Do not insert a textarea line break
+      // when the browser also delivers the confirming Enter to this handler.
+      if (event.key === "Enter") event.preventDefault();
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       commit();

@@ -105,6 +105,16 @@ test("run history previews and reverts a PAT batch from the UI", async ({
   const run = (await created.json()) as { runId: string };
   expect(run.runId).toEqual(expect.any(String));
 
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async () => {
+          throw new DOMException("Denied by test", "NotAllowedError");
+        },
+      },
+    });
+    Object.defineProperty(document, "execCommand", { value: () => false });
+  });
   await board.open(page);
   await openAgentControl(page);
   await page.getByTestId("agent-runs-tab").click();
@@ -128,6 +138,15 @@ test("run history previews and reverts a PAT batch from the UI", async ({
     "data-can-revert",
     "true",
   );
+
+  const copy = page.getByTestId("agent-run-copy-link");
+  await copy.click();
+  const path = await copy.getAttribute("data-copy-url");
+  expect(path).toBeTruthy();
+  await expect(
+    page.getByRole("textbox", { name: "Copy manually" }),
+  ).toHaveValue(new URL(path!.replace(/^\//, ""), appUrl).href);
+  await expect(copy.locator(".lucide-check")).toHaveCount(0);
 
   await page.getByTestId("agent-run-revert-apply").click();
   await expect(page.getByTestId("run-revert-dialog")).toBeVisible();

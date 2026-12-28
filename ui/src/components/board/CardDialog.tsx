@@ -271,6 +271,8 @@ function CardEditor({
   }>();
   const duplicateErrorId = useId();
   const duplicateAction = useRef<HTMLButtonElement>(null);
+  const columnAction = useRef<HTMLButtonElement>(null);
+  const focusColumnAfterRestore = useRef(false);
   useLayoutEffect(() => {
     setDuplicatePending(false);
     setDuplicateFailure(undefined);
@@ -1492,6 +1494,7 @@ function CardEditor({
 
   // Restore keeps the dialog open so the user sees the card back on board.
   const handleRestore = (columnId: string) => {
+    focusColumnAfterRestore.current = true;
     unarchiveCard(card.id, columnId);
   };
 
@@ -1772,7 +1775,18 @@ function CardEditor({
                 {t("card.unarchive")}
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-48">
+            <DropdownMenuContent
+              align="start"
+              className="w-48"
+              onCloseAutoFocus={(event) => {
+                if (!focusColumnAfterRestore.current) return;
+                focusColumnAfterRestore.current = false;
+                event.preventDefault();
+                (columnAction.current ?? titleRef.current)?.focus({
+                  preventScroll: true,
+                });
+              }}
+            >
               <DropdownMenuLabel>{t("card.restoreTo")}</DropdownMenuLabel>
               {board.columns.map((column) => {
                 const reason = restoreTargetBlockReason(
@@ -1808,7 +1822,12 @@ function CardEditor({
             </span>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="text-ui-label">
+                <Button
+                  ref={columnAction}
+                  variant="outline"
+                  size="sm"
+                  className="text-ui-label"
+                >
                   <ArrowRightLeft className="h-3.5 w-3.5" />
                   {currentColumn?.title ?? "—"}
                 </Button>
@@ -2152,6 +2171,13 @@ function CardEditor({
             className="card-details-dialog h-[calc(100dvh-2rem)] w-[calc(100vw-1.5rem)] gap-0 overflow-hidden sm:max-w-5xl"
             hideClose
             onEscapeKeyDown={(event) => {
+              if (
+                event.target instanceof HTMLInputElement &&
+                event.target.hasAttribute("data-checklist-editor")
+              ) {
+                event.preventDefault();
+                return;
+              }
               // The inline task-spec editor owns Escape: keep the dialog and
               // its staged draft open. Radix runs this on document capture, so
               // a bubble-phase stopPropagation in the form would be too late.
@@ -2275,6 +2301,7 @@ function CardEditor({
         confirmLabel={t("card.deleteConfirm")}
         destructive
         onConfirm={handleDelete}
+        onClosed={() => duplicateAction.current?.focus({ preventScroll: true })}
       />
       {/* The header is inert behind this mandatory card dialog, so the
           archived notice provides the real entry to the viewed board's

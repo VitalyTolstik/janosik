@@ -423,6 +423,110 @@ test.describe("card a11y at 390 px", () => {
   });
 });
 
+test("card actions return focus after cancelling deletion and restoring from archive", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Original column");
+  await board.card(column, "Focus after card actions");
+  await board.open(page);
+  await page
+    .getByTestId("card-title")
+    .filter({ hasText: "Focus after card actions" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Card details" });
+  const actions = dialog.getByRole("button", { name: "Card actions" });
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Delete card" }).click();
+  const confirm = page.getByRole("dialog", { name: "Delete this card?" });
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(confirm).toBeHidden();
+  await expect(actions).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect
+    .poll(() =>
+      dialog.evaluate((surface) => surface.contains(document.activeElement)),
+    )
+    .toBe(true);
+
+  await actions.click();
+  await page.getByRole("menuitem", { name: "Archive", exact: true }).click();
+  await dialog.getByRole("button", { name: "Send back to board" }).click();
+  await page.getByRole("menuitem", { name: "Original column" }).click();
+  await expect(
+    dialog.getByRole("button", { name: "Original column" }),
+  ).toBeFocused();
+});
+
+test("Tab and Shift+Tab leave the empty description editor", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Planned");
+  await board.card(column, "Keyboard description");
+  await board.open(page);
+  await page
+    .getByTestId("card-title")
+    .filter({ hasText: "Keyboard description" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Card details" });
+  const editor = dialog
+    .locator(".janosik-md-content[contenteditable=true]")
+    .first();
+  for (const key of ["Tab", "Shift+Tab"]) {
+    await editor.focus();
+    await expect(editor).toBeFocused();
+    await page.keyboard.press(key);
+    await expect(editor).not.toBeFocused();
+    await expect
+      .poll(() =>
+        dialog.evaluate((surface) => surface.contains(document.activeElement)),
+      )
+      .toBe(true);
+  }
+});
+
+test("Control+A replaces only the focused code block", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Planned");
+  const cardId = await board.card(column, "Keyboard code");
+  await board.command({
+    type: "UPDATE_CARD",
+    cardId,
+    description: "Before code\n\n```js\nconst before = 1;\n```\n\nAfter code",
+  });
+  await board.open(page);
+  await page
+    .getByTestId("card-title")
+    .filter({ hasText: "Keyboard code" })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Card details" });
+  const code = dialog.getByRole("textbox", { name: "Code block (js)" });
+  await code.focus();
+  await code.press("Control+End");
+  await code.press("Control+a");
+  await page.keyboard.insertText("const after = 2;");
+  await expect(code).toHaveValue("const after = 2;");
+  await expect(dialog.getByText("Before code", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("After code", { exact: true })).toBeVisible();
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().includes(`/boards/${board.id}/commands`) &&
+      response.request().method() === "POST",
+  );
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
+  expect((await saved).status()).toBe(200);
+  await page.reload();
+  await page
+    .getByTestId("card-title")
+    .filter({ hasText: "Keyboard code" })
+    .click();
+  await expect(code).toHaveValue("const after = 2;");
+});
+
 test.describe("attachment preview at 390 px", () => {
   // A short viewport guarantees the preview + metadata overflow even for a
   // 1 px image, so keyboard scrolling is exercised.
@@ -457,10 +561,23 @@ test.describe("attachment preview at 390 px", () => {
     await expect(panel).toBeVisible();
     const scroll = panel.locator('[data-workspace-scroll="self"]');
     await expect(scroll).toBeFocused();
+    await expect(panel.getByRole("img", { name: "pixel.png" })).toBeVisible();
+    await expect
+      .poll(() =>
+        scroll.evaluate(
+          (element) => element.scrollHeight - element.clientHeight,
+        ),
+      )
+      .toBeGreaterThan(0);
     await page.keyboard.press("PageDown");
     await expect
       .poll(() => scroll.evaluate((element) => element.scrollTop))
       .toBeGreaterThan(0);
+    await expect(scroll).toBeFocused();
+    await page.keyboard.press("PageUp");
+    await expect
+      .poll(() => scroll.evaluate((element) => element.scrollTop))
+      .toBe(0);
     await expectNoAxeIssues(page, '[data-testid="attachment-panel"]');
   });
 });

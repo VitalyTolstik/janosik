@@ -42,6 +42,8 @@ import { useQuotaMessage } from "@/extensions/use-quota-message";
 import { useBoardLive } from "@/store/board-live";
 import { cn } from "@/lib/utils";
 import { appShareUrl } from "@/utils/app-path";
+import { copyText } from "@/utils/clipboard";
+import { ManualCopyValue } from "@/components/agents/ManualCopyValue";
 import { routes } from "@/routes";
 import { StatusBadge, type StatusTone } from "./status-badge";
 import {
@@ -354,6 +356,10 @@ export function RunDetail({
   const [reverting, setReverting] = useState(false);
   const [hashCopied, setHashCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [manualCopy, setManualCopy] = useState<{
+    runId: string;
+    value: string;
+  } | null>(null);
   // M21: one idempotency key per rollback attempt of this run. A lost
   // response keeps the key, so "Retry" reconciles with the server's committed
   // revert instead of sending a second, conflicting attempt.
@@ -404,6 +410,7 @@ export function RunDetail({
     setActionError(null);
     setHashCopied(false);
     setLinkCopied(false);
+    setManualCopy(null);
     revertCommandId.current = null;
   }, [boardId, runId]);
 
@@ -478,15 +485,19 @@ export function RunDetail({
 
   const copyHash = async () => {
     if (detail?.run.planHash == null) return;
-    await copyText(detail.run.planHash);
-    setHashCopied(true);
-    toast.success(t("agents.runs.hashCopied"));
+    const value = detail.run.planHash;
+    const copied = await copyText(value);
+    setHashCopied(copied);
+    setManualCopy(copied ? null : { runId, value });
+    if (copied) toast.success(t("agents.runs.hashCopied"));
   };
 
   const copyLink = async () => {
-    await copyText(absoluteUrl(runLink(boardId, runId)));
-    setLinkCopied(true);
-    toast.success(t("agents.runs.linkCopied"));
+    const value = absoluteUrl(runLink(boardId, runId));
+    const copied = await copyText(value);
+    setLinkCopied(copied);
+    setManualCopy(copied ? null : { runId, value });
+    if (copied) toast.success(t("agents.runs.linkCopied"));
   };
 
   if (!isApiEnabled()) {
@@ -1076,6 +1087,9 @@ export function RunDetail({
             {t("agents.runs.copyRunLink")}
           </button>
         </div>
+        {manualCopy?.runId === runId && (
+          <ManualCopyValue value={manualCopy.value} />
+        )}
       </div>
 
       {variant === "global" ? (
@@ -1572,23 +1586,6 @@ function shortTokenId(id: string): string {
 function absoluteUrl(path: string): string {
   if (typeof window === "undefined") return path;
   return appShareUrl(path);
-}
-
-async function copyText(value: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(value);
-    return;
-  } catch {
-    /* fall through to the selection-based fallback */
-  }
-  const area = document.createElement("textarea");
-  area.value = value;
-  area.style.position = "fixed";
-  area.style.opacity = "0";
-  document.body.appendChild(area);
-  area.select();
-  document.execCommand("copy");
-  area.remove();
 }
 
 function createCommandId(): string {

@@ -1,5 +1,5 @@
 import { Plus, X } from "lucide-react";
-import { useState, type KeyboardEvent } from "react";
+import { useRef, useState, type KeyboardEvent } from "react";
 
 import { useI18n } from "@/i18n";
 import { Button } from "@/components/ui/button";
@@ -34,8 +34,10 @@ export function AddColumnControl({
   const { t } = useI18n();
   const [composing, setComposing] = useState(false);
   const [title, setTitle] = useState("");
+  const restoreTriggerFocus = useRef(false);
 
-  const reset = () => {
+  const reset = (returnFocus: boolean) => {
+    restoreTriggerFocus.current = returnFocus;
     setTitle("");
     setComposing(false);
   };
@@ -43,21 +45,30 @@ export function AddColumnControl({
   const commit = () => {
     const trimmed = title.trim();
     if (trimmed) onSubmit(trimmed);
-    reset();
+    reset(true);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229)
+      return;
     if (event.key === "Enter") {
       event.preventDefault();
       commit();
     } else if (event.key === "Escape") {
-      reset();
+      event.preventDefault();
+      reset(true);
     }
   };
 
   if (!composing) {
     const button = (
       <button
+        ref={(node) => {
+          if (node && restoreTriggerFocus.current) {
+            restoreTriggerFocus.current = false;
+            node.focus({ preventScroll: true });
+          }
+        }}
         type="button"
         disabled={disabled}
         onClick={() => setComposing(true)}
@@ -83,7 +94,12 @@ export function AddColumnControl({
   }
 
   return (
-    <div className="flex w-[80vw] max-w-72 shrink-0 self-start flex-col gap-2 rounded-xl border border-border bg-card/60 p-3 sm:w-72 sm:max-w-none">
+    <div
+      className="flex w-[80vw] max-w-72 shrink-0 self-start flex-col gap-2 rounded-xl border border-border bg-card/60 p-3 sm:w-72 sm:max-w-none"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) reset(false);
+      }}
+    >
       <Input
         autoFocus
         name="column-create"
@@ -91,7 +107,6 @@ export function AddColumnControl({
         maxLength={LIMITS.columnTitle}
         onChange={(event) => setTitle(event.target.value)}
         onKeyDown={handleKeyDown}
-        onBlur={reset}
         placeholder={t("column.placeholder")}
         className="h-9"
       />
@@ -101,23 +116,15 @@ export function AddColumnControl({
         testId="add-column-limit"
       />
       <div className="flex items-center gap-1.5">
-        <Button
-          size="sm"
-          onClick={commit}
-          disabled={!title.trim()}
-          // Keep focus in the input so its onBlur (reset) never fires
-          // before the click lands.
-          onMouseDown={(event) => event.preventDefault()}
-        >
+        <Button size="sm" onClick={commit} disabled={!title.trim()}>
           {t("column.add")}
         </Button>
         <Button
           size="icon"
           variant="ghost"
-          onClick={() => setComposing(false)}
+          onClick={() => reset(true)}
           aria-label={t("common.cancel")}
           className="h-8 w-8 text-muted-foreground hover:text-foreground"
-          onMouseDown={(event) => event.preventDefault()}
         >
           <X className="h-4 w-4" />
         </Button>

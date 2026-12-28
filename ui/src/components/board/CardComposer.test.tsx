@@ -29,6 +29,16 @@ function openAndType(text: string) {
 }
 
 describe("CardComposer", () => {
+  it("uses Enter to finish an IME candidate before submitting the completed title", () => {
+    const onSubmit = renderComposer();
+    const input = openAndType("北");
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    expect(onSubmit).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: "北海道" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith("北海道", []);
+  });
+
   it("offers board labels as toggle chips while composing", () => {
     renderComposer();
     // Idle state: no labels yet — they appear only while composing.
