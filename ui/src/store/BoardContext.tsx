@@ -893,11 +893,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     );
   }, [persistence, dataIssue]);
 
-  // The URL decides which board is active; archived boards are not active
-  // (the redirect above sends the user to the first active one or `/`).
-  // Exception: an explicit `?card=` deep-link onto an archived board (a
-  // global-search hit) is a legitimate "view this archived card" request —
-  // closing the dialog drops the param and the redirect takes over again.
+  // An archived board is never chosen as the default. Direct web links
+  // and explicit archive or item links can still open it read-only.
   const [searchParams] = useSearchParams();
   const cardParam = searchParams.get("card");
   const cardKeyParam = searchParams.get(CARD_KEY_PARAM);
@@ -910,6 +907,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   const canViewArchivedBoard = useCallback(
     (candidate: Board) =>
       archivedView ||
+      (!localTransport && !cardParam && !epicParam) ||
       Boolean(cardKeyParam || epicKeyParam) ||
       hasCard(candidate, cardParam) ||
       candidate.epics?.some(({ id }) => id === epicParam) === true,
@@ -1843,8 +1841,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
       ? state.find((b) => b.id === routeBoardId)
       : undefined;
     if (routed && !routed.archivedAt) return;
-    // A card or epic reference and the explicit archive view retain access
-    // to the archived board in read-only mode.
+    // Archive links that resolve to the board or an item stay read-only.
     if (routed?.archivedAt && canViewArchivedBoard(routed)) return;
     // Only the home route and archived boards redirect; anything else — an
     // unknown path, or a board id that is not ours — is a 404.
@@ -3236,6 +3233,56 @@ export function BoardProvider({ children }: { children: ReactNode }) {
         opts?.shouldSend,
       );
       const sent = pending.then(async (outcome) => {
+        const revertOptimisticChange = (): boolean => {
+          if (outcome.ok) return true;
+          let reverted = true;
+          if (before !== undefined) {
+            const dependentAssignment =
+              opts?.shouldSend !== undefined && scoped.type === "SET_CARD_EPIC";
+            const rollback = rollbackStep(boardId, scoped, dependentAssignment);
+            const current = stateRef.current.find((b) => b.id === boardId);
+            if (rollback.kind === "reverted") {
+              apply(rollback.undo);
+            } else if (rollback.kind === "superseded") {
+              // The newer choice is already visible and its inverse was rebased.
+            } else if (
+              dependentAssignment &&
+              current?.cards[scoped.cardId]?.epicId === scoped.epicId
+            ) {
+              const card = current.cards[scoped.cardId];
+              const undo = invert(before, scoped);
+              if (undo?.type === "SET_CARD_EPIC") {
+                // Other edits may sit above this assignment. Restore only the
+                // membership and remove this command's optimistic activity.
+                apply({
+                  ...undo,
+                  cardUpdatedAt:
+                    card.updatedAt === scoped.at
+                      ? undo.cardUpdatedAt
+                      : card.updatedAt,
+                  cardActivity: (card.activity ?? []).filter(
+                    ({ id }) => id !== scoped.activityIds?.[0],
+                  ),
+                });
+              }
+            } else if (rollback.kind === "none" && current === after) {
+              // Nothing was recorded (board-level command) and nothing has
+              // touched the board since the optimistic apply: the pre-command
+              // snapshot is exactly right.
+              apply({ type: "RESTORE_BOARD", boardId, board: before });
+            } else if (current !== before) {
+              // U-4 — "dead" (newer commands sit on top of the step) or "none"
+              // with later changes on the board: restoring `before` would erase
+              // those, and leaving the optimistic state would keep a change the
+              // server refused. Only the server knows the truth: re-read it as
+              // soon as the queue is idle.
+              reverted = false;
+              if (outcome.uncertainCommandId === undefined)
+                scheduleRefetch(boardId);
+            }
+          }
+          return reverted;
+        };
         // One coalesced send → one set of side effects (see the ref's note).
         const handled = handledOutcomesRef.current.get(outcome);
         const report = handled ?? { quotaReported: false };
@@ -3250,6 +3297,10 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           opts.onQuota(quota);
         }
         if (handled) {
+          // A merged request can cover several optimistic edits. Roll back
+          // each failed edit in reverse order, even though its toast and
+          // network reconciliation belong to the shared outcome.
+          if (!outcome.ok) revertOptimisticChange();
           drainRefetch(boardId);
           return outcome.ok;
         }
@@ -3309,52 +3360,7 @@ export function BoardProvider({ children }: { children: ReactNode }) {
           drainRefetch(boardId);
           return true;
         }
-        let reverted = true;
-        if (before !== undefined) {
-          const dependentAssignment =
-            opts?.shouldSend !== undefined && scoped.type === "SET_CARD_EPIC";
-          const rollback = rollbackStep(boardId, scoped, dependentAssignment);
-          const current = stateRef.current.find((b) => b.id === boardId);
-          if (rollback.kind === "reverted") {
-            apply(rollback.undo);
-          } else if (rollback.kind === "superseded") {
-            // The newer choice is already visible and its inverse was rebased.
-          } else if (
-            dependentAssignment &&
-            current?.cards[scoped.cardId]?.epicId === scoped.epicId
-          ) {
-            const card = current.cards[scoped.cardId];
-            const undo = invert(before, scoped);
-            if (undo?.type === "SET_CARD_EPIC") {
-              // Other edits may sit above this assignment. Restore only the
-              // membership and remove this command's optimistic activity.
-              apply({
-                ...undo,
-                cardUpdatedAt:
-                  card.updatedAt === scoped.at
-                    ? undo.cardUpdatedAt
-                    : card.updatedAt,
-                cardActivity: (card.activity ?? []).filter(
-                  ({ id }) => id !== scoped.activityIds?.[0],
-                ),
-              });
-            }
-          } else if (rollback.kind === "none" && current === after) {
-            // Nothing was recorded (board-level command) and nothing has
-            // touched the board since the optimistic apply: the pre-command
-            // snapshot is exactly right.
-            apply({ type: "RESTORE_BOARD", boardId, board: before });
-          } else if (current !== before) {
-            // U-4 — "dead" (newer commands sit on top of the step) or "none"
-            // with later changes on the board: restoring `before` would erase
-            // those, and leaving the optimistic state would keep a change the
-            // server refused. Only the server knows the truth: re-read it as
-            // soon as the queue is idle.
-            reverted = false;
-            if (outcome.uncertainCommandId === undefined)
-              scheduleRefetch(boardId);
-          }
-        }
+        const reverted = revertOptimisticChange();
         opts?.onFailure?.(outcome.failure);
         if (outcome.uncertainCommandId !== undefined) {
           reconcileUncertainCommand(

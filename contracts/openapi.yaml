@@ -185,7 +185,7 @@ paths:
       summary: Stream the caller's personal inbox over SSE
       description: |
         A browser-session-only `text/event-stream` carrying the recipient's
-        own `notification.created`, `notification.read`, `notification.read_all`,
+        own `notification.created`, `notification.read`, `notification.unread`, `notification.read_all`,
         `invitation.created` and `invitation.resolved` frames plus `keepalive`
         comments. A personal API token is refused with `403 pat_forbidden`.
         There is no replay cursor in v1: reconnect and refetch the list.
@@ -203,6 +203,8 @@ paths:
                 data: {"type":"notification.created","item":{"id":"n1","type":"comment.mention","category":"mention","boardId":"b1","title":"Mention","body":null,"data":null,"readAt":null,"createdAt":1700000000000}}
 
                 data: {"type":"notification.read","id":"n1","unreadCount":0}
+
+                data: {"type":"notification.unread","id":"n1","unreadCount":1}
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
@@ -533,6 +535,57 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+  /boards/deleted:
+    get:
+      tags: [Boards]
+      operationId: listDeletedWorkspaceBoards
+      security: [browserSession: []]
+      summary: List the caller's restorable boards
+      description: Returns recently deleted boards owned by the caller within the retention window.
+      responses:
+        "200":
+          description: The caller's board trash.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceDeletedBoards"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+  /boards/deleted/{boardId}/restore:
+    parameters:
+      - $ref: "#/components/parameters/BoardId"
+    post:
+      tags: [Boards]
+      operationId: restoreDeletedWorkspaceBoard
+      security: [browserSession: []]
+      summary: Restore a board owned by the caller
+      description: Restores the retained board and children deleted in the same cascade.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                revision:
+                  type: integer
+                  minimum: 0
+                  description: Revision returned in the board trash.
+      responses:
+        "200":
+          description: The board was restored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatusOk"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "410":
+          description: The board retention window has expired.
   /boards/{boardId}:
     parameters:
       - $ref: "#/components/parameters/BoardId"
@@ -5381,6 +5434,27 @@ components:
         truncated:
           type: boolean
           description: True when older rows fall outside this page.
+    WorkspaceDeletedBoards:
+      type: object
+      required: [retentionDays, limit, items, truncated]
+      properties:
+        retentionDays: { type: integer }
+        limit: { type: integer }
+        truncated: { type: boolean }
+        items:
+          type: array
+          items:
+            type: object
+            required:
+              [type, id, title, deletedAt, purgeAt, revision, restorable]
+            properties:
+              type: { type: string, enum: [boards] }
+              id: { type: string }
+              title: { type: string }
+              deletedAt: { type: integer }
+              purgeAt: { type: integer }
+              revision: { type: integer }
+              restorable: { type: boolean }
     BoardCardSummary:
       type: object
       description: |

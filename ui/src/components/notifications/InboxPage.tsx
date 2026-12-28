@@ -566,6 +566,13 @@ export function InboxPage({ embedded = false }: { embedded?: boolean } = {}) {
           if (!result.found) reloadCurrentPage();
           break;
         }
+        case "notification.unread": {
+          readIds.current.delete(event.id);
+          // In Unread only, the restored row might be outside the current
+          // page. Re-read the window and its category counts together.
+          reloadCurrentPage();
+          break;
+        }
         case "notification.read_all": {
           pageVersion.current += 1;
           const current = pageStateRef.current;

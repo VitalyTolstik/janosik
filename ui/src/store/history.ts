@@ -106,6 +106,15 @@ const DEFAULT_LIMIT = 50;
 export class BoardHistory {
   private past: HistoryEntry[] = [];
   private future: HistoryEntry[] = [];
+  private readonly coalescedEdits = new WeakMap<
+    BoardAction,
+    {
+      entry: HistoryEntry;
+      previous: HistoryEntry;
+      merged: BoardAction;
+      undo: BoardAction;
+    }
+  >();
   private lastAction: BoardAction | null = null;
   /** Dead steps skipped by undo/redo since the last `consumeSkippedDead()`. */
   private skippedDead = 0;
@@ -155,6 +164,7 @@ export class BoardHistory {
       coalescibleCardId(this.lastAction) === cardId;
 
     if (coalesce && previous) {
+      const beforeMerge = { ...previous };
       // Keep the oldest "before" (`previous.undo`), take the newest "after".
       // The merge is field-wise: a run can carry a title edit and a
       // description edit, and redo replays a single command. A TOUCH_CARD
@@ -174,6 +184,14 @@ export class BoardHistory {
           ...previous.undo,
         } as BoardAction;
       }
+      // Transport failures roll back one request. The grouped history entry
+      // still needs to undo the whole sequence of accepted edits.
+      this.coalescedEdits.set(action, {
+        entry: previous,
+        previous: beforeMerge,
+        merged: previous.do,
+        undo: undoAction,
+      });
     } else if (action.type === "TOUCH_CARD") {
       // A touch with nothing to coalesce into is not a step: it would cost
       // an undo press that only moves a timestamp, and the debounced stamp
@@ -295,6 +313,19 @@ export class BoardHistory {
     action: BoardAction,
     rebaseEpicAssignment = false,
   ): RollbackOutcome {
+    const coalesced = this.coalescedEdits.get(action);
+    if (
+      coalesced &&
+      coalesced.entry === this.past.at(-1) &&
+      coalesced.entry.do === coalesced.merged &&
+      !coalesced.entry.dead
+    ) {
+      coalesced.entry.do = coalesced.previous.do;
+      coalesced.entry.undo = coalesced.previous.undo;
+      this.coalescedEdits.delete(action);
+      this.lastAction = null;
+      return { kind: "reverted", undo: coalesced.undo };
+    }
     const commandId = (action as { commandId?: string }).commandId;
     const index = this.past.findIndex(
       (entry) =>
@@ -304,6 +335,7 @@ export class BoardHistory {
     );
     if (index === -1) return { kind: "none" };
     const entry = this.past[index];
+    if (entry.dead) return { kind: "dead" };
     if (
       rebaseEpicAssignment &&
       action.type === "SET_CARD_EPIC" &&

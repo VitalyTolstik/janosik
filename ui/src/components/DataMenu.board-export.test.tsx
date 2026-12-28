@@ -21,6 +21,8 @@ const hoisted = vi.hoisted(() => ({
   },
   exportBoard: vi.fn(),
   listDeleted: vi.fn(),
+  listDeletedBoards: vi.fn(),
+  refreshBoards: vi.fn(),
   download: vi.fn(),
   noBoard: false,
   viewer: false,
@@ -34,11 +36,13 @@ vi.mock("@/api/client", async (importOriginal) => {
     api: {
       exportBoard: hoisted.exportBoard,
       listDeleted: hoisted.listDeleted,
+      listDeletedBoards: hoisted.listDeletedBoards,
     },
   };
 });
 
 vi.mock("@/store/BoardContext", () => ({
+  useBoardActions: () => ({ refreshBoards: hoisted.refreshBoards }),
   useBoard: () => ({
     boards: hoisted.noBoard ? [] : [hoisted.board],
     board: hoisted.noBoard ? undefined : hoisted.board,
@@ -84,6 +88,12 @@ describe("DataMenu per-board export", () => {
     hoisted.viewer = false;
     hoisted.exportBoard.mockReset();
     hoisted.listDeleted.mockReset();
+    hoisted.listDeletedBoards.mockReset().mockResolvedValue({
+      retentionDays: 30,
+      limit: 200,
+      items: [],
+      truncated: false,
+    });
     hoisted.download.mockReset();
   });
 
@@ -142,14 +152,22 @@ describe("DataMenu per-board export", () => {
     expect(trigger).toHaveFocus();
   });
 
-  it("hides Recently deleted from a VIEWER instead of offering a 403", async () => {
+  it("lets a viewer recover their own boards without reading the viewed board's trash", async () => {
     hoisted.viewer = true;
     renderMenu("/board/b-1");
     await openMenu();
 
-    expect(screen.queryByTestId("data-deleted")).toBeNull();
+    expect(
+      screen.queryByRole("menuitem", { name: "Recently deleted" }),
+    ).toBeNull();
     // Export stays available to a viewer.
     expect(screen.getByTestId("data-export-board")).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "My deleted boards" }),
+    );
+    expect(await screen.findByText(/Restore boards you own/)).toBeVisible();
+    expect(hoisted.listDeletedBoards).toHaveBeenCalledOnce();
+    expect(hoisted.listDeleted).not.toHaveBeenCalled();
   });
 
   it("disables per-board actions when no board is open", async () => {
@@ -160,8 +178,13 @@ describe("DataMenu per-board export", () => {
     expect(screen.getByTestId("data-export-board")).toHaveAttribute(
       "data-disabled",
     );
-    expect(screen.getByTestId("data-deleted")).toHaveAttribute("data-disabled");
     // The all-boards export remains available with no board open.
     expect(screen.getByText("Export JSON")).toBeVisible();
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "My deleted boards" }),
+    );
+    expect(await screen.findByText(/Restore boards you own/)).toBeVisible();
+    expect(hoisted.listDeletedBoards).toHaveBeenCalledOnce();
+    expect(hoisted.listDeleted).not.toHaveBeenCalled();
   });
 });

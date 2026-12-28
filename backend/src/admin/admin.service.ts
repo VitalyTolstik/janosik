@@ -1,4 +1,4 @@
-import { BoardCascadeJournal } from "@/common/board-cascade-journal";
+import { restoreBoardCascade } from "@/boards/board-restore";
 import { lockAdmin, revokeAdminSessions } from "./admin-session";
 import { adminEntityKind, noteMembership } from "@/common/journal-domains";
 import { noteEntity, noteFacts } from "@/common/journal-entities";
@@ -78,13 +78,11 @@ import { SerialQueue } from "@/common/serial-queue";
 import { TtlCache } from "@/common/ttl-cache";
 import { BoardWriteService } from "@/common/board-write.service";
 import { lockBoardWrites } from "@/common/board-locks";
-import { activeMembershipWhere } from "@/common/membership";
 import { TrafficService } from "@/common/traffic.service";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { BoardsService } from "@/boards/boards.service";
 import { CommandsService } from "@/commands/commands.service";
 import { restoreTargetMissing } from "@/commands/restore-targets";
-import { catchUpCardIssueKeys } from "@/cards/card-issue-keys";
 import { MailerService } from "@/mailer/mailer.service";
 import { EmailSettingsService } from "@/mailer/email-settings.service";
 import { pickLocale } from "@/mailer/mail.types";
@@ -3596,7 +3594,6 @@ export class AdminService {
         // were never touched.
         const cascade = await this.boardWrite.run(id, async (tx) => {
           await this.assertActiveAdmin(tx, actorId);
-          const journal = new BoardCascadeJournal(id);
           const board = await tx.board.findUnique({
             where: { id },
             select: { deletedAt: true },
@@ -3610,102 +3607,7 @@ export class AdminService {
           if (stamp === null) {
             throw new ConflictException(`Board "${id}" is not deleted`);
           }
-          const stale = { deletedAt: stamp } as const;
-          if (
-            await tx.card.findFirst({
-              where: { ...stale, column: { boardId: id }, issueKey: null },
-              select: { id: true },
-            })
-          ) {
-            await catchUpCardIssueKeys(tx, id);
-          }
-          journal.record(
-            "item",
-            await tx.checklistItem.updateManyAndReturn({
-              select: { id: true },
-              where: {
-                ...stale,
-                checklist: { card: { column: { boardId: id } } },
-              },
-              data: { deletedAt: null, version: { increment: 1 } },
-            }),
-          );
-          journal.record(
-            "checklist",
-            await tx.checklist.updateManyAndReturn({
-              select: { id: true },
-              where: { ...stale, card: { column: { boardId: id } } },
-              data: { deletedAt: null, version: { increment: 1 } },
-            }),
-          );
-          journal.record(
-            "link",
-            await tx.cardLink.updateManyAndReturn({
-              select: { id: true },
-              where: { boardId: id, ...stale },
-              data: { deletedAt: null },
-            }),
-          );
-          journal.record(
-            "card",
-            await tx.card.updateManyAndReturn({
-              select: { id: true, issueKey: true },
-              where: { ...stale, column: { boardId: id } },
-              data: { deletedAt: null, version: { increment: 1 } },
-            }),
-          );
-          journal.record(
-            "column",
-            await tx.column.updateManyAndReturn({
-              select: { id: true },
-              where: { boardId: id, ...stale },
-              data: { deletedAt: null, version: { increment: 1 } },
-            }),
-          );
-          journal.record(
-            "label",
-            await tx.label.updateManyAndReturn({
-              select: { id: true },
-              where: { boardId: id, ...stale },
-              data: { deletedAt: null, version: { increment: 1 } },
-            }),
-          );
-          journal.record(
-            "epic",
-            await tx.epic.updateManyAndReturn({
-              select: { id: true, issueNumber: true },
-              where: { boardId: id, ...stale },
-              data: { deletedAt: null, version: { increment: 1 } },
-            }),
-          );
-          journal.record(
-            "share",
-            await tx.boardShare.updateManyAndReturn({
-              select: { id: true },
-              where: { boardId: id, mode: "live", revokedAt: stamp },
-              data: { revokedAt: null },
-            }),
-          );
-          // TASK-147 (B5): `RESTORE_CARD` drops an assignee who is no
-          // longer an active member — a board restore must not resurrect
-          // one either. One membership set, one bulk write (the restore
-          // above already bumped every card's `version` for this frame).
-          const members = await tx.boardMember.findMany({
-            where: { boardId: id, ...activeMembershipWhere() },
-            select: { userId: true },
-          });
-          await tx.card.updateMany({
-            where: {
-              column: { boardId: id },
-              deletedAt: null,
-              assigneeId: { notIn: members.map((member) => member.userId) },
-            },
-            data: { assigneeId: null },
-          });
-          await tx.board.update({
-            where: { id },
-            data: { deletedAt: null, version: { increment: 1 } },
-          });
+          const journal = await restoreBoardCascade(tx, id, stamp);
           await this.policy?.direct(tx, {
             operation: "admin.restore",
             actorId,

@@ -1,8 +1,8 @@
 # Desktop API coverage
 
-The desktop target keeps **92** of the **241** Web method/path pairs. The local router mounts **86** operations: **84** Web pairs and **2** desktop-only board-trash operations. The renderer permits **70** of the 86. **8** target operations are missing. All **149** excluded pairs are absent from the local router and blocked by the renderer.
+The desktop target keeps **94** of the **243** Web method/path pairs. The local router mounts **86** operations. The renderer permits **70** of the 86. **8** target operations are missing. All **149** excluded pairs are absent from the local router and blocked by the renderer.
 
-The Web contract column shows the operation ID, authentication alternatives and response status codes from [OpenAPI](../contracts/openapi.yaml). It covers 116 pairs across both tables. `Nest` means the path exists only in a [Web controller](../backend/src). The tables omit the common `/api/v1` prefix. Parameter names are interchangeable for matching. Methods and literal segments must agree.
+The Web contract column shows the operation ID, authentication alternatives and response status codes from [OpenAPI](../contracts/openapi.yaml). It covers 118 pairs across both tables. `Nest` means the path exists only in a [Web controller](../backend/src). The tables omit the common `/api/v1` prefix. Parameter names are interchangeable for matching. Methods and literal segments must agree.
 
 **REST** is the intended shared contract. **LOCAL** adapts identity, configuration and probes to a single profile. **SSE** streams events. **DESKTOP** marks local operations with no Web counterpart. The Axum column identifies the registration module under [src-tauri/src/api](../src-tauri/src/api). **Renderer** answers whether [clientFetch](../ui/src/desktop/transport.ts) accepts a representative request. A yes does not establish a visible control, permission for a principal, or support for every query option. The tests below cover those separately.
 
@@ -94,8 +94,8 @@ The following references identify test coverage and remaining manual checks. Rel
 | GET | `/auth/me` | LOCAL | getCurrentUser · UI + PAT · 200, 401, 429 | reads/mod.rs | yes |
 | GET | `/boards` | REST | listBoards · UI + PAT · 200, 401, 429 | reads/mod.rs | yes |
 | POST | `/boards` | REST | createBoard · UI + PAT · 201, 400, 401, 403, 409, 413, 429, 503 | board_lifecycle.rs | yes |
-| GET | `/boards/deleted` | DESKTOP | Desktop only | board_lifecycle.rs | yes |
-| POST | `/boards/deleted/{boardId}/restore` | DESKTOP | Desktop only | board_lifecycle.rs | yes |
+| GET | `/boards/deleted` | REST | listDeletedWorkspaceBoards · UI · 200, 401, 403 | board_lifecycle.rs | yes |
+| POST | `/boards/deleted/{boardId}/restore` | REST | restoreDeletedWorkspaceBoard · UI · 200, 400, 401, 403, 404, 409, 410 | board_lifecycle.rs | yes |
 | POST | `/boards/import` | REST | importBoards · UI + PAT · 200, 201, 400, 401, 403, 409, 413, 429 | transfer.rs | yes |
 | GET | `/boards/ready` | REST | listReadyWork · UI + PAT · 200, 400, 401, 429 | overview.rs | no |
 | GET | `/boards/search` | REST | searchWorkspaceMatches · UI + PAT · 200, 400, 401, 429 | overview.rs | yes |

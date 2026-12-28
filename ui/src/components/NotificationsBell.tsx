@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { routes } from "@/routes";
 import { useBoardActions } from "@/store/BoardContext";
 import { localTransport } from "@/utils/transport-readiness";
+import { WORKSPACE_SEARCH } from "@/utils/search-params";
 import {
   adjustCounts,
   applyInvitationCreated,
@@ -50,6 +51,7 @@ export function NotificationsBell() {
     location.pathname === routes.inbox &&
     !params.has("tab") &&
     params.get("unread") !== "1" &&
+    !params.has(WORKSPACE_SEARCH) &&
     !params.has("account");
   const inboxPageOpenRef = useRef(inboxPageOpen);
   const focusInboxAfterRoute = useRef(false);
@@ -215,9 +217,15 @@ export function NotificationsBell() {
           setCounts(next);
           break;
         }
-        case "notification.read": {
-          readIds.current.add(event.id);
-          unreadIds.current.delete(event.id);
+        case "notification.read":
+        case "notification.unread": {
+          if (event.type === "notification.read") {
+            readIds.current.add(event.id);
+            unreadIds.current.delete(event.id);
+          } else {
+            readIds.current.delete(event.id);
+            unreadIds.current.add(event.id);
+          }
           countVersion.current += 1;
           const current = countsRef.current;
           if (current === null) {
@@ -305,13 +313,16 @@ export function NotificationsBell() {
   }, [inboxPageOpen, refresh, user]);
 
   const focusInboxHeading = useCallback(() => {
-    const panel = document.querySelector(
+    const panel = document.querySelector<HTMLElement>(
       '[data-testid="inbox-workspace-panel"]',
     );
-    const heading = panel?.querySelector<HTMLElement>("h2");
-    (heading ?? (panel as HTMLElement | null))?.focus({
+    if (!panel || panel.closest('[hidden], [inert], [aria-hidden="true"]'))
+      return false;
+    const heading = panel.querySelector<HTMLElement>("h2");
+    (heading ?? panel).focus({
       preventScroll: true,
     });
+    return true;
   }, []);
 
   // A tab reset is a route update. Let the InboxPage tab effect settle, then
@@ -343,10 +354,7 @@ export function NotificationsBell() {
   const onInbox = location.pathname === routes.inbox;
 
   const openInbox = () => {
-    if (inboxListOpen) {
-      focusInboxHeading();
-      return;
-    }
+    if (inboxListOpen && focusInboxHeading()) return;
     // A bell press always lands on the full All tab. The workspace navigation
     // keeps the current board context and filters outside the panel route.
     focusInboxAfterRoute.current = true;

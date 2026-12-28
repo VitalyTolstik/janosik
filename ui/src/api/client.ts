@@ -54,8 +54,8 @@ import type {
   CreateShareRequest,
   CreateUserTokenRequest,
   CreateUserTokenResponse,
-  DeletedBoardItemDto,
   DeletedBoardItemsDto,
+  WorkspaceDeletedBoardsDto,
   DeletedItemType,
   DeleteAccountRequest,
   DeleteAccountResponse,
@@ -287,7 +287,7 @@ export function apiBaseUrl(): string {
 
 /** Web Locks name: one auth mutation at a time per browser profile. */
 export const REFRESH_LOCK = "janosik:auth-refresh";
-const PENDING_LOGOUT = "janosik:pending-logout";
+export const PENDING_LOGOUT = "janosik:pending-logout";
 function setPendingLogout(value: boolean): void {
   try {
     if (value) localStorage.setItem(PENDING_LOGOUT, "1");
@@ -352,12 +352,6 @@ async function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
  */
 export type RefreshFailureReason =
   "anonymous" | "offline" | "server" | "rateLimited";
-
-export type DeletedDesktopBoard = Omit<DeletedBoardItemDto, "type"> & {
-  type: "boards";
-  revision: number;
-  restorable: boolean;
-};
 
 export class ApiClient {
   private accessToken: string | null = null;
@@ -1514,13 +1508,11 @@ export class ApiClient {
     );
   }
 
-  listDeletedDesktopBoards(): Promise<
-    Omit<DeletedBoardItemsDto, "items"> & { items: DeletedDesktopBoard[] }
-  > {
+  listDeletedBoards(): Promise<WorkspaceDeletedBoardsDto> {
     return this.request("/boards/deleted");
   }
 
-  restoreDeletedDesktopBoard(boardId: string, revision: number): Promise<void> {
+  restoreDeletedBoard(boardId: string, revision: number): Promise<void> {
     return this.request(
       `/boards/deleted/${encodeURIComponent(boardId)}/restore`,
       {

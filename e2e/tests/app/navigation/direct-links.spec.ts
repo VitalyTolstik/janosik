@@ -230,7 +230,7 @@ test("does not open a prototype property from an archived board", async ({
   await expect(cardDialog(page)).toBeHidden();
 });
 
-test("redirects a direct link to an archived board to an active board", async ({
+test("keeps direct links on the archived board and its card", async ({
   page,
   board,
   navigation,
@@ -239,15 +239,25 @@ test("redirects a direct link to an archived board to an active board", async ({
     board.api,
     `Archived board ${randomUUID()}`,
   );
+  const column = await archived.column("Archived work");
+  const cardId = await archived.card(column, "Read-only task");
   await archived.command({ type: "ARCHIVE_BOARD" });
 
-  await navigation.signInAt(page, boardLink(archived.id));
+  const link = boardLink(archived.id);
+  await navigation.signInAt(page, link);
 
-  await expect(page).toHaveURL(new RegExp(`/board/${board.id}$`));
-  await expect(page.getByRole("heading", { name: board.title })).toBeVisible();
-  await expect(page.getByRole("heading", { name: archived.title })).toHaveCount(
-    0,
+  await expect(page).toHaveURL(new RegExp(`/board/${archived.id}$`));
+  await expect(
+    page.getByRole("heading", { name: archived.title }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("This board is archived and read-only."),
+  ).toBeVisible();
+  await page.goto(`${link}?card=${cardId}`);
+  await expect(page).toHaveURL(
+    new RegExp(`/board/${archived.id}\\?card=${cardId}$`),
   );
+  await expect(cardDialog(page)).toBeVisible();
 });
 
 test("keeps a dead archived-card deep link inert and explains the redirect", async ({

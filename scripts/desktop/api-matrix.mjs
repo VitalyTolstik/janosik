@@ -225,20 +225,20 @@ const contract = openapi();
 const local = axum();
 const ui = await renderer(rows);
 const webMounted = [...local.keys()].filter((id) => webIds.has(id)).length;
-assert.equal(contract.size, 116, "Reconcile the documented OpenAPI coverage");
+assert.equal(contract.size, 118, "Reconcile the documented OpenAPI coverage");
 assert(
   source.includes("mounts **" + local.size + "**") &&
     source.includes("permits **" + ui.size + "**") &&
     source.includes(
-      "**" + (92 - webMounted) + "** target operations are missing",
+      "**" + (94 - webMounted) + "** target operations are missing",
     ),
   "Review the summary and missing operation groups before refreshing",
 );
 for (const [profile, count] of Object.entries({
-  REST: 86,
+  REST: 88,
   SSE: 2,
   LOCAL: 4,
-  DESKTOP: 2,
+  DESKTOP: 0,
   OFF: 149,
 })) {
   assert.equal(
