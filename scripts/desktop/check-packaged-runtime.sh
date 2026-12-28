@@ -30,11 +30,15 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
-mkdir "$scratch/data" "$scratch/cache" "$scratch/config" "$scratch/home"
-export XDG_DATA_HOME="$scratch/data" XDG_CACHE_HOME="$scratch/cache" XDG_CONFIG_HOME="$scratch/config"
-export HOME="$scratch/home" CFFIXED_USER_HOME="$scratch/home"
 export TMPDIR="$scratch"
 export WEBKIT_DISABLE_DMABUF_RENDERER=1
+
+use_profile() {
+  profile="$1"
+  mkdir -p "$profile"/{data,cache,config,home}
+  export XDG_DATA_HOME="$profile/data" XDG_CACHE_HOME="$profile/cache" XDG_CONFIG_HOME="$profile/config"
+  export HOME="$profile/home" CFFIXED_USER_HOME="$profile/home"
+}
 
 get_ready() {
   for _ in {1..120}; do
@@ -52,18 +56,41 @@ get_ready() {
 }
 
 identity() {
-  python3 - "$scratch" <<'PY'
+  python3 - "$profile" "$1" <<'PY'
 import pathlib, sqlite3, sys
 root = pathlib.Path(sys.argv[1])
+language = sys.argv[2]
 profiles = list(root.rglob("janosik.db"))
 assert len(profiles) == 1, len(profiles)
 with sqlite3.connect(profiles[0].as_uri() + "?mode=ro", uri=True) as db:
     assert db.execute("PRAGMA quick_check").fetchone()[0] == "ok"
-    print(db.execute("SELECT id FROM Board ORDER BY id LIMIT 1").fetchone()[0])
+    if not language:
+        print(db.execute("SELECT id FROM Board ORDER BY id LIMIT 1").fetchone()[0])
+    else:
+        expected = {
+            "en": ("Owner", "My board", ["To do", "In progress", "Done"]),
+            "ru": ("Владелец", "Моя доска", ["План", "В работе", "Готово"]),
+        }
+        owner_name, board_title, column_titles = expected[language]
+        owners = db.execute(
+            "SELECT u.id, u.displayName, u.locale "
+            "FROM DesktopProfile p JOIN User u ON p.ownerId = u.id WHERE p.id = 1"
+        ).fetchall()
+        boards = db.execute("SELECT id, title FROM Board").fetchall()
+        assert len(owners) == len(boards) == 1, (language, owners, boards)
+        owner, board = owners[0], boards[0]
+        columns = db.execute(
+            'SELECT id, title FROM "Column" WHERE boardId = ? ORDER BY position', (board[0],)
+        ).fetchall()
+        assert owner[1:] == (owner_name, language), (language, owner)
+        assert board[1] == board_title, (language, board)
+        assert [title for _, title in columns] == column_titles, (language, columns)
+        print(owner[0], board[0], *(column_id for column_id, _ in columns))
 PY
 }
 
-for launch in first second; do
+launch_and_save_identity() {
+  local result="$1" seeded_language="${2:-}"
   for port in 3847 3848 3849; do
     if curl --silent --fail --noproxy '*' --max-time 1 "http://127.0.0.1:$port/api/v1/health/ready" >/dev/null; then
       echo "Loopback port is already in use" >&2
@@ -79,8 +106,42 @@ for launch in first second; do
   fi
   app=$!
   get_ready
-  identity >"$scratch/$launch.txt"
+  identity "$seeded_language" >"$result"
   stop
-done
-cmp "$scratch/first.txt" "$scratch/second.txt"
-echo "$kind package ready twice with the same board"
+}
+
+if [[ "$kind" == macos ]]; then
+  use_profile "$scratch"
+  launch_and_save_identity "$scratch/first.txt"
+  launch_and_save_identity "$scratch/second.txt"
+  cmp "$scratch/first.txt" "$scratch/second.txt"
+  echo "$kind package ready twice with the same board"
+else
+  # Generate real UTF-8 locales for the child process without changing the runner.
+  export LOCPATH="$scratch/locales"
+  mkdir "$LOCPATH"
+  localedef --no-archive -i en_US -f UTF-8 "$LOCPATH/en_US.UTF-8"
+  localedef --no-archive -i ru_RU -f UTF-8 "$LOCPATH/ru_RU.UTF-8"
+
+  use_locale() {
+    local locale=en_US.UTF-8
+    if [[ "$1" == ru ]]; then
+      locale=ru_RU.UTF-8
+    fi
+    export LANGUAGE="$1" LC_ALL="$locale" LANG="$locale"
+  }
+
+  for seed in en ru; do
+    use_profile "$scratch/profile-$seed"
+    other=ru
+    if [[ "$seed" == ru ]]; then
+      other=en
+    fi
+    use_locale "$seed"
+    launch_and_save_identity "$scratch/$seed-first.txt" "$seed"
+    use_locale "$other"
+    launch_and_save_identity "$scratch/$seed-second.txt" "$seed"
+    cmp "$scratch/$seed-first.txt" "$scratch/$seed-second.txt"
+    echo "$kind package seeded $seed and kept the owner, board and columns after changing locale"
+  done
+fi
