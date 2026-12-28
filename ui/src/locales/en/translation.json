@@ -1378,6 +1378,8 @@
   "deleted.byAuthor": "by {{name}}",
   "deleted.deletedAt": "deleted {{date}}",
   "deleted.description": "Restore cards, columns, comments and files within {{days}} days after deletion. The maintenance sweep removes them permanently after that.",
+  "deleted.boardsOnly": "My deleted boards",
+  "deleted.boardsDescription": "Restore boards you own within {{days}} days after deletion.",
   "deleted.desktopDescription": "Restore deleted boards or items from the current board within {{days}} days.",
   "deleted.desktopTruncated": "Only the most recent deletions are shown.",
   "deleted.partial": "Part of the Recently deleted list could not be loaded.",

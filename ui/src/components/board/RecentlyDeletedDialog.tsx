@@ -359,9 +359,11 @@ function RecentlyDeletedContent({
             : data === null
               ? t("deleted.loading")
               : t(
-                  onBoardRestored
-                    ? "deleted.desktopDescription"
-                    : "deleted.description",
+                  boardId === undefined
+                    ? "deleted.boardsDescription"
+                    : onBoardRestored
+                      ? "deleted.desktopDescription"
+                      : "deleted.description",
                   {
                     days: data.retentionDays,
                   },

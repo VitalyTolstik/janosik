@@ -893,11 +893,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     );
   }, [persistence, dataIssue]);
 
-  // The URL decides which board is active; archived boards are not active
-  // (the redirect above sends the user to the first active one or `/`).
-  // Exception: an explicit `?card=` deep-link onto an archived board (a
-  // global-search hit) is a legitimate "view this archived card" request —
-  // closing the dialog drops the param and the redirect takes over again.
+  // An archived board is never chosen as the default. Direct web links
+  // and explicit archive or item links can still open it read-only.
   const [searchParams] = useSearchParams();
   const cardParam = searchParams.get("card");
   const cardKeyParam = searchParams.get(CARD_KEY_PARAM);

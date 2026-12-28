@@ -61,6 +61,11 @@ export function DataMenuItems({
   includeArchive?: boolean;
 }) {
   const { t } = useI18n();
+  const boardsOnly =
+    !localTransport &&
+    (menu.menuBoard === undefined ||
+      menu.menuRole === undefined ||
+      menu.menuRole === "VIEWER");
   return (
     <>
       <DropdownMenuItem
@@ -129,7 +134,7 @@ export function DataMenuItems({
           onClick={() => menu.setDeletedOpen(true)}
         >
           <Undo2 className="h-4 w-4" />
-          {t("deleted.title")}
+          {t(boardsOnly ? "deleted.boardsOnly" : "deleted.title")}
         </DropdownMenuItem>
       ) : null}
       <DropdownMenuItem
