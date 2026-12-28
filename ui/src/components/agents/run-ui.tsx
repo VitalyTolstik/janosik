@@ -832,7 +832,7 @@ export function RunDetail({
               </p>
             ) : previewError !== null ? (
               <div
-                className="space-y-1.5 rounded-md border border-warning/35 bg-warning/6 px-2.5 py-2 text-ui-label text-[color:var(--agent-tone-warning)]"
+                className="space-y-1.5 rounded-md border border-warning/35 bg-warning/6 px-2.5 py-2 text-ui-label text-(--chip-warning)"
                 role="alert"
                 data-testid={
                   previewUnavailable

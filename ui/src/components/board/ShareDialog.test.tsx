@@ -400,6 +400,12 @@ describe("ShareDialog", () => {
       await screen.findByText("Revoke “Q3 plan (tok1)”?")
     ).closest('[role="dialog"]') as HTMLElement;
     expect(confirm).toHaveTextContent("Live");
+    expect(confirm).toHaveTextContent(
+      "stops accepting new requests when revoked",
+    );
+    expect(confirm).toHaveTextContent(
+      "An open page may briefly show the last view until it refreshes.",
+    );
     // Cancel is inert: the link is still active and no DELETE left the app.
     fireEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
     expect(

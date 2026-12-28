@@ -233,6 +233,14 @@ html[lang="ru"] .font-agent-display {
     0 28px 80px -32px rgb(0 0 0 / 0.78), 0 2px 8px rgb(0 0 0 / 0.22);
 }
 
+/* Keep error text readable without changing solid destructive fills. */
+@layer utilities {
+  .text-danger,
+  .text-destructive {
+    color: var(--agent-tone-danger);
+  }
+}
+
 html.light {
   /* Deeper shades clear 4.5:1 on the 6–15% status tints over both `--surface`
      and `--background`, not only on a bare surface. */

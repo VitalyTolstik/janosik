@@ -210,9 +210,7 @@ export function CardComposer({
           {t("common.cancel")}
         </Button>
       </div>
-      <p className="text-ui-meta text-muted-foreground/80">
-        {t("composer.hint")}
-      </p>
+      <p className="text-ui-meta text-muted-foreground">{t("composer.hint")}</p>
     </div>
   );
 }

@@ -76,6 +76,7 @@ function ColorSwatches({
           type="button"
           title={t(LABEL_COLOR_KEYS[color])}
           aria-label={t(LABEL_COLOR_KEYS[color])}
+          aria-pressed={value === color}
           onClick={() => onPick(color)}
           className={cn(
             "flex h-5 w-5 items-center justify-center rounded-full transition-transform hover:scale-110",

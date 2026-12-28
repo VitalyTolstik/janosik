@@ -619,7 +619,7 @@ function EmbeddedAgentDetail({
           <div
             role="alert"
             data-testid="agent-detail-partial-error"
-            className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2 text-ui-body text-[color:var(--agent-tone-warning)]"
+            className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2 text-ui-body text-(--chip-warning)"
           >
             <span className="min-w-0 flex-1">{t("agents.error.stale")}</span>
             <Button
@@ -738,7 +738,7 @@ function EmbeddedAgentDetail({
             <div
               role="alert"
               data-testid="agent-detail-runs-error"
-              className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2 text-ui-body text-[color:var(--agent-tone-warning)]"
+              className="mb-2 flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-2 text-ui-body text-(--chip-warning)"
             >
               <span className="min-w-0 flex-1">{t("agents.error.stale")}</span>
               <Button

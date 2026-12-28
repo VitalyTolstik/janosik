@@ -54,9 +54,11 @@ import { useI18n } from "@/i18n";
 export function DataMenuItems({
   menu,
   includeArchive = true,
+  openAfterMenu = (open) => open(),
 }: {
   menu: DataMenuController;
   includeArchive?: boolean;
+  openAfterMenu?: (open: () => void) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -102,7 +104,7 @@ export function DataMenuItems({
         <DropdownMenuItem
           className="max-lg:h-11"
           data-testid="data-archive"
-          onClick={() => menu.setArchiveOpen(true)}
+          onSelect={() => openAfterMenu(() => menu.setArchiveOpen(true))}
         >
           <Archive className="h-4 w-4" />
           {menu.archivedCount > 0
@@ -120,7 +122,7 @@ export function DataMenuItems({
               ? t("data.exportBoardDisabled")
               : undefined
           }
-          onClick={() => menu.setDeletedOpen(true)}
+          onSelect={() => openAfterMenu(() => menu.setDeletedOpen(true))}
         >
           <Undo2 className="h-4 w-4" />
           {t("deleted.title")}
@@ -129,7 +131,7 @@ export function DataMenuItems({
       <DropdownMenuItem
         className="max-lg:h-11"
         data-testid="data-workflow-rules"
-        onClick={() => menu.setRulesOpen(true)}
+        onSelect={() => openAfterMenu(() => menu.setRulesOpen(true))}
       >
         <Workflow className="h-4 w-4" />
         {t("workflow.rules")}
@@ -300,6 +302,7 @@ export function DataMenu() {
   const { t } = useI18n();
   const menu = useDataMenu();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const pendingPanel = useRef<(() => void) | null>(null);
 
   return (
     <>
@@ -322,9 +325,24 @@ export function DataMenu() {
           </TooltipTrigger>
           <TooltipContent>{t("data.tooltip")}</TooltipContent>
         </Tooltip>
-        <DropdownMenuContent align="end" className="w-64">
+        <DropdownMenuContent
+          align="end"
+          className="w-64"
+          onCloseAutoFocus={(event) => {
+            const open = pendingPanel.current;
+            pendingPanel.current = null;
+            if (open === null) return;
+            event.preventDefault();
+            open();
+          }}
+        >
           <DropdownMenuLabel>{t("data.tooltip")}</DropdownMenuLabel>
-          <DataMenuItems menu={menu} />
+          <DataMenuItems
+            menu={menu}
+            openAfterMenu={(open) => {
+              pendingPanel.current = open;
+            }}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
       <DataMenuDialogs menu={menu} returnFocusRef={triggerRef} />

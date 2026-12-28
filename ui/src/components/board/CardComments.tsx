@@ -2026,7 +2026,7 @@ function CommentRow({
                 type="button"
                 aria-label={t("comment.edit")}
                 data-testid="comment-edit"
-                className="inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground/60 transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:w-11 no-hover:h-11 no-hover:w-11"
+                className="inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:w-11 no-hover:h-11 no-hover:w-11"
                 onClick={startEdit}
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -2035,7 +2035,7 @@ function CommentRow({
                 type="button"
                 aria-label={t("comment.delete")}
                 data-testid="comment-delete"
-                className="inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground/60 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:w-11 no-hover:h-11 no-hover:w-11"
+                className="inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:w-11 no-hover:h-11 no-hover:w-11"
                 onClick={onDelete}
               >
                 <Trash2 className="h-3.5 w-3.5" />

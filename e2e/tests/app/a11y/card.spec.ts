@@ -391,13 +391,16 @@ test.describe("card a11y at 1024 px", () => {
     await seedBoard(board);
     await board.open(page);
     await setTheme(page, "light");
-    await expect(page.locator("main")).toHaveCount(1);
+    await expect(page.getByTestId("board-main")).toBeVisible();
+    await expect(page.getByRole("main")).toHaveCount(1);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     await expectNoAxeIssues(page);
 
     await page.getByText("A11y card").click();
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await expect(page.locator("main")).toHaveCount(1);
-    await expectNoAxeIssues(page, '[role="dialog"]');
+    await expect(page.getByTestId("card-dialog")).toBeVisible();
+    await expect(page.getByRole("main")).toHaveCount(1);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
+    await expectNoAxeIssues(page, '[data-testid="card-dialog"]');
   });
 });
 

@@ -329,6 +329,30 @@ export function CalendarView({
   /** Shared scroll container of the month/week grid (week windowing). */
   const calendarGridRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    const grid = calendarGridRef.current;
+    if (
+      grid === null ||
+      openDayKey === null ||
+      typeof ResizeObserver === "undefined"
+    )
+      return;
+    const observer = new ResizeObserver(() => {
+      const anchor = grid.querySelector<HTMLElement>(
+        `[data-date="${openDayKey}"] [data-testid="day-add"]`,
+      );
+      if (anchor === null) return;
+      const visible = grid.getBoundingClientRect();
+      const position = anchor.getBoundingClientRect();
+      if (position.top < visible.top)
+        grid.scrollTop += position.top - visible.top;
+      else if (position.bottom > visible.bottom)
+        grid.scrollTop += position.bottom - visible.bottom;
+    });
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [openDayKey]);
+
   // Remember the scale next to the view choice (janosik-board-view style).
   useEffect(() => {
     writeStoredScale(scale);
@@ -1191,7 +1215,7 @@ export function CalendarView({
                   <PopoverContent
                     align="start"
                     side="bottom"
-                    className="w-64 p-2"
+                    className="max-h-(--radix-popover-content-available-height) w-64 overflow-y-auto p-2"
                     data-testid="day-panel"
                     onClick={(event) => event.stopPropagation()}
                   >

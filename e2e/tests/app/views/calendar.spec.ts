@@ -57,6 +57,29 @@ test("create a scheduled card in the calendar and find it on the board", async (
   ).toBeVisible();
 });
 
+test("keeps a late calendar day draft visible after shrinking the window", async ({
+  page,
+  board,
+}) => {
+  await board.column("Planned");
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await board.open(page);
+  await openCalendar(page);
+  const day = page.getByTestId("calendar-day").last();
+  await day.click();
+  const input = page.getByTestId("day-composer-input");
+  await input.fill("Keep this draft");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(input).toHaveValue("Keep this draft");
+  await expect(input).toBeInViewport({ ratio: 1 });
+  await expect(
+    page
+      .getByTestId("day-panel")
+      .getByRole("button", { name: "Add card", exact: true })
+      .last(),
+  ).toBeInViewport();
+});
+
 test("reschedules a chip between days and keeps the time of day", async ({
   page,
   board,
