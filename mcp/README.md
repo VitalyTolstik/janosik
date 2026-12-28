@@ -920,6 +920,7 @@ New files are published atomically with mode `0600` where POSIX permissions
 apply. File write failures return `filesystem_error`.
 When a root is configured, secure path resolution requires Linux x64 or
 arm64, a kernel with `openat2`, a mounted `/proc`, and `python3` on `PATH`.
+The HTTP gateway image includes Python 3. File access stays disabled by default.
 Confined writes additionally require `O_TMPFILE` support on the target
 filesystem. Atomic publication requires hard links on the target filesystem.
 The filesystem tools fail closed if these requirements are unavailable; they

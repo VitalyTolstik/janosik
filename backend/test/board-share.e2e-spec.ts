@@ -206,10 +206,17 @@ describe("Public board shares (e2e)", () => {
       responses.filter((response) => response.status === 409),
     ).toHaveLength(3);
     const first = responses.find((response) => response.status === 201)!;
-    await server()
+    const active = await server()
       .delete(`/api/v1/boards/${boardId}/shares/${first.body.id}/permanent`)
       .set(auth(adminToken))
       .expect(400);
+    expect(active.body).toMatchObject({
+      code: "validation_failed",
+      message: "Only revoked shares can be deleted",
+      requestId: active.headers["x-request-id"],
+      retryable: false,
+      currentVersion: null,
+    });
     await server()
       .delete(`/api/v1/boards/${boardId}/shares/${first.body.id}`)
       .set(auth(adminToken))

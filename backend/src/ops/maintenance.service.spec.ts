@@ -125,6 +125,8 @@ const boardWriteMock = { run: jest.fn() } as unknown as BoardWriteService & {
   run: jest.Mock;
 };
 
+const realtimeMock = { publish: jest.fn() };
+
 /** Epoch mtime — unambiguously older than any grace window. */
 const LONG_AGO = 0;
 
@@ -152,6 +154,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
     const results = await service.run("all");
     const total = results.reduce((sum, entry) => sum + entry.removed, 0);
@@ -173,6 +176,7 @@ describe("MaintenanceService", () => {
         attentionMock,
         approvalsMock,
         boardWriteMock,
+        realtimeMock,
       ).sweepAttention();
       expect(prisma.notificationMail.deleteMany).toHaveBeenCalledWith({
         where: { finishedAt: { lt: new Date("2026-11-17T12:00:00Z") } },
@@ -213,6 +217,9 @@ describe("MaintenanceService", () => {
     notify.mockImplementation(async () => {
       order.push("notify");
     });
+    realtimeMock.publish.mockImplementation(() => {
+      order.push("resync");
+    });
     (
       attentionMock as unknown as { notifyClaimExpired: jest.Mock }
     ).notifyClaimExpired = notify;
@@ -224,6 +231,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     expect(await service.sweepClaims()).toBe(1);
@@ -250,13 +258,22 @@ describe("MaintenanceService", () => {
       "board-1",
       expect.any(Function),
     );
-    expect(order).toEqual(["lock:board-1", "commit:board-1", "notify"]);
+    expect(order).toEqual([
+      "lock:board-1",
+      "commit:board-1",
+      "notify",
+      "resync",
+    ]);
 
     // A concurrent/fresh claim makes the conditional update a no-op: the
     // sweep reports zero and does not send a second notification.
     (prisma.card.updateMany as jest.Mock).mockResolvedValue({ count: 0 });
     expect(await service.sweepClaims()).toBe(0);
     expect(notify).toHaveBeenCalledTimes(1);
+    expect(realtimeMock.publish).toHaveBeenCalledTimes(1);
+    expect(realtimeMock.publish).toHaveBeenCalledWith("board-1", {
+      type: "resync",
+    });
   });
 
   it("chunks a board's lapsed claims into bounded writer transactions", async () => {
@@ -292,12 +309,14 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     expect(await service.sweepClaims()).toBe(101);
     // 100 + 1: one board cannot hold a writer transaction past its timeout.
     expect(boardWriteMock.run).toHaveBeenCalledTimes(2);
     expect(notify).toHaveBeenCalledTimes(101);
+    expect(realtimeMock.publish).toHaveBeenCalledTimes(1);
   });
 
   it("waits for an in-flight board write before clearing a lapsed claim", async () => {
@@ -324,6 +343,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWrite,
+      realtimeMock,
     );
 
     let release!: () => void;
@@ -363,6 +383,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
     expect(await service.sweepIdempotency()).toBe(2);
     expect(prisma.idempotencyRecord.deleteMany).toHaveBeenCalledWith({
@@ -387,6 +408,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
     const removed = await service.sweepExports();
     expect(removed).toBe(1);
@@ -411,6 +433,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
     await expect(service.sweepExports()).rejects.toThrow("lost reply");
     expect(storageMock.remove).not.toHaveBeenCalled();
@@ -443,6 +466,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
     const removed = await service.sweepOrphanBlobs();
     expect(removed).toBe(1);
@@ -467,6 +491,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
     const removed = await service.sweepOrphanBlobs();
     expect(removed).toBe(0);
@@ -485,6 +510,7 @@ describe("MaintenanceService", () => {
         attentionMock,
         approvalsMock,
         boardWriteMock,
+        realtimeMock,
       );
       await service.purgeSoftDeleted(365);
       const call = (prisma.card.findMany as jest.Mock).mock.calls[0][0] as {
@@ -542,6 +568,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     const removed = await service.purgeSoftDeleted();
@@ -585,6 +612,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     const removed = await service.purgeSoftDeleted();
@@ -617,6 +645,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
     const removed = await service.sweepCommands();
     expect(removed).toBe(7);
@@ -659,6 +688,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     expect(await service.sweepCommands()).toBe(9);
@@ -692,6 +722,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
     expect(await service.sweepCommands()).toBe(1);
     const keyDelete = (prisma.$executeRaw as jest.Mock).mock.calls
@@ -722,6 +753,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
     const result = await service.ensureCommandKeyIndex();
     expect(result.removed).toBe(0);
@@ -742,6 +774,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
     await service.ensureCommandKeyIndex();
     expect(prisma.$executeRawUnsafe).toHaveBeenNthCalledWith(
@@ -769,6 +802,7 @@ describe("MaintenanceService", () => {
         attentionMock,
         approvalsMock,
         boardWriteMock,
+        realtimeMock,
       );
       const result = await service.ensureCommandPartitions();
       // Previous month + current + three future months.
@@ -802,6 +836,7 @@ describe("MaintenanceService", () => {
         attentionMock,
         approvalsMock,
         boardWriteMock,
+        realtimeMock,
       );
       const result = await service.ensureCommandPartitions();
       expect(result.removed).toBe(0);
@@ -829,6 +864,7 @@ describe("MaintenanceService", () => {
         attentionMock,
         approvalsMock,
         boardWriteMock,
+        realtimeMock,
       );
       await service.ensureCommandPartitions();
       // October is fully outside a 7-day window; only Nov..Feb are ensured.
@@ -849,6 +885,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
     const dispatch = jest
       .spyOn(
@@ -891,6 +928,7 @@ describe("MaintenanceService", () => {
         attentionMock,
         approvalsMock,
         boardWriteMock,
+        realtimeMock,
       );
       expect(await service.sweepCommands()).toBe(123);
       // One catalog read, one drop, one orphan-key probe; the current month
@@ -923,6 +961,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
     expect(
       await service.dropExpiredCommandPartitions(new Date(Date.now())),
@@ -963,6 +1002,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     expect(await service.sweepRuns()).toBe(1);
@@ -1012,6 +1052,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     expect(await service.sweepRuns()).toBe(2);
@@ -1063,6 +1104,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     const removed = await service.purgeSoftDeleted();
@@ -1125,6 +1167,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     const removed = await service.purgeSoftDeleted();
@@ -1211,6 +1254,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     const removed = await service.sweepShares();
@@ -1238,6 +1282,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     const removed = await service.sweepShares();
@@ -1276,6 +1321,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     const removed = await service.sweepActivity();
@@ -1303,6 +1349,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     const removed = await service.sweepAudit();
@@ -1335,6 +1382,7 @@ describe("MaintenanceService", () => {
       attentionMock,
       approvalsMock,
       boardWriteMock,
+      realtimeMock,
     );
 
     const removed = await service.sweepOrphanBlobs();

@@ -876,7 +876,7 @@ describe("Diagnostic journal HTTP contracts", () => {
         .set(bearer(user))
         .query({ dryRun })
         .send(envelope)
-        .expect(201);
+        .expect(200);
       const requestId = res.headers["x-request-id"];
       previews.push(requestId);
       const matched = push.mock.calls.filter(

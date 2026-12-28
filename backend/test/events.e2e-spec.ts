@@ -4,10 +4,12 @@ import type { Prisma } from "@prisma/client";
 import request from "supertest";
 import type { AddressInfo } from "node:net";
 import type { ReadableStreamReadResult } from "node:stream/web";
+import { randomUUID } from "node:crypto";
 import { AppModule } from "@/app.module";
 import "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { MaintenanceService } from "@/ops/maintenance.service";
 import { RealtimeService } from "@/realtime/realtime.service";
 import { SseFrameStore } from "@/realtime/sse-frames";
 import { sseTiming } from "@/realtime/sse-timing";
@@ -247,6 +249,67 @@ describe("Board events SSE (e2e)", () => {
       },
     );
   }
+
+  it("resyncs both live board streams after committing an expired claim sweep", async () => {
+    const column = await prisma.column.create({
+      data: {
+        id: randomUUID(),
+        boardId,
+        title: "Sweep test",
+        position: 99_999,
+      },
+      select: { id: true },
+    });
+    const card = await prisma.card.create({
+      data: {
+        id: randomUUID(),
+        columnId: column.id,
+        title: "Expired claim",
+        position: 0,
+        claimedBy: ownerId,
+        leaseUntil: new Date(Date.now() - 1_000),
+      },
+      select: { id: true },
+    });
+    const aggregate = await prisma.command.aggregate({
+      where: { boardId },
+      _max: { seq: true },
+    });
+    const since = Number(aggregate._max.seq ?? 0);
+    const readers = (
+      await Promise.all([
+        openQuietStream(ownerToken, since),
+        openQuietStream(memberToken, since),
+      ])
+    ).map((response) => {
+      expect(response.status).toBe(200);
+      return openReader(response);
+    });
+    try {
+      expect(await app.get(MaintenanceService).sweepClaims()).toBe(1);
+      for (const reader of readers) {
+        expect(await reader.next(1, "resync", 2_000)).toEqual([
+          { type: "resync" },
+        ]);
+      }
+      expect(
+        await prisma.card.findUnique({
+          where: { id: card.id },
+          select: { claimedBy: true, leaseUntil: true },
+        }),
+      ).toEqual({ claimedBy: null, leaseUntil: null });
+      expect(
+        await prisma.command.aggregate({
+          where: { boardId },
+          _max: { seq: true },
+        }),
+      ).toEqual(aggregate);
+    } finally {
+      await Promise.all(readers.map((reader) => reader.close()));
+      await prisma.card.delete({ where: { id: card.id } });
+      await prisma.column.delete({ where: { id: column.id } });
+    }
+  });
 
   /** Raw blocks (headers included) for byte-for-byte fan-out assertions. */
   function openRawReader(response: Response) {

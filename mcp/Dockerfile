@@ -41,10 +41,12 @@ ENV NODE_ENV=production
 # Raise it or use several replicas for very large swarms.
 ENV NODE_OPTIONS=--max-old-space-size=1024
 # Outbound HTTPS to the Janosik API needs the system CA bundle.
+# Confined file access is opt-in and uses the Python standard library.
 # Keep the Node ABI and uid/gid of the build image without shipping npm or Yarn.
 RUN apt-get -o APT::Update::Error-Mode=any update \
   && DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends upgrade \
-  && apt-get install -y --no-install-recommends libstdc++6 ca-certificates \
+  && apt-get install -y --no-install-recommends libstdc++6 ca-certificates python3 \
+  && python3 -I -B -c "import ctypes, errno, os, stat, sys" \
   && rm -rf /var/lib/apt/lists/* \
   && groupadd --gid 1000 node \
   && useradd --uid 1000 --gid node --create-home --shell /bin/bash node

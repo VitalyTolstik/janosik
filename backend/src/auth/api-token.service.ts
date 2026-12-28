@@ -27,6 +27,10 @@ import {
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "@/common/prisma/prisma.service";
 import { lockBoardWrites } from "@/common/board-locks";
+import {
+  boardWriteTimeout,
+  isTransactionTimeout,
+} from "@/common/board-write.service";
 import { databaseNow } from "@/common/database-clock";
 import { PolicyGate } from "@/common/write-policy";
 import { HotPathCacheService } from "@/common/hot-path-cache.service";
@@ -404,7 +408,7 @@ export class ApiTokenService {
     stamp: string | undefined,
   ): Promise<CreateUserTokenResponse> {
     const token = this.generate();
-    const { previous, created } = await this.prisma.$transaction(async (tx) => {
+    const replacement = this.prisma.$transaction(async (tx) => {
       await this.lockTokenOwner(tx, userId);
       await this.assertTokenOwner(tx, userId, stamp);
       // Revoke takes membership and board locks in the same order as the
@@ -472,6 +476,13 @@ export class ApiTokenService {
         details: { reason: "replaced", replacementId: created.id },
       });
       return { previous, created };
+    });
+    const { previous, created } = await replacement.catch((error: unknown) => {
+      if (isTransactionTimeout(error)) {
+        this.logger.warn({ event: "board_write_timeout" });
+        throw boardWriteTimeout();
+      }
+      throw error;
     });
 
     this.hotPathCache.invalidatePat({ tokenId, closeStreamsFor: userId });

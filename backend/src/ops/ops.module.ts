@@ -2,6 +2,7 @@ import { Global, Module } from "@nestjs/common";
 import { BullModule } from "@nestjs/bullmq";
 import { ApprovalsModule } from "@/approvals/approvals.module";
 import { AttachmentsModule } from "@/attachments/attachments.module";
+import { RealtimeModule } from "@/realtime/realtime.module";
 import { queuesEnabled } from "./queue-core";
 import { EmailTemplateService } from "./email-template.service";
 import { FeatureFlagsService } from "./feature-flags.service";
@@ -28,6 +29,7 @@ import { COMMS_QUEUE, CommsSchedulerService } from "./comms-scheduler.service";
   imports: [
     AttachmentsModule,
     ApprovalsModule,
+    RealtimeModule,
     ...(queuesEnabled
       ? [
           BullModule.registerQueue({ name: MAINTENANCE_QUEUE }),

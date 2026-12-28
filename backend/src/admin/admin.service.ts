@@ -1782,7 +1782,7 @@ export class AdminService {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.card.findMany({
         where,
-        orderBy: { updatedAt: "desc" },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
         skip: offset,
         take: limit,
         select: {

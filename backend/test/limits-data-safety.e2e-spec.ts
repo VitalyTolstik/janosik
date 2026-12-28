@@ -5,7 +5,11 @@ import { argon2id, hash as argonHash } from "argon2";
 import { createHash, randomUUID } from "node:crypto";
 import { access, writeFile } from "node:fs/promises";
 import type { Board, BoardEnvelope } from "@janosik/shared";
-import { MAX_IMPORT_BYTES, UNTITLED_CARD_TITLE } from "@janosik/shared";
+import {
+  MAX_EXPORT_BUNDLE_BYTES,
+  MAX_IMPORT_BYTES,
+  UNTITLED_CARD_TITLE,
+} from "@janosik/shared";
 import request from "supertest";
 import { AppModule } from "@/app.module";
 import { USER_JWT_AUDIENCE } from "@/auth/auth.types";
@@ -320,7 +324,7 @@ describe("Limits & data safety (e2e)", () => {
         .post("/api/v1/boards/import?dryRun=1")
         .set(auth(token))
         .send(envelope)
-        .expect(201);
+        .expect(200);
       expect(preview.body).toMatchObject({
         boards: 1,
         cards: 0,
@@ -330,6 +334,32 @@ describe("Limits & data safety (e2e)", () => {
         withinLimit: true,
       });
       expect(await prisma.board.count()).toBe(before);
+    });
+
+    it("rejects ambiguous import flags before writing or reserving a request", async () => {
+      const board = await createBoardWith(token, "Preview flags");
+      const envelope = await exportEnvelope(board.id);
+      const before = await prisma.board.count();
+      const key = randomUUID();
+      const send = (query: string) =>
+        server()
+          .post(`/api/v1/boards/import?${query}`)
+          .set(auth(token))
+          .set("Idempotency-Key", key)
+          .send(envelope);
+      for (const invalid of [
+        "dryrun=true",
+        "dryRun=ture",
+        "dryRun=1&dryRun=0",
+      ]) {
+        await send(invalid).expect(400);
+      }
+      await send("dryRun=true").expect(200);
+      expect(await prisma.board.count()).toBe(before);
+      const imported = await send("dryRun=0").expect(201);
+      const replay = await send("dryRun=false").expect(201);
+      expect(replay.body).toEqual(imported.body);
+      expect(await prisma.board.count()).toBe(before + 1);
     });
 
     it("refuses an export above 25 MB through the real route", async () => {
@@ -670,6 +700,29 @@ describe("Limits & data safety (e2e)", () => {
         .expect(404);
     });
 
+    it("refuses an account download only above the bundle size limit", async () => {
+      const created = await server()
+        .post("/api/v1/users/me/export")
+        .set(auth(token))
+        .expect(202);
+      const id = created.body.id as string;
+      const setRecordedSize = (sizeBytes: number) =>
+        prisma.dataExport.update({ where: { id }, data: { sizeBytes } });
+      await setRecordedSize(MAX_EXPORT_BUNDLE_BYTES);
+      await downloadBundle(id);
+      await setRecordedSize(MAX_EXPORT_BUNDLE_BYTES + 1);
+      const rejected = await server()
+        .get(`/api/v1/users/me/export/${id}/download`)
+        .set(auth(token))
+        .expect(413);
+      expect(rejected.body).toMatchObject({
+        code: "payload_too_large",
+        message: "This export exceeds the account bundle limit",
+        limit: MAX_EXPORT_BUNDLE_BYTES,
+        requestId: rejected.headers["x-request-id"],
+      });
+    });
+
     it("reports an expired export instead of ready and refuses its download", async () => {
       const created = await server()
         .post("/api/v1/users/me/export")
@@ -901,6 +954,38 @@ describe("Limits & data safety (e2e)", () => {
   });
 
   describe("self-service account deletion (D22)", () => {
+    it("ignores a newer unrelated audit event when sweeping a due account", async () => {
+      await server()
+        .delete("/api/v1/users/me")
+        .set(auth(token))
+        .send({ confirmEmail: EMAIL, password: PASSWORD })
+        .expect(202);
+      const scheduledAt = new Date(Date.now() - 8 * 86_400_000);
+      await prisma.securityAuditLog.updateMany({
+        where: { userId, action: "account.delete_scheduled" },
+        data: { createdAt: scheduledAt },
+      });
+      await prisma.user.update({
+        where: { id: userId },
+        data: { disabledAt: scheduledAt },
+      });
+      await prisma.securityAuditLog.create({
+        data: {
+          userId,
+          actorId: userId,
+          action: "token.created",
+          targetType: "api_token",
+        },
+      });
+
+      const maintenance = app.get(MaintenanceService);
+      await maintenance.run("sweep-accounts");
+      expect(await prisma.user.count({ where: { id: userId } })).toBe(0);
+      expect(await maintenance.run("sweep-accounts")).toEqual([
+        { job: "sweep-accounts", removed: 0 },
+      ]);
+    });
+
     it("uses the latest schedule window across a re-enable", async () => {
       const doomedBoard = await createBoardWith(token, "Deletion command");
       const doomedCommandId = randomUUID();

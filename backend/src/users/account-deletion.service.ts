@@ -390,7 +390,7 @@ export class AccountDeletionService {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) return null;
 
-    const [blobs, exports, tokens, memberships] = await Promise.all([
+    const [blobs, dataExports, tokens, memberships] = await Promise.all([
       this.prisma.attachment.findMany({
         where: { uploadedById: userId },
         select: {
@@ -791,7 +791,7 @@ export class AccountDeletionService {
         }
       }
     }
-    for (const row of exports) {
+    for (const row of dataExports) {
       if (row.storedName) {
         await this.storage
           .remove(this.storage.attachmentPath(row.storedName))
@@ -812,7 +812,7 @@ export class AccountDeletionService {
             action: "account.deleted",
             targetType: "user",
             targetId: userId,
-            details: { exports: exports.length, blobs: blobs.length },
+            details: { exports: dataExports.length, blobs: blobs.length },
           },
         }),
       );
@@ -823,7 +823,7 @@ export class AccountDeletionService {
     return {
       userId,
       email: user.email,
-      exports: exports.length,
+      exports: dataExports.length,
       blobs: blobs.length,
     };
   }
