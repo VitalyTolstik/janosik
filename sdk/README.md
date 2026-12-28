@@ -89,6 +89,8 @@ Use short public identifiers for `metric`, `unit` and optional `dimension`. The 
 
 A denial at either step rolls back the boards, memberships, command history and extension writes. After a confirmed rollback, the caller can retry with the same `Idempotency-Key`. A successful replay of a stored response skips the policy and publishes no new events. A failure reading a committed board keeps the key reserved.
 
+To enable the workspace board trash in an extended runtime, implement `ownedDeletedBoards(port, { actorId, boardIds })` and handle `board.restore` in `direct`. Return only candidate IDs whose quota owner is `actorId`. The runtime supplies boards where the actor has active membership and checks ownership again in the restore transaction. The hook is optional with `directOperations: 9`. Without it the board trash is empty and restores through the workspace return 404.
+
 ### Commands
 
 `ExecutionIntent` identifies the authenticated executor, board and operation (`plan` or `revert`). Human and token callers use the same path. A preview, a pending approval and an ordinary batch do not request an execution permit. A batch can still generate an audit run.
@@ -118,6 +120,7 @@ Use the `operation` field of `DirectIntent` to distinguish resources. The server
 | Area | How to account for a change |
 | --- | --- |
 | Settings | `profile.update` covers one change to the caller's profile or preferences. `board.agent-policy.update` identifies both the actor and board. A version-only save still advances the policy version without calling the extension. |
+| Board trash | `board.restore` identifies the authenticated owner and restored board. Check board growth after the board and its contents are restored inside the transaction. A denial rolls back the restore. |
 | Comments | Count the live comments on the card after creation or restoration. An edit uses the existing slot. |
 | Shares | Count unrevoked, unexpired live links on the board, including those reactivated by `admin.restore` for a board. Revocation and deletion remain available if a policy fails. |
 | Memberships | Count active pending and accepted seats together. For `member.invite`, lock usage and compare `previousExpiry` and `expiresAt` at the same instant as the seat count. Subtract the old active seat and add the requested active seat. An absent row contributes zero and a null expiry is permanent. An identical pending retry skips reservation. Accepting uses the reserved seat. A confirmed refusal releases the approval. A permitted attempt spends it even for an unknown recipient, whose provisional seat and policy writes roll back. Both paths return a masked response. |

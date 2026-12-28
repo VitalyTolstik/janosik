@@ -85,7 +85,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { api, ApiError } from "@/api/client";
+import { api, ApiError, isApiEnabled } from "@/api/client";
 import { RecoveryNotice } from "@/components/errors/RecoveryNotice";
 import { useAuth } from "@/auth/AuthContext";
 import { useSlots } from "@/extensions/slots";
@@ -520,7 +520,8 @@ function CardEditor({
         message: string | undefined,
       ) => void,
     ) => {
-      if (!formatQuotaError && !localTransport) {
+      const keepRejectedTitle = "title" in patch && isApiEnabled();
+      if (!formatQuotaError && !localTransport && !keepRejectedTitle) {
         updateCard(target, patch, { quiet: true });
         if ("title" in patch) {
           // The title idle gap already debounced this edit.
@@ -540,11 +541,13 @@ function CardEditor({
       const field = ("title" in patch ? "title:" : "description:") + key;
       const request = Symbol();
       pendingWrites.current.set(field, request);
+      let quotaReported = false;
       const updating = updateCardAndWait(target, patch, {
         quiet: true,
         silentFailure: false,
         onQuota: (details) => {
           if (pendingWrites.current.get(field) !== request) return;
+          quotaReported = true;
           retain(key, activeKey.current === key, quotaMessage(details));
         },
       });
@@ -564,8 +567,18 @@ function CardEditor({
               patch.description,
             );
         }
-        if (localTransport && !accepted) {
-          retain(key, active, t("recovery.uncertainTitle"));
+        if (
+          !accepted &&
+          !quotaReported &&
+          (localTransport || keepRejectedTitle)
+        ) {
+          retain(
+            key,
+            active,
+            localTransport
+              ? t("recovery.uncertainTitle")
+              : t("card.titleRejected"),
+          );
         } else if (accepted && active) {
           scheduleTouch(target);
         } else if (localTransport && accepted) {
@@ -1671,6 +1684,12 @@ function CardEditor({
             <span id="card-title-conflict-hint" className="min-w-0 flex-1">
               {titleQuota ?? t("card.titleConflict")}
             </span>
+            <p
+              className="w-full break-words"
+              data-testid="card-title-conflict-saved"
+            >
+              {t("card.titleSavedValue", { title: card.title })}
+            </p>
             <Button
               type="button"
               size="sm"

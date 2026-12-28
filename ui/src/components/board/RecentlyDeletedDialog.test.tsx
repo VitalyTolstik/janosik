@@ -11,8 +11,8 @@ import { I18nProvider } from "@/i18n";
 const hoisted = vi.hoisted(() => ({
   listDeleted: vi.fn(),
   restoreDeleted: vi.fn(),
-  listDeletedDesktopBoards: vi.fn(),
-  restoreDeletedDesktopBoard: vi.fn(),
+  listDeletedBoards: vi.fn(),
+  restoreDeletedBoard: vi.fn(),
 }));
 
 vi.mock("@/api/client", async (importOriginal) => {
@@ -22,8 +22,8 @@ vi.mock("@/api/client", async (importOriginal) => {
     api: {
       listDeleted: hoisted.listDeleted,
       restoreDeleted: hoisted.restoreDeleted,
-      listDeletedDesktopBoards: hoisted.listDeletedDesktopBoards,
-      restoreDeletedDesktopBoard: hoisted.restoreDeletedDesktopBoard,
+      listDeletedBoards: hoisted.listDeletedBoards,
+      restoreDeletedBoard: hoisted.restoreDeletedBoard,
     },
   };
 });
@@ -91,8 +91,8 @@ describe("RecentlyDeletedDialog", () => {
   beforeEach(() => {
     hoisted.listDeleted.mockReset();
     hoisted.restoreDeleted.mockReset();
-    hoisted.listDeletedDesktopBoards.mockReset();
-    hoisted.restoreDeletedDesktopBoard.mockReset();
+    hoisted.listDeletedBoards.mockReset();
+    hoisted.restoreDeletedBoard.mockReset();
   });
 
   it("offers board recovery in Lite without an active board and labels unavailable rows", async () => {
@@ -112,10 +112,10 @@ describe("RecentlyDeletedDialog", () => {
       title: "Older board",
       restorable: false,
     };
-    hoisted.listDeletedDesktopBoards
+    hoisted.listDeletedBoards
       .mockResolvedValueOnce({ ...page, items: [board, unavailable] })
       .mockResolvedValueOnce({ ...page, items: [unavailable] });
-    hoisted.restoreDeletedDesktopBoard.mockResolvedValue(undefined);
+    hoisted.restoreDeletedBoard.mockResolvedValue(undefined);
     const onBoardRestored = vi.fn().mockResolvedValue(undefined);
     renderDialog(prepareSlots({}), { onBoardRestored });
     const disabled = await screen.findByRole("button", {
@@ -128,7 +128,7 @@ describe("RecentlyDeletedDialog", () => {
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: /restore retired card/i }));
-    expect(hoisted.restoreDeletedDesktopBoard).toHaveBeenCalledWith(id, 7);
+    expect(hoisted.restoreDeletedBoard).toHaveBeenCalledWith(id, 7);
     expect(onBoardRestored).toHaveBeenCalledOnce();
     expect(hoisted.listDeleted).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText(title)).toBeNull());

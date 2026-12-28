@@ -120,23 +120,52 @@ describe("CardComposer", () => {
     expect(onSubmit).toHaveBeenLastCalledWith("Second", []);
   });
 
+  it("keeps an unlabelled title until the server confirms the retry", async () => {
+    const onSubmit = renderComposer();
+    let rejectWrite!: (result: { ok: false }) => void;
+    onSubmit
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          rejectWrite = resolve;
+        }),
+      )
+      .mockResolvedValueOnce({ ok: true, cardId: "created" });
+    const input = openAndType("Retry this card");
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input).toHaveValue("Retry this card");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+
+    await act(async () => rejectWrite({ ok: false }));
+    fireEvent.blur(input, { relatedTarget: document.body });
+    expect(input).toHaveValue("Retry this card");
+    await act(async () => fireEvent.keyDown(input, { key: "Enter" }));
+    expect(onSubmit.mock.calls).toEqual([
+      ["Retry this card", []],
+      ["Retry this card", []],
+    ]);
+    expect(input).toHaveValue("");
+  });
+
   it("keeps the next draft independent of a late response after Escape", async () => {
     const onSubmit = renderComposer();
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
-    onSubmit.mockImplementation(async () => {
-      await gate;
-      return { ok: true, cardId: "first" };
-    });
+    onSubmit
+      .mockImplementationOnce(async () => {
+        await gate;
+        return { ok: true, cardId: "first" };
+      })
+      .mockResolvedValue({ ok: true, cardId: "new" });
     const first = openAndType("First");
     fireEvent.click(screen.getByRole("button", { name: "Design" }));
     fireEvent.keyDown(first, { key: "Enter" });
     fireEvent.keyDown(first, { key: "Escape" });
 
     const next = openAndType("Second");
-    fireEvent.keyDown(next, { key: "Enter" });
+    await act(async () => fireEvent.keyDown(next, { key: "Enter" }));
     expect(next).toHaveValue("");
     fireEvent.change(next, { target: { value: "Third" } });
     fireEvent.click(screen.getByRole("button", { name: "Urgent" }));

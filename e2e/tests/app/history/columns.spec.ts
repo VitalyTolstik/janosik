@@ -1,5 +1,6 @@
 import { type Page } from "@playwright/test";
 import { test, expect } from "@/fixtures/board.js";
+import { getBoard } from "@/helpers/boards.js";
 import {
   cardOrder,
   cardTitle,
@@ -134,13 +135,21 @@ test("undo and redo a column move", async ({ page, board }) => {
   });
   await page.mouse.up();
   await expect.poll(() => columnOrder(page)).toEqual(["Second", "First"]);
+  const storedOrder = async () =>
+    (await getBoard(board.api, board.id)).columns.map(({ title }) => title);
+  await expect.poll(storedOrder).toEqual(["Second", "First"]);
   await expectHistory(page, { undo: true, redo: false });
   await undo(page);
   await expect.poll(() => columnOrder(page)).toEqual(["First", "Second"]);
+  await expect.poll(storedOrder).toEqual(["First", "Second"]);
   await expectHistory(page, { undo: false, redo: true });
   await redo(page);
   await expect.poll(() => columnOrder(page)).toEqual(["Second", "First"]);
   await expectHistory(page, { undo: true, redo: false });
+  await undo(page);
+  await expect.poll(storedOrder).toEqual(["First", "Second"]);
+  await page.reload();
+  await expect.poll(() => columnOrder(page)).toEqual(["First", "Second"]);
 });
 
 test("undo and redo column sorting", async ({ page, board }) => {

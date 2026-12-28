@@ -188,6 +188,11 @@ type AdministrativeChange =
       readonly boardId: string;
       readonly entityType: string;
       readonly entityId: string;
+    }
+  | {
+      readonly operation: "board.restore";
+      readonly actorId: string;
+      readonly boardId: string;
     };
 
 /** A single direct mutation within the caller's transaction. */

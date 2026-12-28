@@ -21,8 +21,9 @@ import {
   LIMITS,
   type DeletedBoardItemDto,
   type DeletedBoardItemsDto,
+  type WorkspaceDeletedBoardDto,
 } from "@janosik/shared";
-import { ApiError, api, type DeletedDesktopBoard } from "@/api/client";
+import { ApiError, api } from "@/api/client";
 import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate, useHour12, useI18n, type MessageKey } from "@/i18n";
 
-type DeletedItem = DeletedBoardItemDto | DeletedDesktopBoard;
+type DeletedItem = DeletedBoardItemDto | WorkspaceDeletedBoardDto;
 type DeletedPage = Omit<DeletedBoardItemsDto, "items"> & {
   items: DeletedItem[];
 };
@@ -175,7 +176,7 @@ function RecentlyDeletedContent({
   const load = useCallback(async () => {
     const [scoped, workspace] = await Promise.allSettled([
       boardId === undefined ? undefined : api.listDeleted(boardId),
-      onBoardRestored ? api.listDeletedDesktopBoards() : undefined,
+      onBoardRestored ? api.listDeletedBoards() : undefined,
     ]);
     if (!aliveRef.current) return;
     const items = scoped.status === "fulfilled" ? scoped.value : undefined;
@@ -258,7 +259,7 @@ function RecentlyDeletedContent({
     try {
       let incomplete = false;
       if (item.type === "boards") {
-        await api.restoreDeletedDesktopBoard(item.id, item.revision);
+        await api.restoreDeletedBoard(item.id, item.revision);
         void onBoardRestored?.().catch(() =>
           toast.error(t("deleted.refreshFailed")),
         );

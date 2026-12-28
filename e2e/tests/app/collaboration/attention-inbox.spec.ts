@@ -3,6 +3,7 @@ import { login } from "@/fixtures/auth.js";
 import { getBoard } from "@/helpers/boards.js";
 import { createAgentSession } from "@/helpers/agents.js";
 import { appUrl } from "@/helpers/urls.js";
+import type { Request } from "@playwright/test";
 
 /**
  * INBOX-12: one bell click opens the full inbox in the shared workspace panel
@@ -16,6 +17,14 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
   playwright,
   testIp,
 }) => {
+  const personalStreams = new Set<Request>();
+  const context = page.context();
+  context.on("request", (request) => {
+    if (request.url().endsWith("/api/v1/users/me/events"))
+      personalStreams.add(request);
+  });
+  context.on("requestfinished", (request) => personalStreams.delete(request));
+  context.on("requestfailed", (request) => personalStreams.delete(request));
   const column = await board.column("Todo");
   const card = await board.card(column, "Blocked card");
   const issueKey = (await getBoard(board.api, board.id)).cards[card]?.issueKey;
@@ -116,6 +125,12 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
     ).toBeFocused();
 
     // Modifier click opens the browser tab without marking the row read.
+    const otherBoardTab = await page.context().newPage();
+    await otherBoardTab.goto(new URL(`board/${board.id}`, appUrl).href);
+    await expect(
+      otherBoardTab.getByRole("heading", { name: board.title }),
+    ).toBeVisible();
+    await expect.poll(() => personalStreams.size).toBe(1);
     const unreadLink = page
       .getByTestId("inbox-row")
       .filter({ has: page.getByTestId("inbox-unread-dot") })
@@ -125,6 +140,9 @@ test("attention rows deep-link, mark read on plain click and keep modifier click
       page.context().waitForEvent("page"),
       unreadLink.click({ modifiers: ["Control"] }),
     ]);
+    await expect(
+      otherBoardTab.getByRole("heading", { name: board.title }),
+    ).toBeVisible();
     await popup.close();
     await expect(bell).toHaveAccessibleName(
       "Inbox, 1 new: 1 unread update · 0 invitations",

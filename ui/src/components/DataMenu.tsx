@@ -35,6 +35,8 @@ import {
 } from "@/components/ui/tooltip";
 import { useDataMenu, type DataMenuController } from "@/hooks/use-data-menu";
 import { useI18n } from "@/i18n";
+import { useBoardActions } from "@/store/BoardContext";
+import { localTransport } from "@/utils/transport-readiness";
 
 /**
  * Data & backups actions — export/import the board data as JSON, create a
@@ -110,13 +112,17 @@ export function DataMenuItems({
             : t("data.archiveTitle")}
         </DropdownMenuItem>
       ) : null}
-      {menu.serverMode && menu.menuRole !== "VIEWER" ? (
+      {menu.serverMode && (!localTransport || menu.menuRole !== "VIEWER") ? (
         <DropdownMenuItem
           className="max-lg:h-11"
           data-testid="data-deleted"
-          disabled={menu.menuBoard === undefined || menu.menuRole === undefined}
+          disabled={
+            localTransport !== undefined &&
+            (menu.menuBoard === undefined || menu.menuRole === undefined)
+          }
           title={
-            menu.menuBoard === undefined || menu.menuRole === undefined
+            localTransport &&
+            (menu.menuBoard === undefined || menu.menuRole === undefined)
               ? t("data.exportBoardDisabled")
               : undefined
           }
@@ -172,6 +178,7 @@ export function DataMenuDialogs({
     handleFileChosen,
     inputRef,
     menuBoard,
+    menuRole,
     rulesOpen,
     serverMode,
     setArchiveOpen,
@@ -180,6 +187,11 @@ export function DataMenuDialogs({
     setRulesOpen,
   } = menu;
   const { t } = useI18n();
+  const { refreshBoards } = useBoardActions();
+  const onBoardRestored =
+    serverMode && !localTransport ? refreshBoards : undefined;
+  const deletedContentBoardId =
+    menuRole === "ADMIN" || menuRole === "MEMBER" ? menuBoard?.id : undefined;
   const workspace = useOptionalWorkspacePanel();
   const { formatQuotaError } = useSlots();
   const feedback = useQuotaFeedback();
@@ -274,9 +286,13 @@ export function DataMenuDialogs({
         returnFocusRef={returnFocusRef}
       />
       <RecentlyDeletedDialog
-        open={deletedOpen && menuBoard !== undefined}
+        open={
+          deletedOpen &&
+          (deletedContentBoardId !== undefined || onBoardRestored !== undefined)
+        }
         onOpenChange={setDeletedOpen}
-        boardId={menuBoard?.id}
+        boardId={deletedContentBoardId}
+        onBoardRestored={onBoardRestored}
         returnFocusRef={returnFocusRef}
       />
       {!serverMode ? (

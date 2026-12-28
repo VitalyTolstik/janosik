@@ -96,8 +96,12 @@ function makeService(prisma: PrismaService) {
 describe("AttentionService read model v2 (INBOX-02)", () => {
   describe("markUnread", () => {
     it("clears readAt and returns the updated DTO", async () => {
-      const { prisma, updateMany } = makePrisma({ existing: row() });
-      const { service } = makeService(prisma);
+      const { prisma, updateMany } = makePrisma({
+        existing: row(),
+        updated: 1,
+        grouped: [{ type: "comment.mention", _count: { _all: 1 } }],
+      });
+      const { service, realtime } = makeService(prisma);
 
       const result = await service.markUnread("user-1", "notification-1");
 
@@ -114,13 +118,18 @@ describe("AttentionService read model v2 (INBOX-02)", () => {
         },
         data: { readAt: null },
       });
+      expect(realtime.publishUser).toHaveBeenCalledWith("user-1", {
+        type: "notification.unread",
+        id: "notification-1",
+        unreadCount: 1,
+      });
     });
 
     it("is idempotent when the row is already unread", async () => {
       const { prisma, updateMany } = makePrisma({
         existing: row({ readAt: null }),
       });
-      const { service } = makeService(prisma);
+      const { service, realtime } = makeService(prisma);
 
       const first = await service.markUnread("user-1", "notification-1");
       const second = await service.markUnread("user-1", "notification-1");
@@ -128,6 +137,7 @@ describe("AttentionService read model v2 (INBOX-02)", () => {
       expect(first.readAt).toBeNull();
       expect(second.readAt).toBeNull();
       expect(updateMany).not.toHaveBeenCalled();
+      expect(realtime.publishUser).not.toHaveBeenCalled();
     });
 
     it("returns 404 for another user's row", async () => {
