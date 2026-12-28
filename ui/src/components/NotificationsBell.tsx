@@ -375,6 +375,7 @@ export function NotificationsBell() {
           : t("notifications.inbox.title")
       }
       data-testid="notifications-bell"
+      data-workspace-keep-open=""
       onClick={openInbox}
       className={cn(
         "relative max-lg:h-11 max-lg:w-11 max-lg:min-w-11 max-lg:shrink-0 lg:h-8 lg:w-8 lg:min-w-8",
