@@ -21,9 +21,13 @@ export function isBoardShortcutBlocked(target: EventTarget | null): boolean {
 
 /** Use the typed Latin letter when layouts remap physical key positions. */
 export function shortcutLetterCode(event: KeyboardEvent): string {
-  return /^[a-z]$/i.test(event.key)
-    ? `Key${event.key.toUpperCase()}`
-    : event.code;
+  if (/^[a-z]$/i.test(event.key)) return `Key${event.key.toUpperCase()}`;
+  // WebView2 can deliver a Russian letter with no physical key code.
+  if (!event.code || event.code === "Unidentified") {
+    if (/^[яЯ]$/.test(event.key)) return "KeyZ";
+    if (/^[нН]$/.test(event.key)) return "KeyY";
+  }
+  return event.code;
 }
 
 export function isShortcutHelpKey(event: KeyboardEvent): boolean {

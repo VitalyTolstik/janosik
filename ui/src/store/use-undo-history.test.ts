@@ -253,6 +253,12 @@ describe("useUndoHistory — keyboard shortcuts (T-1)", () => {
   it.each([
     ["key only", { key: "z" }, { key: "y" }],
     ["code only", { code: "KeyZ" }, { code: "KeyY" }],
+    ["Russian layout without a physical code", { key: "я" }, { key: "н" }],
+    [
+      "Russian layout with an unidentified code",
+      { key: "Я", code: "Unidentified" },
+      { key: "Н", code: "Unidentified" },
+    ],
     ["QWERTZ", { key: "z", code: "KeyY" }, { key: "y", code: "KeyZ" }],
   ])("undoes and redoes with %s", (_, undo, redo) => {
     const { result, apply, state } = setupHotkeys();
