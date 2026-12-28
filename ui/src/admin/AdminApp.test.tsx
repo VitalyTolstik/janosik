@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import userEvent from "@testing-library/user-event";
 
 import { I18nProvider } from "@/i18n";
 import { ToastProvider } from "@/components/Toast";
@@ -846,6 +847,122 @@ describe("AdminApp", () => {
     ).not.toBeNull();
   });
 
+  it("counts only visible destinations and omits master creation on the operator 403", async () => {
+    const server = serverWith();
+    server.sessionRole = "OPERATOR";
+    vi.stubGlobal("fetch", server.fetchImpl);
+    renderAdmin("/admin/masters");
+    const error = await screen.findByTestId("admin-forbidden-state");
+    expect(error).toHaveTextContent(t("admin.hub.forbidden.title"));
+    const trigger = await screen.findByTestId("admin-all-destinations");
+    expect(trigger).toHaveAccessibleName("All 21 destinations");
+    fireEvent.click(trigger);
+    const dialog = await screen.findByRole("dialog", {
+      name: "All 21 destinations",
+    });
+    expect(within(dialog).getAllByRole("link")).toHaveLength(21);
+    expect(screen.queryByTestId("admin-create-master")).toBeNull();
+  });
+
+  it.each([
+    ["Win32", "Ctrl+"],
+    ["MacIntel", "⌘"],
+  ])(
+    "shows the %s modifier in sidebar and search shortcuts",
+    async (platform, modifier) => {
+      vi.spyOn(navigator, "platform", "get").mockReturnValue(platform);
+      try {
+        const server = serverWith();
+        vi.stubGlobal("fetch", server.fetchImpl);
+        renderAdmin();
+        const sidebar = await screen.findByTestId("admin-sidebar-toggle");
+        expect(sidebar).toHaveAccessibleName(`Toggle sidebar (${modifier}B)`);
+        expect(screen.getByText(`${modifier}K`)).toBeVisible();
+      } finally {
+        vi.restoreAllMocks();
+      }
+    },
+  );
+
+  it.each(["sessions", "tokens"])(
+    "clears the %s search with one request",
+    async (tab) => {
+      const server = serverWith();
+      vi.stubGlobal("fetch", server.fetchImpl);
+      renderAdmin(`/admin/access?tab=${tab}`);
+      const input = await screen.findByRole("textbox", {
+        name: t("admin.common.search"),
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: t("admin.filter.period.7d") }),
+      );
+      fireEvent.change(input, { target: { value: "non-matching account" } });
+      const clear = await screen.findByRole("button", {
+        name: t("admin.common.clearFilters"),
+      });
+      const requests = () =>
+        server.requests.filter(
+          (request) => request.path === `/admin/entities/${tab}`,
+        );
+      await waitFor(() =>
+        expect(requests().at(-1)?.query.get("search")).toBe(
+          "non-matching account",
+        ),
+      );
+      const before = requests().length;
+      fireEvent.click(clear);
+      await waitFor(() =>
+        expect(requests().at(-1)?.query.has("search")).toBe(false),
+      );
+      expect(
+        requests()
+          .slice(before)
+          .map((request) => request.query.get("search")),
+      ).toEqual([null]);
+      expect(input).toHaveValue("");
+    },
+  );
+
+  it("returns cancelled master actions to the respective row without writes", async () => {
+    const user = userEvent.setup();
+    const server = serverWith();
+    server.masters = [
+      adminMaster({ lockedUntil: Date.now() + 60_000 }),
+      adminMaster({
+        id: "master-3",
+        email: "disabled@example.com",
+        disabledAt: 1,
+      }),
+    ];
+    vi.stubGlobal("fetch", server.fetchImpl);
+    renderAdmin("/admin/masters");
+    const actions = [
+      ["operator@example.com", "admin.masters.action.disable"],
+      ["operator@example.com", "admin.masters.action.unlock"],
+      ["operator@example.com", "admin.masters.action.resetPassword"],
+      ["operator@example.com", "admin.masters.action.revokeSessions"],
+      ["operator@example.com", "admin.masters.action.remove"],
+      ["disabled@example.com", "admin.masters.action.enable"],
+    ] as const;
+    for (const [email, key] of actions) {
+      const trigger = await screen.findByTestId(`admin-master-menu-${email}`);
+      fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" });
+      fireEvent.click(await screen.findByRole("menuitem", { name: t(key) }));
+      const dialog = await screen.findByRole("dialog");
+      within(dialog)
+        .getByRole("button", { name: t("admin.common.cancel") })
+        .focus();
+      await user.keyboard("{Enter}");
+      await waitFor(() => expect(trigger).toHaveFocus());
+    }
+    expect(
+      server.requests.filter(
+        (request) =>
+          request.path.startsWith("/admin/masters") && request.method !== "GET",
+      ),
+    ).toHaveLength(0);
+  });
+
   it("purges with the visible retention draft, once, and counts with it (QA-A1/A7)", async () => {
     const server = serverWith();
     server.ops.retentionDays = 30;
@@ -1390,6 +1507,10 @@ describe("AdminApp", () => {
     expect(
       await screen.findByTestId("admin-reset-password-value"),
     ).toHaveTextContent("Temp-pass-123");
+    fireEvent.click(within(dialog).getByTestId("dialog-close"));
+    await waitFor(() =>
+      expect(screen.getByTestId("admin-user-detail-actions")).toHaveFocus(),
+    );
   });
 
   it("guards the create-master secret while pending and clears it on reopen", async () => {
@@ -1476,6 +1597,7 @@ describe("AdminApp", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("admin-promote-user-dialog")).toBeNull(),
     );
+    expect(screen.getByTestId("admin-user-detail-actions")).toHaveFocus();
 
     await openDialog();
     await screen.findByTestId("admin-promote-user-dialog");
@@ -1794,7 +1916,7 @@ describe("admin content and security pages", () => {
     vi.stubGlobal("fetch", new FakeAdminServer(state).fetchImpl);
     renderAdmin("/admin/sessions");
 
-    await screen.findByText("1 active sessions");
+    await screen.findByText("1 active session");
   });
 
   it("applies the activity period window as a from query bound", async () => {
@@ -1882,6 +2004,48 @@ describe("admin content and security pages", () => {
         (request) => (request.body as { action: { type: string } }).action.type,
       );
     expect(commands).toEqual(["ADD_COLUMN", "ADD_CARD"]);
+  });
+
+  it("keeps a board content draft after refusal and flags an empty rename", async () => {
+    const state = serverWith().state;
+    state.contentBoard = contentBoard({
+      columns: [{ id: "col-a", title: "Backlog", cardIds: [], createdAt: 1 }],
+    });
+    const server = new FakeAdminServer(state);
+    let refused = false;
+    const fetchImpl: typeof fetch = (input, init) => {
+      if (!refused && String(input).endsWith("/admin/boards/b-1/commands")) {
+        refused = true;
+        return Promise.resolve(
+          jsonResponse({ message: "Temporarily unavailable" }, 503),
+        );
+      }
+      return server.fetchImpl(input, init);
+    };
+    vi.stubGlobal("fetch", fetchImpl);
+    renderAdmin("/admin/boards/b-1/content");
+
+    const draft = await screen.findByTestId("admin-new-card");
+    fireEvent.change(draft, { target: { value: "Retryable card" } });
+    fireEvent.click(screen.getByTestId("admin-add-card"));
+    await screen.findByText("Temporarily unavailable");
+    expect(draft).toHaveValue("Retryable card");
+    fireEvent.click(screen.getByTestId("admin-add-card"));
+    expect(await screen.findByText("Retryable card")).toBeVisible();
+    expect(draft).toHaveValue("");
+
+    fireEvent.click(screen.getByTestId("admin-column-rename-col-a"));
+    const rename = screen.getByTestId("admin-column-rename-input-col-a");
+    fireEvent.change(rename, { target: { value: "   " } });
+    fireEvent.keyDown(rename, { key: "Enter" });
+    expect(rename).toHaveAccessibleDescription("Enter a title.");
+    expect(rename).toHaveAttribute("aria-invalid", "true");
+    expect(
+      server.requests.filter((request) => request.path.endsWith("/commands")),
+    ).toHaveLength(1);
+    fireEvent.change(rename, { target: { value: "Planned" } });
+    fireEvent.keyDown(rename, { key: "Enter" });
+    expect(await screen.findByText("Planned")).toBeVisible();
   });
 
   it("moves a card between columns and records a correlated audit row", async () => {

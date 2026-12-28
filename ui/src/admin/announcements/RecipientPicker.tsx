@@ -20,17 +20,20 @@ export function RecipientPicker({
 }) {
   const t = useAdminT();
   const [query, setQuery] = useState("");
-  const [matches, setMatches] = useState<AdminUserRowDto[]>([]);
+  const [result, setResult] = useState<{
+    query: string;
+    items: AdminUserRowDto[];
+  }>();
+  const search = query.trim();
 
   useEffect(() => {
-    const value = query.trim();
-    if (value.length < 2) return;
+    if (readOnly || search.length < 2) return;
     let active = true;
     const timer = setTimeout(() => {
       adminApi
-        .listUsers({ search: value, limit: 6 })
+        .listUsers({ search, limit: 6 })
         .then((page) => {
-          if (active) setMatches(page.items);
+          if (active) setResult({ query: search, items: page.items });
         })
         .catch(() => undefined);
     }, 200);
@@ -38,14 +41,14 @@ export function RecipientPicker({
       active = false;
       clearTimeout(timer);
     };
-  }, [query]);
+  }, [readOnly, search]);
 
-  const visibleMatches = query.trim().length >= 2 ? matches : [];
+  const visibleMatches = result?.query === search ? result.items : [];
 
   const add = (email: string) => {
     if (!recipients.includes(email)) onChange([...recipients, email]);
     setQuery("");
-    setMatches([]);
+    setResult(undefined);
   };
 
   return (
@@ -77,7 +80,11 @@ export function RecipientPicker({
             maxLength={200}
             placeholder={t("admin.comms.recipients.placeholder")}
             data-testid="admin-announcement-recipients"
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              const next = event.target.value;
+              if (next.trim() !== search) setResult(undefined);
+              setQuery(next);
+            }}
           />
           {visibleMatches.length > 0 ? (
             <div className="rounded-md border border-border bg-card">

@@ -281,7 +281,7 @@ function safeContext(input) {
   )
     context.operation = raw.operation;
   if (
-    /^(?:queue\.|outbound\.|audit\.write$|runtime\.dependency$)/.test(
+    /^(?:queue\.|outbound\.|audit\.write$|runtime\.(?:dependency|deploy)$)/.test(
       input.event,
     )
   ) {

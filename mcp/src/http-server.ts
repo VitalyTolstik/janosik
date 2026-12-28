@@ -11,8 +11,10 @@ import { randomUUID } from "node:crypto";
 import {
   createServer as createHttpServer,
   type IncomingMessage,
+  type OutgoingHttpHeader,
+  type OutgoingHttpHeaders,
   type Server as HttpServer,
-  type ServerResponse,
+  ServerResponse,
 } from "node:http";
 import { isIP, type AddressInfo } from "node:net";
 
@@ -60,6 +62,40 @@ const RETRY_AFTER_SHUTDOWN = "1";
 const RETRY_AFTER_READY = "5";
 const CANCEL_NOTIFICATION_MAX_BYTES = 4 * 1024;
 const CANCEL_NOTIFICATION_BODY_TIMEOUT_MS = 1_000;
+
+type ResponseHeaders = OutgoingHttpHeaders | OutgoingHttpHeader[];
+
+// The SDK writes its own Cache-Control when it starts an SSE response,
+// overriding any earlier setHeader call. Apply the gateway policy at the
+// final response boundary for both streams and ordinary JSON-RPC replies.
+class GatewayResponse extends ServerResponse {
+  override writeHead(
+    statusCode: number,
+    messageOrHeaders?: string | ResponseHeaders,
+    extraHeaders?: ResponseHeaders,
+  ): this {
+    const message =
+      typeof messageOrHeaders === "string" ? messageOrHeaders : undefined;
+    const supplied =
+      typeof messageOrHeaders === "object" ? messageOrHeaders : extraHeaders;
+    const policy = "no-store, no-transform";
+    if (Array.isArray(supplied)) {
+      const fields = supplied.slice();
+      for (let i = 0; i < fields.length; i += 2) {
+        if (String(fields[i]).toLowerCase() === "cache-control")
+          fields[i + 1] = policy;
+      }
+      this.setHeader("Cache-Control", policy);
+      return super.writeHead(statusCode, message, fields);
+    }
+    const fields = { ...supplied };
+    for (const key of Object.keys(fields)) {
+      if (key.toLowerCase() === "cache-control") delete fields[key];
+    }
+    fields["Cache-Control"] = policy;
+    return super.writeHead(statusCode, message, fields);
+  }
+}
 
 class GatewayHttpError extends Error {
   constructor(
@@ -1217,19 +1253,22 @@ export function createHttpGateway(options: HttpGatewayOptions): HttpGateway {
     }
   }
 
-  const server = createHttpServer((req, res) => {
-    void handle(req, res).catch(() => {
-      logger.error("request_handler_crashed", { code: "internal_error" });
-      if (!res.headersSent) {
-        sendJson(res, 500, {
-          error: "internal_error",
-          message: "The gateway could not handle this request.",
-        });
-      } else {
-        res.destroy();
-      }
-    });
-  });
+  const server = createHttpServer(
+    { ServerResponse: GatewayResponse },
+    (req, res) => {
+      void handle(req, res).catch(() => {
+        logger.error("request_handler_crashed", { code: "internal_error" });
+        if (!res.headersSent) {
+          sendJson(res, 500, {
+            error: "internal_error",
+            message: "The gateway could not handle this request.",
+          });
+        } else {
+          res.destroy();
+        }
+      });
+    },
+  );
   server.requestTimeout = config.requestTimeoutMs;
   server.headersTimeout = config.headersTimeoutMs;
   server.keepAliveTimeout = Math.max(config.headersTimeoutMs, 65_000);

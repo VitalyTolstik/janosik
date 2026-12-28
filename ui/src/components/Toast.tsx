@@ -44,6 +44,8 @@ export interface ToastOptions {
   /** Opt-in key: one visible toast per key (TASK-182.1). */
   key?: string;
   title?: string;
+  /** Restore focus when the user explicitly dismisses this notification. */
+  onDismiss?: () => void;
 }
 
 export interface ToastApi {
@@ -162,10 +164,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const id = ++nextIdRef.current;
       // Newest first: the stack grows downward and the newest toast owns the
       // top-right corner without moving the older ones on hover.
-      setToasts((prev) => [
-        { id, message, variant, key, title: options?.title },
-        ...prev,
-      ]);
+      setToasts((prev) => [{ id, message, variant, ...options }, ...prev]);
       const timer = window.setTimeout(() => {
         timersRef.current.delete(id);
         remove(id);
@@ -424,7 +423,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               </div>
               <button
                 type="button"
-                onClick={() => remove(item.id)}
+                onClick={() => {
+                  remove(item.id);
+                  item.onDismiss?.();
+                }}
                 aria-label={t("common.dismissNotification")}
                 className="absolute right-1.5 top-1.5 grid h-8 w-8 place-items-center rounded-lg text-muted-foreground/80 transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card max-lg:h-11 max-lg:w-11"
               >

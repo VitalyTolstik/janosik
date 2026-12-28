@@ -798,7 +798,7 @@ describe("Epic foundation (e2e)", () => {
       .post("/api/v1/boards/import?dryRun=1")
       .set(auth())
       .send(exported.body)
-      .expect(201);
+      .expect(200);
     expect(preview.body.epics).toBe(1);
     const imported = await server()
       .post("/api/v1/boards/import")

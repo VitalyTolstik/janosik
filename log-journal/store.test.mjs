@@ -1488,6 +1488,32 @@ test("keeps bounded attempt counters on outbound calls, audits and dependencies"
   }
 });
 
+test("keeps the migration attempt and limit across a journal restart", (t) => {
+  const directory = withDirectory(t);
+  let store = new JournalStore(directory);
+  try {
+    const rows = [2, 9].map((attempt) =>
+      entry("migration-" + attempt, {
+        event: "runtime.deploy",
+        code: "migrations_retry",
+        context: { attempt, maxAttempts: 10, delayMs: 3000, secret: "omit" },
+      }),
+    );
+    store.append(rows);
+    store.close();
+    store = new JournalStore(directory);
+    for (const { requestId, context } of rows) {
+      assert.deepEqual(store.list({ requestId }).records[0].context, {
+        attempt: context.attempt,
+        maxAttempts: 10,
+        delayMs: 3000,
+      });
+    }
+  } finally {
+    store.close();
+  }
+});
+
 test("uses the matching HTTP attempt, never the latest response sharing an ID", (t) => {
   const store = new JournalStore(withDirectory(t));
   const upstreamRequestId = randomUUID(),

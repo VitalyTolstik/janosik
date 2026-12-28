@@ -3693,17 +3693,12 @@ export class CommandsService {
         return;
       }
       case "ADD_CARD_LINK": {
-        // Only the row cap is refused here. A self-link, an already-linked
-        // pair and a `blocks` cycle are guards the *reducer* applies, and
-        // the client runs the same reducer before sending — so both sides
-        // no-op identically and the states stay equal. Answering 409 for
-        // them would turn a harmless race into an error toast; the cap is
-        // different, because the user must learn why the link never appeared.
         const card = cardOf(board, action.cardId);
         const target = cardOf(board, action.targetCardId);
         if (!card || !target || card.id === target.id) return;
         if (card.links?.some((link) => link.id === action.linkId)) return;
-        if (hasLinkedPair(board.cards, card.id, target.id)) return;
+        // Check before the undirected pair guard: reversing a blocking link
+        // makes a cycle even though both cards already share a link.
         if (
           wouldCloseBlocksCycle(
             board.cards,
@@ -3712,8 +3707,13 @@ export class CommandsService {
             action.linkType,
           )
         ) {
-          return;
+          throw new ConflictException({
+            message: "That blocking link would create a cycle",
+            field: "action.targetCardId",
+            code: "link_cycle",
+          });
         }
+        if (hasLinkedPair(board.cards, card.id, target.id)) return;
         if ((card.links?.length ?? 0) >= LIMITS.linksPerCard) reject();
         return;
       }

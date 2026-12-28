@@ -44,3 +44,44 @@ test("D1: dashboard shows counters, runtime, charts and recent audit", async ({
     page.getByRole("heading", { name: "Master panel", exact: true }),
   ).toBeVisible();
 });
+
+test("dashboard charts and their legends shrink with the viewport", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 2560, height: 900 });
+  await loginAsMaster(page, ownerCredentials());
+  const charts = ["registrations", "commands"].map((key) =>
+    page.getByTestId(`admin-chart-${key}`),
+  );
+  for (const chart of charts) {
+    await expect(chart.locator("canvas")).toBeVisible();
+  }
+  for (const width of [390, 640]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const chart of charts) {
+      await expect
+        .poll(() =>
+          chart.evaluate((host) => {
+            const panel = host.closest("section")?.getBoundingClientRect();
+            const canvas = host
+              .querySelector("canvas")
+              ?.getBoundingClientRect();
+            const legend = host
+              .querySelector(".u-legend")
+              ?.getBoundingClientRect();
+            return Boolean(
+              panel &&
+              canvas &&
+              legend &&
+              canvas.width > 0 &&
+              legend.width > 0 &&
+              canvas.right <= panel.right &&
+              legend.right <= panel.right &&
+              panel.right <= innerWidth,
+            );
+          }),
+        )
+        .toBe(true);
+    }
+  }
+});

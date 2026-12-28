@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   ArrowLeft,
@@ -286,6 +286,8 @@ export function UserDetailPage() {
   };
   const [emailDialog, setEmailDialog] = useState(false);
   const [resetDialog, setResetDialog] = useState(false);
+  const actionsRef = useRef<HTMLButtonElement | null>(null);
+  const returnToActions = () => actionsRef.current?.focus();
   const [deleteDialog, setDeleteDialog] = useState(false);
   const [promoteDialog, setPromoteDialog] = useState(false);
   const [pending, setPending] = useState<
@@ -617,6 +619,7 @@ export function UserDetailPage() {
                   variant="outline"
                   className="max-lg:min-h-11"
                   data-testid="admin-user-detail-actions"
+                  ref={actionsRef}
                 >
                   {t("admin.common.actions")}
                 </Button>
@@ -758,18 +761,13 @@ export function UserDetailPage() {
         user={emailDialog ? { id: user.id, email: user.email } : null}
         onClose={() => setEmailDialog(false)}
         onDone={reload}
-        returnFocus={() =>
-          document
-            .querySelector<HTMLElement>(
-              '[data-testid="admin-user-detail-actions"]',
-            )
-            ?.focus()
-        }
+        returnFocus={returnToActions}
       />
 
       <ResetUserPasswordDialog
         user={resetDialog ? { id: user.id, email: user.email } : null}
         onClose={() => setResetDialog(false)}
+        returnFocus={returnToActions}
       />
 
       <DeleteUserDialog
@@ -778,19 +776,14 @@ export function UserDetailPage() {
         onDone={() => {
           window.location.assign(appPath("/admin/users"));
         }}
-        returnFocus={() =>
-          document
-            .querySelector<HTMLElement>(
-              '[data-testid="admin-user-detail-actions"]',
-            )
-            ?.focus()
-        }
+        returnFocus={returnToActions}
       />
 
       <PromoteUserDialog
         user={promoteDialog ? { id: user.id, email: user.email } : null}
         onClose={() => setPromoteDialog(false)}
         onDone={reload}
+        returnFocus={returnToActions}
       />
 
       <ConfirmDialog

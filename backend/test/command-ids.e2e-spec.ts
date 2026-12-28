@@ -166,6 +166,76 @@ describe("Command ids and payload limits (e2e)", () => {
     return res.body as Board;
   }
 
+  it("rejects cyclic blocking links without writing commands or changing the graph", async () => {
+    const boardId = await createBoard("Cycle guard");
+    const columnId = randomUUID();
+    const [a, b, c] = [randomUUID(), randomUUID(), randomUUID()];
+    await apply(boardId, {
+      type: "ADD_COLUMN",
+      newColumnId: columnId,
+      title: "Ready",
+    });
+    for (const id of [a, b, c]) {
+      await apply(boardId, {
+        type: "ADD_CARD",
+        newCardId: id,
+        columnId,
+        title: id,
+      });
+    }
+    const link = (cardId: string, targetCardId: string) => ({
+      type: "ADD_CARD_LINK",
+      cardId,
+      targetCardId,
+      linkId: randomUUID(),
+      linkType: "blocks",
+    });
+    const ab = link(a, b);
+    const bc = link(b, c);
+    await apply(boardId, ab);
+    await apply(boardId, bc);
+    const before = await prisma.command.count({ where: { boardId } });
+
+    const reverseId = randomUUID();
+    const reverse = {
+      commandId: reverseId,
+      action: scoped(boardId, link(b, a)),
+    };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await server()
+        .post(`/api/v1/boards/${boardId}/commands`)
+        .set(auth())
+        .send(reverse);
+      expect(response.status).toBe(409);
+      expect(response.body.code).toBe("link_cycle");
+    }
+    expect(await prisma.commandKey.count({ where: { id: reverseId } })).toBe(0);
+    const batch = await server()
+      .post(`/api/v1/boards/${boardId}/commands/batch`)
+      .set(auth())
+      .send({
+        commands: [
+          {
+            commandId: randomUUID(),
+            action: scoped(boardId, {
+              type: "UPDATE_CARD",
+              cardId: a,
+              title: "Rolled back",
+            }),
+          },
+          { commandId: randomUUID(), action: scoped(boardId, link(c, a)) },
+        ],
+      });
+    expect(batch.status).toBe(409);
+    expect(batch.body.code).toBe("link_cycle");
+    expect(await prisma.command.count({ where: { boardId } })).toBe(before);
+    const board = await getAggregate(boardId);
+    expect(board.cards[a]?.title).toBe(a);
+    expect(board.cards[a]?.links?.map(({ id }) => id)).toEqual([ab.linkId]);
+    expect(board.cards[b]?.links?.map(({ id }) => id)).toEqual([bc.linkId]);
+    expect(board.cards[c]?.links ?? []).toEqual([]);
+  });
+
   it("rejects a foreign entity id in every create-shaped action", async () => {
     const cases: Array<[string, Record<string, unknown>, string]> = [
       [

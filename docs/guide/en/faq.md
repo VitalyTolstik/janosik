@@ -17,9 +17,9 @@ must not present themselves as the official Janosik. See the
 
 ## Should I self-host Janosik?
 
-The managed cloud is not available yet. You can run Janosik on your own server
-as a single container image. Self-hosting keeps your data on your own server;
-see the [Self-hosting guide](self-hosting.md) to get started.
+You can run Janosik as a single container image and keep your data on your own
+server. See the [Self-hosting guide](self-hosting.md) to get started. For Cloud
+signup availability, check the Janosik Cloud offer on the [Janosik website](https://janosik.app/).
 
 ## Where is my data stored?
 

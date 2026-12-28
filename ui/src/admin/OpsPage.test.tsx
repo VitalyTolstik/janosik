@@ -141,6 +141,22 @@ afterEach(async () => {
 });
 
 describe("OpsPage", () => {
+  it("matches the accessible flag names to visible labels and translates the skip link", async () => {
+    await ensureLocale("ru");
+    await defaultI18n.changeLanguage("ru");
+    const server = new FakeAdminServer();
+    vi.stubGlobal("fetch", server.fetchImpl);
+    renderOps();
+    for (const flag of server.flags) {
+      const key = `admin.flag.${flag.key}.label` as Parameters<typeof ru>[0];
+      const name = ru(key);
+      expect(await screen.findByRole("switch", { name })).toBeVisible();
+      expect(screen.getByText(name, { exact: true })).toBeVisible();
+    }
+    const skip = screen.getByRole("link", { name: "Перейти к содержимому" });
+    expect(skip).toHaveAttribute("href", "#admin-main");
+    expect(screen.getByRole("main")).toHaveAttribute("tabindex", "-1");
+  });
   it("renders flags with override counts and the maintenance controls", async () => {
     const server = new FakeAdminServer();
     server.flags = [

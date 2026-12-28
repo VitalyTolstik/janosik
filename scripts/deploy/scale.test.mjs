@@ -45,6 +45,46 @@ const docker =
 const dockerDaemon =
   spawnSync("docker", ["info"], { stdio: "ignore" }).status === 0;
 
+test("the maintenance probe requires Retry-After 60 on every writer route", (t) => {
+  if (spawnSync("sh", ["-c", "exit 0"]).error?.code === "ENOENT") {
+    t.skip("POSIX shell unavailable");
+    return;
+  }
+  const script = readFileSync(
+    path.join(root, "deploy/board-prefix-reservation/check-maintenance.sh"),
+    "utf8",
+  ).replaceAll("\r\n", "\n");
+  const fakeCurl = [
+    "curl() {",
+    "  for url do :; done",
+    "  header='rETRY-aFTER: 60'",
+    '  if [ "$url" = "$BAD_ROUTE" ]; then header=$BAD_HEADER; fi',
+    "  printf 'HTTP/1.1 503 Service Unavailable\\r\\n%b\\r\\n\\r\\n' \"$header\"",
+    String.raw`  printf '{"code":"board_prefix_reservation_in_progress"}\n503'`,
+    "}",
+  ].join("\n");
+  const origin = "https://app.example.test";
+  const mcp = "https://mcp.example.test/mcp";
+  const probe = (route = "", header = "") =>
+    spawnSync("sh", ["-s", "--", origin, mcp], {
+      input: fakeCurl + "\n" + script,
+      encoding: "utf8",
+      env: { ...process.env, BAD_ROUTE: route, BAD_HEADER: header },
+    });
+  const valid = probe();
+  assert.equal(valid.status, 0, valid.stderr);
+  for (const [route, header] of [
+    [origin + "/api/v1/boards", "Retry-After: 5"],
+    [origin + "/api/v1/boards/import", "Retry-After: 600"],
+    [origin + "/api/v1/admin/boards", ""],
+    [mcp, "Retry-After: 60\\r\\nRetry-After: 5"],
+  ]) {
+    const invalid = probe(route, header);
+    assert.equal(invalid.status, 1, route);
+    assert.ok(invalid.stderr.includes(route), invalid.stderr);
+  }
+});
+
 let envCounter = 0;
 
 /**

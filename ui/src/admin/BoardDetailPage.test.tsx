@@ -1,8 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
-import { I18nProvider } from "@/i18n";
+import { I18nProvider, ensureLocale } from "@/i18n";
+import { defaultI18n } from "@/i18n/i18n";
 import { ToastProvider } from "@/components/Toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "@/hooks/use-theme";
@@ -12,6 +19,7 @@ import { adminMessage } from "./admin-i18n";
 import {
   FakeAdminServer,
   adminBoard,
+  boardMember,
   emptyAdminState,
 } from "./test/fake-admin-server";
 
@@ -69,12 +77,89 @@ beforeEach(() => {
   adminApi.onAuthLost = null;
 });
 
-afterEach(() => {
+afterEach(async () => {
+  cleanup();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  if (defaultI18n.language.startsWith("ru"))
+    await defaultI18n.changeLanguage("en");
 });
 
 describe("board detail addressable links", () => {
+  it("uses the localized membership roles in the menu without changing their values", async () => {
+    await ensureLocale("ru");
+    await defaultI18n.changeLanguage("ru");
+    const server = new FakeAdminServer(emptyAdminState());
+    server.state.boards = [adminBoard({ id: "b-1" })];
+    server.boardMembers["b-1"] = [boardMember({ role: "VIEWER" })];
+    vi.stubGlobal("fetch", server.fetchImpl);
+    renderAdmin(ADMIN_BOARD);
+
+    expect(
+      await screen.findByText("Наблюдатель", { exact: true }),
+    ).toBeVisible();
+    const menu = screen.getByTestId("admin-member-actions-member-1");
+    fireEvent.pointerDown(menu, { button: 0, pointerType: "mouse" });
+    expect(
+      await screen.findByRole("menuitem", { name: "Участник" }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Админ" }));
+    await waitFor(() => {
+      expect(
+        server.requests.find(({ method }) => method === "PATCH")?.body,
+      ).toEqual({ role: "ADMIN" });
+    });
+  });
+  it("explains an exhausted member quota and retries once with the same localized role", async () => {
+    const server = new FakeAdminServer(emptyAdminState());
+    server.state.boards = [adminBoard({ id: "b-1", title: "Roadmap" })];
+    let attempts = 0;
+    const fetchImpl: typeof fetch = (input, init) => {
+      if (
+        String(input).endsWith("/admin/boards/b-1/members") &&
+        init?.method === "POST"
+      ) {
+        attempts += 1;
+        if (attempts === 1) {
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                code: "limit_exceeded",
+                metric: "members",
+              }),
+              { status: 409, headers: { "Content-Type": "application/json" } },
+            ),
+          );
+        }
+      }
+      return server.fetchImpl(input, init);
+    };
+    vi.stubGlobal("fetch", fetchImpl);
+    renderAdmin(ADMIN_BOARD);
+
+    fireEvent.click(await screen.findByTestId("admin-board-add-member"));
+    const email = screen.getByTestId("admin-add-member-email");
+    fireEvent.change(email, { target: { value: "invite@example.com" } });
+    const roles = screen.getByTestId("admin-add-member-role");
+    expect(screen.getByRole("option", { name: "Viewer" })).toHaveValue(
+      "VIEWER",
+    );
+    fireEvent.change(roles, { target: { value: "VIEWER" } });
+    const submit = screen.getByTestId("admin-add-member-submit");
+    fireEvent.click(submit);
+    expect(await screen.findByText(/reached its member limit/)).toBeVisible();
+    expect(email).toHaveValue("invite@example.com");
+    expect(email).toHaveFocus();
+    fireEvent.click(submit);
+    expect(await screen.findByText("invite@example.com")).toBeVisible();
+    expect(server.boardMembers["b-1"]).toEqual([
+      expect.objectContaining({
+        userEmail: "invite@example.com",
+        role: "VIEWER",
+      }),
+    ]);
+    expect(attempts).toBe(2);
+  });
   it("links the five counters to the exact boardId list", async () => {
     const server = new FakeAdminServer(emptyAdminState());
     server.state.boards = [adminBoard({ id: "b-1", title: "Roadmap" })];

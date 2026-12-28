@@ -456,6 +456,7 @@ describe("TASK-200.11 command log partitions (e2e)", () => {
       {} as never,
       {} as never,
       {} as never,
+      { publish: jest.fn() },
     );
     await service.sweepCommands();
     expect(await prisma.commandKey.count({ where: { id } })).toBe(1);
@@ -490,6 +491,7 @@ describe("TASK-200.11 command log partitions (e2e)", () => {
       {} as never,
       {} as never,
       {} as never,
+      { publish: jest.fn() },
     );
     await prisma.$executeRawUnsafe(
       'DROP INDEX CONCURRENTLY IF EXISTS "CommandKey_boardId_idx"',
@@ -558,6 +560,7 @@ describe("TASK-200.11 command log partitions (e2e)", () => {
       {} as never,
       {} as never,
       {} as never,
+      { publish: jest.fn() },
     );
     await service.purgeSoftDeleted(1);
     expect(

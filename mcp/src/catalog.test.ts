@@ -1,9 +1,11 @@
-import { readFileSync } from "node:fs";
-
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 
+import {
+  assertToolCatalog,
+  documentedTools,
+} from "../scripts/tool-catalog.mjs";
 import { TOOLSETS } from "./config.js";
 import { createServer } from "./server.js";
 
@@ -48,16 +50,6 @@ async function allTools(): Promise<RegisteredTool[]> {
   return tools as RegisteredTool[];
 }
 
-function documentedTools(): string[] {
-  const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8");
-  const start = readme.indexOf("## Tools");
-  const end = readme.indexOf("## Common flows");
-  if (start === -1 || end === -1 || end <= start) {
-    throw new Error("README tool catalog section is missing");
-  }
-  return [...new Set(readme.slice(start, end).match(/janosik_[a-z0-9_]+/g))];
-}
-
 /** Read-only tools by naming convention, plus the non-obvious reads. */
 function shouldBeReadOnly(name: string): boolean {
   return (
@@ -69,9 +61,13 @@ function shouldBeReadOnly(name: string): boolean {
 
 describe("MCP tool catalog", () => {
   it("documents exactly the registered tools in mcp/README.md", async () => {
-    const registered = (await allTools()).map((tool) => tool.name).sort();
-    const documented = documentedTools().sort();
-    expect(documented).toEqual(registered);
+    assertToolCatalog(await allTools());
+  });
+
+  it("rejects a missing command even when a duplicate preserves the count", () => {
+    const tools = documentedTools().map((name) => ({ name }));
+    expect(() => assertToolCatalog(tools.slice(1))).toThrow();
+    expect(() => assertToolCatalog([tools[1], ...tools.slice(1)])).toThrow();
   });
 
   it("gives every tool a title, description and complete annotations", async () => {

@@ -1780,7 +1780,7 @@ export class AdminService {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.card.findMany({
         where,
-        orderBy: { updatedAt: "desc" },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
         skip: offset,
         take: limit,
         select: {
@@ -3232,11 +3232,20 @@ export class AdminService {
       userId: member.userId,
       ...dto,
     });
-    this.realtime.publishInvalidation({
-      kind: "membership",
-      boardId,
-      userId: member.userId,
-    });
+    if (member.acceptedAt !== null && dto.accepted !== false) {
+      this.realtime.publish(boardId, {
+        type: "membership",
+        boardId,
+        userId: member.userId,
+        change: "updated",
+      });
+    } else {
+      this.realtime.publishInvalidation({
+        kind: "membership",
+        boardId,
+        userId: member.userId,
+      });
+    }
     return { status: "ok" };
   }
 

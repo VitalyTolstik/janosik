@@ -1622,12 +1622,12 @@ export const routeNames = dictionary({
   "admin/entities/:entity/:id/restore boards/:id/deleted/:type/:itemId/restore":
     ["Восстановление объекта", "Restore object"],
   "boards/:id/agents/pause": ["Приостановка агента", "Pause agent"],
-  "boards/:id/agents/pause-all": [
+  "boards/:id/agents/pause-all agents/pause-all": [
     "Приостановка всех агентов",
     "Pause all agents",
   ],
   "boards/:id/agents/resume": ["Возобновление работы агента", "Resume agent"],
-  "boards/:id/agents/resume-all": [
+  "boards/:id/agents/resume-all agents/resume-all": [
     "Возобновление работы всех агентов",
     "Resume all agents",
   ],

@@ -27,6 +27,16 @@ describe("MCP gateway container wiring", () => {
     expect(dockerfile).not.toMatch(/dist\/index\.js/);
   });
 
+  it("ships the confined file helper without enabling filesystem access", () => {
+    const runtime = read("mcp/Dockerfile").split(" AS runtime\n")[1]!;
+    expect(runtime).toMatch(/apt-get install .*\bpython3\b/);
+    expect(runtime).toContain(
+      'python3 -I -B -c "import ctypes, errno, os, stat, sys"',
+    );
+    expect(runtime).toContain("USER node");
+    expect(runtime).not.toContain("JANOSIK_MCP_ALLOW_FS=");
+  });
+
   it("runs the gateway as an optional compose service without a shared token", () => {
     const compose = read("docker-compose.yml");
     const start = compose.indexOf("\n  mcp:\n");

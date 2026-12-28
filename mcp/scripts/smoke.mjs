@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { assertToolCatalog } from "./tool-catalog.mjs";
 
 /**
  * Live smoke test against a running instance. Build first, then:
@@ -15,7 +16,7 @@ const serverEntry = fileURLToPath(new URL("../dist/index.js", import.meta.url));
 const transport = new StdioClientTransport({
   command: "node",
   args: [serverEntry],
-  // Every group, so the catalog count below covers the whole surface.
+  // Every group, so the smoke test can compare the complete catalog.
   env: {
     ...process.env,
     JANOSIK_URL: url,
@@ -26,11 +27,19 @@ const transport = new StdioClientTransport({
 const client = new Client({ name: "smoke", version: "0.0.0" });
 await client.connect(transport);
 
-const log = (label, ok, extra = "") =>
+const log = (label, ok, extra = "") => {
+  if (!ok) process.exitCode = 1;
   console.log(`${ok ? "PASS" : "FAIL"} ${label}${extra ? " — " + extra : ""}`);
+};
 
 const { tools } = await client.listTools();
-log(`listTools (${tools.length} tools)`, tools.length === 73);
+try {
+  assertToolCatalog(tools);
+} catch (error) {
+  await client.close();
+  throw error;
+}
+log(`listTools (${tools.length} tools)`, true);
 
 const call = async (name, args = {}) => {
   const res = await client.callTool({ name, arguments: args });

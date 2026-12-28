@@ -318,6 +318,37 @@ test("publishes the public auth config and password recovery contracts", async (
   }
 });
 
+test("documents the responses for previews, permanent share removal and heartbeat", async () => {
+  const { spec } = await validateOpenApi();
+  const preview = spec.paths["/boards/import"].post;
+  assert.deepEqual(
+    preview.parameters.find((p) => p.name === "dryRun").schema.enum,
+    ["1", "true", "0", "false"],
+  );
+  assert.equal(
+    preview.responses[200].content["application/json"].schema.$ref,
+    "#/components/schemas/BoardImportPreview",
+  );
+  assert.equal(
+    preview.responses[201].content["application/json"].schema.type,
+    "array",
+  );
+  const remove =
+    spec.paths["/boards/{boardId}/shares/{shareId}/permanent"].delete;
+  assert.equal(remove.responses[400].$ref, "#/components/responses/BadRequest");
+  assert.match(remove.description, /Only revoked shares can be deleted/);
+  const heartbeat =
+    spec.paths["/boards/{boardId}/agent-sessions/{sessionId}/heartbeat"].post;
+  assert.deepEqual(Object.keys(heartbeat.responses), [
+    "200",
+    "400",
+    "401",
+    "403",
+    "404",
+    "429",
+  ]);
+});
+
 test("keeps the account-export status enum in sync with the shared contract", async () => {
   const { spec } = await validateOpenApi();
   const { UserDataExport } = spec.components.schemas;
@@ -328,6 +359,14 @@ test("keeps the account-export status enum in sync with the shared contract", as
   assert.match(UserDataExport.properties.status.description, /seven-day/);
 
   const download = spec.paths["/users/me/export/{exportId}/download"].get;
+  assert.equal(
+    download.responses[413].$ref,
+    "#/components/responses/PayloadTooLarge",
+  );
+  assert.match(
+    download.description,
+    /This export exceeds the account bundle limit/,
+  );
   assert.equal(download.responses[410].$ref, "#/components/responses/Gone");
   assert.match(spec.components.responses.Gone.description, /410 gone/);
 

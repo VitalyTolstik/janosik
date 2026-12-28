@@ -394,10 +394,13 @@ export class EventsController implements OnModuleDestroy {
               send(event as unknown as object);
               return;
             }
-            // TASK-166.5/166.7: approval and run lifecycle frames are control
-            // plane, not commands — no seq, no log; pass them straight
-            // through.
-            if (event.type === "approval" || event.type === "run") {
+            // Lifecycle events and snapshot invalidation have no command
+            // sequence. Deliver them directly to the board's live readers.
+            if (
+              event.type === "approval" ||
+              event.type === "run" ||
+              event.type === "resync"
+            ) {
               send(event as unknown as object);
               return;
             }

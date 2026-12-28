@@ -191,7 +191,7 @@ export function AdminShell() {
       data-mobile-open={mobileOpen ? "true" : "false"}
     >
       <a href="#admin-main" className="admin-skip-link">
-        Skip to content
+        {t("admin.nav.skipToContent")}
       </a>
 
       <AdminSidebar

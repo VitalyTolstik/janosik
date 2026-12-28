@@ -338,18 +338,29 @@ export class BoardsController {
     @CurrentUser() user: AuthUser,
     @CurrentPrincipal() principal: AuthPrincipal | undefined,
     @Body() body: unknown,
-    @Query("dryRun") dryRun?: string,
+    @Query() query: Record<string, unknown>,
     @Headers("idempotency-key") rawKey?: string,
     @Res({ passthrough: true }) res?: Response,
   ): Promise<BoardAggregate[] | BoardImportPreviewDto> {
     assertAccountWidePreset(principal, "board.import");
+    // A typo or repeated preview flag must never turn a read into an import.
+    const { dryRun } = query;
     const preview = dryRun === "1" || dryRun === "true";
+    if (
+      Object.keys(query).some((key) => key !== "dryRun") ||
+      (!preview && dryRun !== undefined && dryRun !== "0" && dryRun !== "false")
+    ) {
+      throw new BadRequestException(
+        "Expected a single dryRun flag: 0, 1, false or true",
+      );
+    }
     if (preview) {
       markRequestLog(res, {
         action: "boards.import_preview",
         context: { mode: "preview" },
       });
       const result = await this.boards.previewImport(user.id, body);
+      res?.status(HttpStatus.OK);
       markRequestLog(res, {
         context: { count: result.boards, withinLimit: result.withinLimit },
       });
