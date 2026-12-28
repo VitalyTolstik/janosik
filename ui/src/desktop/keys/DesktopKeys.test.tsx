@@ -17,7 +17,7 @@ import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { ToastProvider } from "@/components/Toast";
 import { I18nProvider } from "@/i18n";
 import { FakeServer } from "@/test/fake-server";
-import { bindSession } from "../transport";
+import { bindSession, DESKTOP_TOKEN_PAUSE_EVENT } from "../transport";
 import { DesktopKeys } from "./DesktopKeys";
 
 vi.hoisted(() => {
@@ -127,6 +127,7 @@ function startAt(
               title="Agents"
               testId="agent-parent"
               preserveWhenNested
+              avoidToastOverlap
               fill
             >
               <DesktopKeys />
@@ -142,6 +143,49 @@ function startAt(
 const byId = (id: string) => screen.getByTestId(id);
 const noDialog = () =>
   waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+it("keeps Connect AI open when dismissing a copy toast beside the agents panel", async () => {
+  const { user } = start();
+  vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+  await screen.findByText("No API keys yet");
+  const panel = byId("agent-parent");
+  vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(500, 60, 400, 600),
+  );
+  await user.click(byId("desktop-mcp-toggle"));
+  await user.click(byId("desktop-mcp-copy-template"));
+  const region = screen.getByRole("region", { name: "Notifications" });
+  await waitFor(() => expect(region).toHaveAttribute("data-beside-panel"));
+  await user.click(
+    within(region).getByRole("button", { name: "Dismiss notification" }),
+  );
+
+  expect(panel).toBeVisible();
+  expect(byId("desktop-mcp-toggle")).toHaveAttribute("aria-expanded", "true");
+  expect(byId("desktop-key-create")).toBeEnabled();
+  expect(region).not.toHaveTextContent("Copied");
+});
+
+it("refreshes the open key list after a tray pause and preserves the individual pause on resume", async () => {
+  const paused = Date.now();
+  const { user, server } = start(
+    token({ paused: true, individualPausedAt: paused }),
+  );
+  await screen.findByTestId("desktop-key-row");
+  expect(screen.queryByTestId("desktop-keys-resume")).toBeNull();
+
+  Object.assign(server.apiTokens[0], { stopAllPausedAt: paused });
+  fireEvent(window, new Event(DESKTOP_TOKEN_PAUSE_EVENT));
+  await user.click(await screen.findByTestId("desktop-keys-resume"));
+  await waitFor(() =>
+    expect(screen.queryByTestId("desktop-keys-resume")).toBeNull(),
+  );
+  expect(server.apiTokens[0]).toMatchObject({
+    individualPausedAt: paused,
+    stopAllPausedAt: null,
+    paused: true,
+  });
+});
 
 it("keeps web credentials separate and uses the selected client's variable at the bound port", async () => {
   const { user, server } = start();

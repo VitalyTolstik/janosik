@@ -1259,6 +1259,7 @@ export function BulkActionBar() {
           {newEpicOpen && !readOnly ? (
             <NewAssignmentEpicDialog
               onClose={() => setNewEpicOpen(false)}
+              returnFocusRef={epicTrigger}
               returnFocus={() => {
                 if (epicTrigger.current?.disabled) {
                   focusSurvivingBarControl("clear");

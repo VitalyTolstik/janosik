@@ -26,6 +26,7 @@ import {
   type NativeEvent,
 } from "./lifecycle";
 import { setNotifications, type Invoke } from "./notifications";
+import { DESKTOP_TOKEN_PAUSE_EVENT } from "./transport";
 
 interface Host {
   invoke: Invoke;
@@ -54,6 +55,7 @@ export function DesktopControls() {
   const [failed, setFailed] = useState<Goal>();
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [saving, setSaving] = useState(false);
+  const pendingToggle = useRef(false);
   const [denied, setDenied] = useState(false);
 
   useEffect(() => {
@@ -77,8 +79,10 @@ export function DesktopControls() {
           setOpen(true);
         },
         (ok) => {
-          if (ok) toast.success(messages.current.paused);
-          else toast.error(messages.current.pauseFailed);
+          if (ok) {
+            window.dispatchEvent(new Event(DESKTOP_TOKEN_PAUSE_EVENT));
+            toast.success(messages.current.paused);
+          } else toast.error(messages.current.pauseFailed);
         },
       );
       disconnect = connection.dispose;
@@ -126,6 +130,8 @@ export function DesktopControls() {
   const { invoke, recovery, status } = host;
 
   async function toggle(key: "notifications" | "background", enabled: boolean) {
+    if (pendingToggle.current) return;
+    pendingToggle.current = true;
     setSaving(true);
     try {
       if (key === "notifications") {
@@ -142,6 +148,7 @@ export function DesktopControls() {
     } catch {
       toast.error(copy.failure);
     } finally {
+      pendingToggle.current = false;
       setSaving(false);
     }
   }
@@ -222,8 +229,9 @@ export function DesktopControls() {
                 </label>
                 <Button
                   type="button"
-                  variant="link"
+                  variant="ghost"
                   size="sm"
+                  className="text-foreground"
                   onClick={() => {
                     if (draft.field === "commentEdit") {
                       recovery.commentEdits.clear(draft);
@@ -258,8 +266,9 @@ export function DesktopControls() {
                 {copy.background}
                 <Switch
                   aria-label={copy.background}
+                  aria-disabled={saving}
                   checked={status.background}
-                  disabled={saving}
+                  className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                   onCheckedChange={(enabled) =>
                     void toggle("background", enabled)
                   }
@@ -277,8 +286,9 @@ export function DesktopControls() {
               </span>
               <Switch
                 aria-label={copy.notifications}
+                aria-disabled={saving}
                 checked={status.notifications}
-                disabled={saving}
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40"
                 onCheckedChange={(enabled) =>
                   void toggle("notifications", enabled)
                 }

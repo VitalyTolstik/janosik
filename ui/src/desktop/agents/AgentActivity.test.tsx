@@ -1,14 +1,15 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Bot } from "lucide-react";
 import { MemoryRouter } from "react-router-dom";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@/components/Toast";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { I18nProvider } from "@/i18n";
 import { AgentActivity } from "./AgentActivity";
+import { api, ApiError } from "@/api/client";
 
 const updatePolicy = vi.hoisted(() => vi.fn());
 const decideApproval = vi.hoisted(() => vi.fn());
@@ -49,6 +50,12 @@ vi.mock("@/api/client", async (importOriginal) => {
       }),
     },
   };
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  updatePolicy.mockReset();
+  decideApproval.mockReset();
 });
 
 function start() {
@@ -143,4 +150,116 @@ it("leaves the plan open until the exact approval is acknowledged", async () => 
   resolve();
   await screen.findByRole("button", { name: "Review plan" });
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("keeps a failed details read visible through a successful list refresh until retry", async () => {
+  const list = vi.spyOn(api, "listApprovals");
+  vi.spyOn(api, "getApproval").mockRejectedValueOnce(new ApiError(0, null));
+  const user = start();
+  const review = await screen.findByRole("button", { name: "Review plan" });
+  await user.click(review);
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Could not open the details",
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  await user.click(review);
+  expect(await screen.findByRole("dialog")).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it.each(["Review plan", "Review rollback"])(
+  "restores %s after Escape even if focus leaves the opener while the request is pending",
+  async (name) => {
+    let finish!: () => void;
+    if (name === "Review plan") {
+      const approval = await api.getApproval("board", "request");
+      vi.spyOn(api, "getApproval").mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve(approval);
+          }),
+      );
+    } else {
+      const preview = await api.previewRunRevert("board", "run");
+      vi.spyOn(api, "previewRunRevert").mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve(preview);
+          }),
+      );
+    }
+    const user = start();
+    const opener = await screen.findByRole("button", { name });
+    await user.click(opener);
+    expect(opener).toBeDisabled();
+    opener.blur();
+    await act(async () => finish());
+    expect(await screen.findByRole("dialog")).toBeVisible();
+    await user.keyboard("{Escape}");
+    expect(opener).toHaveFocus();
+  },
+);
+
+it("shows the stale status until a refresh sees the renewed heartbeat", async () => {
+  const [session] = await api.listAgentSessions("board");
+  vi.spyOn(api, "listAgentSessions").mockResolvedValueOnce([
+    { ...session, stale: true },
+  ]);
+  const user = start();
+  expect(await screen.findByText("Stale")).toBeVisible();
+  expect(screen.queryByTestId("agent-status-active")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Refresh" }));
+  expect(await screen.findByTestId("agent-status-active")).toBeVisible();
+  expect(screen.queryByText("Stale")).toBeNull();
+});
+
+it("keeps an approval conflict and current status visible after refreshing the list", async () => {
+  const list = vi.spyOn(api, "listApprovals");
+  const detail = vi.spyOn(api, "getApproval");
+  decideApproval.mockRejectedValueOnce(
+    new ApiError(409, { code: "approval_conflict" }),
+  );
+  const user = start();
+  await user.click(await screen.findByRole("button", { name: "Review plan" }));
+  const review = await screen.findByRole("dialog");
+  await user.click(within(review).getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(list).toHaveBeenCalledTimes(3));
+  expect(detail).toHaveBeenCalledTimes(2);
+  expect(within(review).getByRole("alert")).toHaveTextContent(
+    "The decision was not saved",
+  );
+  expect(within(review).getByText("Pending")).toBeVisible();
+});
+
+it("keeps a rule save failure visible after refresh and clears it after a successful retry", async () => {
+  const read = vi.spyOn(api, "getBoardAgentPolicy");
+  const user = start();
+  const control = await screen.findByRole("switch");
+  const current = await api.getBoardAgentPolicy("board");
+  updatePolicy.mockRejectedValueOnce(
+    new ApiError(409, { code: "version_conflict" }),
+  );
+  read.mockResolvedValueOnce({ ...current, version: 4 });
+  await user.click(control);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The approval rule was not saved",
+  );
+  expect(control).not.toBeChecked();
+
+  read.mockResolvedValue({
+    ...current,
+    version: 5,
+    effective: { ...current.effective, requireApprovalFor: ["move_to_done"] },
+  });
+  updatePolicy.mockImplementationOnce(() => api.getBoardAgentPolicy("board"));
+  await user.click(control);
+  await waitFor(() => expect(control).toBeChecked());
+  expect(updatePolicy).toHaveBeenLastCalledWith(
+    "board",
+    expect.objectContaining({ version: 4 }),
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
 });

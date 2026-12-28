@@ -155,6 +155,7 @@ it("keeps the editor, text and caret across ten hides and acknowledges the last 
     expect(localTransport?.streamsReady()).toBe(false);
     title.setSelectionRange(0, 0);
     await act(() => handle({ type: "resume" }));
+    fireEvent.focusIn(title);
     expect(await desktopPanel()).toBe(dialog);
     expect(screen.getByLabelText("Title")).toBe(title);
     expect(title).toHaveValue("Typing in progress");
