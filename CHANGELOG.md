@@ -6,6 +6,34 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.4]
+
+### Fixed
+
+- Preserve pending edits during navigation, restore deleted boards for their owners and refresh open cards when permissions change.
+- Keep rejected edits available for correction. Check recovery files before clearing local storage.
+- Fix IME input, keyboard navigation, focus after closing panels and the first Inbox click after returning to a session.
+- Update approval controls when a request expires. Keep agent sessions, reservations and rollback feedback in sync.
+- Fix admin pagination, rapid card edits, chart resizing, English plurals and Russian labels.
+- Align import previews, export errors, maintenance checks and API documentation with server behavior.
+
+### Janosik Lite 1.1.2
+
+- Fix fast card drops, Russian undo shortcuts and export through the native file chooser.
+- Use the system language for a new Linux profile and keep existing board names after language changes.
+- Improve local backup recovery, reminders, agent feedback and board navigation.
+
+### MCP 1.1.1
+
+- Include the runtime for optional file exchange in the HTTP gateway image and prevent caching of streamed diagnostic responses.
+- Check the current tool catalog and account for approvals in the live session check.
+
+### Upgrade
+
+- Back up PostgreSQL, uploads, the journal and configuration before upgrading a server. Follow the [upgrade and recovery instructions](docs/SELF-HOSTING.md).
+- Export a local copy of each Lite board before upgrading. Keep the existing profile to preserve local data.
+- The web API stays at `/api/v1`. The standalone MCP package and Lite use separate versions.
+
 ## [1.1.3]
 
 ### Fixed
@@ -2155,7 +2183,8 @@ calendar and table views, undo/redo, WIP limits, labels, checklists, links,
 priorities, assignees, due dates, i18n (en/ru) and a NestJS + PostgreSQL
 backend.
 
-[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.1.3...HEAD
+[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.1.4...HEAD
+[1.1.4]: https://github.com/VitalyTolstik/janosik/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/VitalyTolstik/janosik/compare/v1.1.0...v1.1.3
 [1.1.2]: https://github.com/VitalyTolstik/janosik/compare/v1.1.0...v1.1.2
 [1.1.1]: https://github.com/VitalyTolstik/janosik/compare/v1.1.0...v1.1.1
