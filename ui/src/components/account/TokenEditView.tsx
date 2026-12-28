@@ -25,6 +25,7 @@ export function TokenEditView({
 }) {
   const { t } = useI18n();
   const [attempt, setAttempt] = useState(0);
+  const [revokedTokenId, setRevokedTokenId] = useState<string | null>(null);
   const [result, setResult] = useState<{
     id: string;
     attempt: number;
@@ -58,6 +59,35 @@ export function TokenEditView({
       alive = false;
     };
   }, [attempt, tokenId]);
+
+  useEffect(() => {
+    if (tokenId === null) return;
+    let active = true;
+    const refresh = () => {
+      void api
+        .listTokens()
+        .then((rows) => {
+          if (!active) return;
+          const token = rows.find((row) => row.id === tokenId);
+          if (!token || token.revokedAt !== null) setRevokedTokenId(tokenId);
+        })
+        .catch(() => {
+          // An unavailable refresh does not establish that the key was revoked.
+        });
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    const timer = window.setInterval(onVisibilityChange, 30_000);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.clearInterval(timer);
+    };
+  }, [tokenId]);
 
   if (
     tokenId !== null &&
@@ -100,7 +130,11 @@ export function TokenEditView({
 
   const token = tokenId === null ? null : (result?.data?.token ?? null);
 
-  if (token === null) {
+  if (
+    token === null ||
+    token.revokedAt !== null ||
+    revokedTokenId === token.id
+  ) {
     return (
       <section data-testid="token-edit-view">
         <RecoveryNotice
@@ -123,6 +157,7 @@ export function TokenEditView({
         boards={result?.data?.boards ?? []}
         onClose={onDone}
         onSaved={onDone}
+        onRevoked={() => setRevokedTokenId(token.id)}
       />
     </section>
   );

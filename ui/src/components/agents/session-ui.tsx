@@ -1,7 +1,7 @@
 import { CardReference } from "@/components/board/CardReference";
 import { cardPath } from "@/utils/card-nav";
 /* eslint-disable react-refresh/only-export-components -- shared session rows and their pure grouping helpers live together */
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Activity,
@@ -691,6 +691,34 @@ export function SessionDetail({
 }) {
   const { t, lang } = useI18n();
   const [action, setAction] = useState<AgentSessionAction | null>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const footerRef = useRef<HTMLDivElement>(null);
+  const lastControl = useRef<HTMLElement | null>(null);
+  const terminal = row !== undefined && isTerminalStatus(row.status);
+  const canControl =
+    row !== undefined &&
+    !terminal &&
+    !isAgentToken &&
+    row.boardRole === "ADMIN" &&
+    !staleBoardIds.includes(row.boardId);
+  const sessionPaused = row !== undefined && !terminal && isSessionPaused(row);
+  const paused = row?.paused === true;
+  useLayoutEffect(() => {
+    const control = lastControl.current;
+    if (
+      !control ||
+      control.isConnected ||
+      document.activeElement !== document.body
+    )
+      return;
+    const replacement = footerRef.current?.querySelector<HTMLButtonElement>(
+      sessionPaused
+        ? '[data-testid="agents-session-resume"]'
+        : '[data-testid="agents-session-pause"]',
+    );
+    (replacement ?? titleRef.current)?.focus({ preventScroll: true });
+    lastControl.current = replacement ?? null;
+  }, [canControl, paused, row?.id, sessionPaused, terminal]);
 
   if (row === undefined) {
     return (
@@ -702,13 +730,6 @@ export function SessionDetail({
     );
   }
 
-  const terminal = isTerminalStatus(row.status);
-  const canControl =
-    !terminal &&
-    !isAgentToken &&
-    row.boardRole === "ADMIN" &&
-    !staleBoardIds.includes(row.boardId);
-  const sessionPaused = !terminal && isSessionPaused(row);
   const pausedByOtherScope = row.paused && !sessionPaused;
   const boardHref =
     row.currentCardId === null
@@ -741,7 +762,11 @@ export function SessionDetail({
           <p className="m-0 mb-[3px] text-ui-micro font-[650] tracking-[0.04em] text-muted-foreground uppercase">
             {t("agents.detail.sessionEyebrow", { board: row.boardTitle })}
           </p>
-          <h2 className="m-0 text-ui-heading font-[650] leading-[1.35] tracking-[-0.01em] break-words">
+          <h2
+            ref={titleRef}
+            tabIndex={-1}
+            className="m-0 text-ui-heading font-[650] leading-[1.35] tracking-[-0.01em] break-words"
+          >
             {agentLabel(row)}
           </h2>
         </div>
@@ -936,7 +961,22 @@ export function SessionDetail({
         </section>
       </div>
 
-      <div className="shrink-0 border-t border-border bg-surface/84 px-3.5 py-2.5 pb-[max(10px,env(safe-area-inset-bottom))] max-[760px]:px-3 max-[760px]:pt-[9px]">
+      <div
+        ref={footerRef}
+        onFocusCapture={(event) => {
+          if (event.target instanceof HTMLElement)
+            lastControl.current = event.target;
+        }}
+        onBlurCapture={(event) => {
+          if (
+            event.relatedTarget instanceof HTMLElement &&
+            event.relatedTarget !== document.body &&
+            !footerRef.current?.contains(event.relatedTarget)
+          )
+            lastControl.current = null;
+        }}
+        className="shrink-0 border-t border-border bg-surface/84 px-3.5 py-2.5 pb-[max(10px,env(safe-area-inset-bottom))] max-[760px]:px-3 max-[760px]:pt-[9px]"
+      >
         <p
           data-testid={
             !terminal && !canControl ? "agents-session-read-only" : undefined

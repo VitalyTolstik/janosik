@@ -283,7 +283,7 @@ export function TransitionMatrix({
                         ) : transition ? (
                           <span className="h-px w-2.5 bg-muted-foreground/60" />
                         ) : (
-                          <span className="h-[3px] w-[3px] rounded-full bg-muted-foreground/50" />
+                          <span className="size-1 rounded-full bg-muted-foreground" />
                         )}
                         {conditional ? (
                           <span

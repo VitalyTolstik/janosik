@@ -18,6 +18,7 @@ interface PolicyResetDialogProps {
   impact: string;
   confirmLabel: string;
   onConfirm: () => void;
+  onClosed: () => void;
 }
 
 /**
@@ -34,6 +35,7 @@ export function PolicyResetDialog({
   impact,
   confirmLabel,
   onConfirm,
+  onClosed,
 }: PolicyResetDialogProps) {
   const { t } = useI18n();
   const workspace = useOptionalWorkspacePanel();
@@ -47,6 +49,7 @@ export function PolicyResetDialog({
         confirmLabel={confirmLabel}
         destructive
         onConfirm={onConfirm}
+        onClosed={onClosed}
         presentation="inline"
       >
         <p
@@ -63,6 +66,10 @@ export function PolicyResetDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         hideClose
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          onClosed();
+        }}
         data-testid="agent-policy-reset-dialog"
         className="w-[calc(100vw-24px)] max-w-[440px] gap-0 overflow-hidden rounded-[10px] border-border bg-popover p-0 shadow-xl"
       >

@@ -57,6 +57,67 @@ test("create a scheduled card in the calendar and find it on the board", async (
   ).toBeVisible();
 });
 
+test("Escape closes the calendar card menu before the day panel", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Planned");
+  const cardId = await board.card(column, "Calendar menu card");
+  await board.command({
+    type: "SET_CARD_DUE_DATE",
+    cardId,
+    dueDate: Date.now(),
+  });
+  await board.open(page);
+  await openCalendar(page);
+  const date = calendarDay(page, todayKey()).getByTestId("day-add");
+  await date.focus();
+  await date.press("Enter");
+  const panel = page.getByTestId("day-panel");
+  const menuButton = panel.getByTestId("day-panel-card-menu");
+  await menuButton.focus();
+  await menuButton.press("Enter");
+  await expect(page.getByTestId("card-context-menu")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("card-context-menu")).toBeHidden();
+  await expect(panel).toBeVisible();
+  await expect(menuButton).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(date).toBeFocused();
+
+  await date.press("Enter");
+  await panel.getByTestId("day-composer-input").fill("Discard this draft");
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+  await expect(date).toBeFocused();
+  await date.press("Enter");
+  await expect(panel.getByTestId("day-composer-input")).toHaveValue("");
+});
+
+test("keeps a late calendar day draft visible after shrinking the window", async ({
+  page,
+  board,
+}) => {
+  await board.column("Planned");
+  await page.setViewportSize({ width: 1440, height: 940 });
+  await board.open(page);
+  await openCalendar(page);
+  const day = page.getByTestId("calendar-day").last();
+  await day.click();
+  const input = page.getByTestId("day-composer-input");
+  await input.fill("Keep this draft");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(input).toHaveValue("Keep this draft");
+  await expect(input).toBeInViewport({ ratio: 1 });
+  await expect(
+    page
+      .getByTestId("day-panel")
+      .getByRole("button", { name: "Add card", exact: true })
+      .last(),
+  ).toBeInViewport();
+});
+
 test("reschedules a chip between days and keeps the time of day", async ({
   page,
   board,

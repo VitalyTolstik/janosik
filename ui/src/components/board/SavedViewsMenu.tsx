@@ -218,7 +218,7 @@ export function SavedViewsMenu({
               data-testid="saved-views-menu"
               disabled={disabled}
               className={cn(
-                "h-11 shrink-0 text-muted-foreground transition-colors hover:bg-warning/25 hover:text-(--agent-tone-warning)",
+                "h-11 shrink-0 text-muted-foreground transition-colors hover:bg-warning/25 hover:text-(--chip-warning)",
                 showLabel ? "w-full justify-start px-3" : "w-11 lg:size-8",
               )}
             >
@@ -631,15 +631,17 @@ function SavedViewsPanel({
       </div>
 
       <div className="space-y-2 px-3 pt-3">
-        {stateNotice !== null && views.length > 0 && (
-          <p
-            role="status"
-            data-testid="saved-views-notice"
-            className="rounded-md border border-border/60 bg-muted/50 px-2 py-1.5 text-ui-body text-muted-foreground"
-          >
-            {stateNotice}
-          </p>
-        )}
+        {stateNotice !== null &&
+          views.length > 0 &&
+          (error === null || stateNotice !== errorText(error)) && (
+            <p
+              role="status"
+              data-testid="saved-views-notice"
+              className="rounded-md border border-border/60 bg-muted/50 px-2 py-1.5 text-ui-body text-muted-foreground"
+            >
+              {stateNotice}
+            </p>
+          )}
         {error !== null && (
           <p
             role="alert"

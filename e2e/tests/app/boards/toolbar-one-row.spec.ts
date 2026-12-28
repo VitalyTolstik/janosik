@@ -69,6 +69,7 @@ test("toolbar keeps every control in reach beside an open card", async ({
 }) => {
   const column = await board.column("Open card");
   const card = await board.card(column, "Toolbar layout");
+  await page.setViewportSize({ width: 1280, height: 900 });
   await board.open(page);
   const cardUrl = new URL(page.url());
   cardUrl.searchParams.set("card", card);
@@ -100,11 +101,17 @@ test("toolbar keeps every control in reach beside an open card", async ({
   }
 
   await page.setViewportSize({ width: 721, height: 900 });
-  await overflow.click();
-  await page.getByTestId("saved-views-menu").click();
-  await expect(page.getByTestId("saved-views-panel")).toBeVisible();
+  await expect(overflow).toBeVisible();
+  await overflow.click({ timeout: 5000 });
+  const savedViews = page.getByTestId("saved-views-panel");
+  await page.getByTestId("saved-views-menu").click({ timeout: 5000 });
+  await expect(savedViews).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByTestId("board-toolbar-menu").click();
+  await expect(savedViews).toBeHidden();
+  await expect(overflow).toHaveAttribute("aria-expanded", "true");
+  const appearance = page.getByTestId("board-toolbar-menu");
+  await expect(appearance).toBeInViewport();
+  await appearance.click({ timeout: 5000 });
   await expect(page.getByRole("menu")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByTestId("bulk-select-toggle").click();

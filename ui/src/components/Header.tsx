@@ -332,7 +332,10 @@ export function Header({ workspace = false }: { workspace?: boolean } = {}) {
             aria-label={t("agents.breadcrumb")}
             className="flex min-w-0 items-center gap-2 text-ui-body"
           >
-            <div className="max-w-[150px] min-w-0 sm:max-w-[240px]">
+            <div
+              className="max-w-[150px] min-w-0 sm:max-w-[240px]"
+              data-workspace-keep-open=""
+            >
               <BoardScopeSelect
                 value={headerBoardId ?? "all"}
                 boards={boards

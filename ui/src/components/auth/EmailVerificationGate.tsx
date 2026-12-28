@@ -138,9 +138,13 @@ export function EmailVerificationGate() {
                     inputType="tel"
                     shouldAutoFocus
                     skipDefaultStyles
-                    renderInput={(props) => (
+                    renderInput={(props, index) => (
                       <input
                         {...props}
+                        aria-label={t("auth.otpDigit", {
+                          index: index + 1,
+                          total: CODE_LENGTH,
+                        })}
                         className={cn(
                           "h-10 w-10 rounded-md border border-input bg-background text-center text-lg font-semibold tabular-nums shadow-sm transition-colors",
                           "focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/40",

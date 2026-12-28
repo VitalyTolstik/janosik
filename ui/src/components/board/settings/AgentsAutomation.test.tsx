@@ -201,6 +201,7 @@ describe("AgentsAutomation (TASK-179.7)", () => {
     expect(screen.getByTestId("agent-policy-save")).not.toBeDisabled();
 
     await userEvent.click(screen.getByTestId("agents-automation-discard"));
+    expect(screen.getByTestId("agent-policy-max-commands")).toHaveFocus();
     expect(screen.getByTestId("agent-policy-max-commands")).toHaveValue("80");
     expect(screen.getByTestId("agent-policy-save")).toBeDisabled();
     expect(screen.getByTestId("agents-automation-dirty")).toHaveTextContent(
@@ -335,7 +336,7 @@ describe("AgentsAutomation (TASK-179.7)", () => {
     const conflict = await screen.findByTestId(
       "agents-automation-conflict-requireApprovalFor",
     );
-    expect(conflict).toHaveTextContent("Move a card to Done");
+    expect(conflict).toHaveTextContent("Move a card to a completion column");
     expect(conflict).toHaveTextContent("Change the board workflow");
     expect(conflict).toHaveTextContent("Invite a member");
   });
@@ -456,6 +457,11 @@ describe("AgentsAutomation (TASK-179.7)", () => {
     await screen.findByTestId("agent-policy-panel");
     await userEvent.click(screen.getByTestId("agent-policy-reset"));
     await userEvent.click(screen.getByRole("button", { name: "Reset policy" }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("heading", { name: "Approval limits" }),
+      ).toHaveFocus(),
+    );
 
     expect(update).not.toHaveBeenCalled();
     expect(screen.getByTestId("agents-automation-dirty")).toHaveTextContent(

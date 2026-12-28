@@ -90,3 +90,39 @@ test("an admin sets and clears a VIEWER access deadline", async ({
   await page.waitForTimeout(300);
   expect(patches()).toBe(0);
 });
+
+test("chooses a visible access hour with the pointer at 390 pixels", async ({
+  page,
+  board,
+  partner,
+}) => {
+  const deadline = new Date();
+  deadline.setDate(deadline.getDate() + 2);
+  deadline.setHours(12, 0, 0, 0);
+  await partner.invite("VIEWER", deadline.toISOString());
+  await partner.accept();
+  await page.setViewportSize({ width: 390, height: 900 });
+  await board.open(page);
+  await openMembers(page);
+
+  await memberRow(page, partner.user.email)
+    .getByTestId("expiry-trigger")
+    .click();
+  await page.getByTestId("due-date-time").click();
+  const time = page.getByTestId("expiry-time-panel");
+  await expect(time).toBeInViewport({ ratio: 1 });
+  const hour = time
+    .getByRole("listbox", { name: "Hours" })
+    .locator('[data-value="13"]');
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PATCH" &&
+      response.url().includes("/members/"),
+  );
+  await hour.click();
+  const patch = await saved;
+  expect(patch.ok()).toBeTruthy();
+  const { expiresAt } = patch.request().postDataJSON() as { expiresAt: string };
+  deadline.setHours(13);
+  expect(expiresAt).toBe(deadline.toISOString());
+});

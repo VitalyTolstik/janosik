@@ -240,10 +240,12 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       // Use the other side of a split workspace when it fits a readable
       // toast. On narrower screens keep the active panel header clear.
       const sideRoom = leftRoom >= 272 ? leftRoom : 0;
+      const protectedHeader =
+        protectedPanel?.querySelector("[data-workspace-toast-header]") ??
+        protectedPanel?.querySelector("header");
       const protectedBottom =
         panelBounds?.height && !sideRoom
-          ? (protectedPanel?.querySelector("header")?.getBoundingClientRect()
-              .bottom ?? 0)
+          ? (protectedHeader?.getBoundingClientRect().bottom ?? 0)
           : 0;
       // Keep at least one toast card visible even if chrome is unexpectedly
       // tall. An active dialog's header remains reachable even then.

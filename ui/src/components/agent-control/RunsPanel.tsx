@@ -30,6 +30,7 @@ import {
 } from "../agents/run-model";
 import { RunDetail, RunList } from "../agents/run-ui";
 import { useAgentRuns } from "../agents/use-agent-runs";
+import { useRunListReturn } from "../agents/use-run-list-return";
 import { useRunConflictPreviews } from "../agents/use-run-conflict-previews";
 import { AgentControlError } from "./AgentControlError";
 
@@ -55,6 +56,11 @@ export function RunsPanel({
   const [params, setParams] = useSearchParams();
   const filter = useMemo(() => readRunFilter(params), [params]);
   const selectedId = params.get("run");
+  const {
+    listRef: runListRef,
+    rememberRunRow,
+    markRunReturn,
+  } = useRunListReturn(true, selectedId);
   const mobileDetailOpen = selectedId !== null;
   const [pinnedRunId, setPinnedRunId] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -110,7 +116,14 @@ export function RunsPanel({
     // Filtering starts a fresh page of five, like the mockup's board history.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- reset the visible page on filter change
     setVisibleCount(5);
-  }, [filter]);
+  }, [
+    filter.board,
+    filter.kind,
+    filter.session,
+    filter.status,
+    filter.time,
+    filter.token,
+  ]);
   const visibleRows = useMemo(
     () => runs.rows.slice(0, visibleCount),
     [runs.rows, visibleCount],
@@ -203,11 +216,13 @@ export function RunsPanel({
   const patch = (next: Partial<AgentRunFilter>) => writeFilter(next);
   const clearFilters = () => writeFilter(EMPTY_RUN_FILTER);
   const selectRun = (runId: string) => {
+    rememberRunRow(runId);
     const search = new URLSearchParams(params);
     search.set("run", runId);
     setParams(search, { replace: true });
   };
   const closeDetail = () => {
+    markRunReturn();
     const search = new URLSearchParams(params);
     search.delete("run");
     setParams(search, { replace: true });
@@ -399,19 +414,23 @@ export function RunsPanel({
           testId="run-filter-session"
           className="h-11 w-auto min-w-[104px] max-w-[148px] text-ui-meta md:h-[26px] md:min-h-[26px]"
         />
-        <button
-          type="button"
-          onClick={clearFilters}
-          data-testid="agent-runs-clear-filters"
-          className="inline-flex min-h-11 items-center rounded-md px-2 text-ui-meta font-medium text-muted-foreground hover:bg-hover hover:text-foreground md:min-h-[26px]"
-        >
-          {t("agents.runs.clearAll")}
-        </button>
+        {hasRunFilter(filter) ? (
+          <button
+            type="button"
+            onClick={clearFilters}
+            data-testid="agent-runs-clear-filters"
+            className="inline-flex min-h-11 items-center rounded-md px-2 text-ui-meta font-medium text-muted-foreground hover:bg-hover hover:text-foreground md:min-h-[26px]"
+          >
+            {t("agents.runs.clearAll")}
+          </button>
+        ) : null}
       </div>
 
       <div className="flex min-h-0 flex-1">
         <div
           data-testid="agent-run-list"
+          ref={runListRef}
+          tabIndex={-1}
           data-workspace-scroll="agent-runs"
           className={cn(
             "min-h-0 w-full overflow-y-auto border-border",

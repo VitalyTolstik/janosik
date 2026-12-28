@@ -1,12 +1,19 @@
 import { act } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "@/api/client";
 import { AuthContext, type AuthValue } from "@/auth/AuthContext";
 import { EmailVerificationGate } from "@/components/auth/EmailVerificationGate";
-import { I18nProvider } from "@/i18n";
+import { I18nProvider, ensureLocale } from "@/i18n";
+import { defaultI18n } from "@/i18n/i18n";
 import { FakeServer } from "@/test/fake-server";
 import type { AuthUserDto } from "@janosik/shared";
 
@@ -84,6 +91,23 @@ describe("EmailVerificationGate (TASK-53)", () => {
       path: "/api/v1/auth/verify-email",
       body: { code: server.emailVerifyCode },
     });
+  });
+
+  it("names all verification digits in Russian", async () => {
+    const oldLanguage = defaultI18n.language;
+    await ensureLocale("ru");
+    await defaultI18n.changeLanguage("ru");
+    try {
+      renderGate(new FakeServer());
+      for (let index = 1; index <= 6; index += 1) {
+        expect(
+          screen.getByRole("textbox", { name: `Цифра кода ${index} из 6` }),
+        ).toBeVisible();
+      }
+    } finally {
+      cleanup();
+      await defaultI18n.changeLanguage(oldLanguage);
+    }
   });
 
   it("wraps a long unbroken verification address inside the card", () => {
