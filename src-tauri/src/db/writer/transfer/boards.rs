@@ -3,13 +3,9 @@ use super::*;
 pub(super) async fn write(
     db: &mut SqliteConnection,
     t: &mut Target,
-    b: &Value,
-    version: u32,
+    content: &BoardContent<'_>,
 ) -> Result<()> {
-    input::id(&b["id"])?;
-    if !b["columns"].is_array() || !b["labels"].is_array() || !b["cards"].is_object() {
-        return Err(WriteError::InvalidField("boards"));
-    }
+    let b = content.board;
     let mut style =
         t.command(json!({"type":"SET_BOARD_COLUMN_STYLE","columnStyle":b["columnStyle"]}));
     columns::prepare(&mut style, t.now)?;
@@ -17,24 +13,14 @@ pub(super) async fn write(
     if let Some(policy) = policy {
         approvals::settings::validate(policy)?;
     }
-    let epics = if version >= 4 {
-        // Undo can restore more epics than the create limit. Import is
-        // bounded by the manifest size and still validates every epic.
-        array(b, "epics", usize::MAX)?
-    } else {
-        &[]
-    };
     sqlx::query(
         "INSERT INTO Board(id,title,columnStyle,agentPolicy,archivedAt,lastEpicNumber,createdAt,updatedAt)
          VALUES(?,?,?,?,?,?,?,?)"
     ).bind(&t.id).bind(input::text(&b["title"],100)?).bind(style.action["columnStyle"].as_str())
-     .bind(policy.map(Json)).bind(optional_date(&b["archivedAt"])?).bind(epics.len() as i64)
+     .bind(policy.map(Json)).bind(optional_date(&b["archivedAt"])?).bind(content.epics.len() as i64)
      .bind(date(&b["createdAt"])?).bind(date(&b["updatedAt"])?).execute(&mut *db).await?;
     namespace(db, t).await?;
-    for (index, col) in array(b, "columns", columns::COLUMN_LIMIT)?
-        .iter()
-        .enumerate()
-    {
+    for (index, col) in content.columns.iter().enumerate() {
         let id = t.columns.add(input::id(&col["id"])?)?;
         let (kind, color) = cover(&col["accent"])?;
         let limit = if col["wipLimit"].is_null() {
@@ -54,7 +40,7 @@ pub(super) async fn write(
         ).bind(id).bind(&t.id).bind(input::text(&col["title"],100)?).bind(limit).bind(kind).bind(color)
          .bind(index as i64).bind(created).bind(created).execute(&mut *db).await?;
     }
-    for (i, label) in array(b, "labels", 50)?.iter().enumerate() {
+    for (i, label) in content.labels.iter().enumerate() {
         let mut cmd = t.command(json!({"type":"ADD_LABEL","label":label}));
         labels::prepare(&mut cmd, t.now)?;
         let id = t.labels.add(input::id(&label["id"])?)?;
@@ -67,7 +53,7 @@ pub(super) async fn write(
             .execute(&mut *db)
             .await?;
     }
-    for (i, epic) in epics.iter().enumerate() {
+    for (i, epic) in content.epics.iter().enumerate() {
         let mut cmd = t.command(json!({"type":"ADD_EPIC","epic":epic}));
         epics::prepare(&mut cmd, t.now)?;
         let e = &cmd.action["epic"];

@@ -143,6 +143,105 @@ describe("ServerSync", () => {
     expect(sent).toEqual(["RENAME_COLUMN", "MOVE_CARD"]);
   });
 
+  it.each(["lost", "pending"])(
+    "settles a pagehide batch when the head's original response is %s",
+    async (original) => {
+      let rejectHead!: (error: ApiError) => void;
+      const send = vi.fn(
+        () =>
+          new Promise<CommandResponse>((_, reject) => {
+            rejectHead = reject;
+          }),
+      );
+      const sendOnPageHide = vi.fn().mockResolvedValue({
+        results: [
+          { seq: 1, versions: {} },
+          { seq: 2, versions: {} },
+        ],
+      });
+      const sync = new ServerSync({ send, sendOnPageHide });
+      const head = sync.enqueue("b-1", renameColumn("first"));
+      const tail = sync.enqueue("b-1", moveCard("second"), { "card:c-1": 1 });
+      await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+
+      sync.flushOnPageHide();
+      sync.flushOnPageHide();
+      expect(sendOnPageHide).toHaveBeenCalledExactlyOnceWith("b-1", [
+        { commandId: "first", action: renameColumn("first") },
+        {
+          commandId: "second",
+          action: moveCard("second"),
+          ifMatchVersions: { "card:c-1": 1 },
+        },
+      ]);
+      expect(sync.wasSent("b-1", "second")).toBe(true);
+      if (original === "lost") rejectHead(new ApiError(0, null));
+      await expect(Promise.all([head, tail])).resolves.toEqual([
+        { ok: true, seq: 1, versions: {} },
+        { ok: true, seq: 2, versions: {} },
+      ]);
+      expect(send).toHaveBeenCalledOnce();
+      expect(sync.hasPending).toBe(false);
+      if (original === "pending") rejectHead(new ApiError(0, null));
+    },
+  );
+
+  it("resumes the ordinary FIFO if the pagehide batch is refused", async () => {
+    let releaseHead!: (response: CommandResponse) => void;
+    const send = vi
+      .fn()
+      .mockResolvedValue(okResponse())
+      .mockImplementationOnce(
+        () =>
+          new Promise<CommandResponse>((resolve) => {
+            releaseHead = resolve;
+          }),
+      );
+    const sendOnPageHide = vi.fn().mockRejectedValue(new ApiError(409, null));
+    const sync = new ServerSync({ send, sendOnPageHide });
+    const head = sync.enqueue("b-1", renameColumn("first"));
+    const tail = sync.enqueue("b-1", moveCard("second"));
+    await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+
+    sync.flushOnPageHide();
+    expect(sendOnPageHide).toHaveBeenCalledOnce();
+    releaseHead(okResponse());
+    await expect(Promise.all([head, tail])).resolves.toEqual([
+      { ok: true, ...okResponse() },
+      { ok: true, ...okResponse() },
+    ]);
+    expect(send.mock.calls.map(([, request]) => request.commandId)).toEqual([
+      "first",
+      "second",
+    ]);
+  });
+
+  it("does not hand off commands across an unresolved prerequisite", async () => {
+    const send = vi.fn().mockResolvedValue(okResponse());
+    const sendOnPageHide = vi.fn();
+    const shouldSend = vi.fn(() => false);
+    const sync = new ServerSync({ send, sendOnPageHide });
+    const dependent = sync.enqueue(
+      "b-1",
+      renameColumn("dependent"),
+      undefined,
+      shouldSend,
+    );
+    const tail = sync.enqueue("b-1", moveCard("tail"));
+
+    sync.flushOnPageHide();
+    expect(sendOnPageHide).not.toHaveBeenCalled();
+    expect(shouldSend).not.toHaveBeenCalled();
+    await expect(dependent).resolves.toMatchObject({
+      failure: { kind: "skipped" },
+    });
+    await expect(tail).resolves.toMatchObject({ ok: true });
+    expect(send).toHaveBeenCalledExactlyOnceWith("b-1", {
+      commandId: "tail",
+      action: moveCard("tail"),
+    });
+  });
+
   it("passes server-assigned issue keys through with a successful outcome", async () => {
     const sync = new ServerSync({
       send: async () => ({

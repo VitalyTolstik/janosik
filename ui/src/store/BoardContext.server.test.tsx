@@ -13,7 +13,9 @@ import type {
   Board,
   BoardAction,
   Card,
+  CommandBatchRequest,
   CommandRequest,
+  CommandResponse,
   Epic,
 } from "@janosik/shared";
 import { BOARD_STORAGE_KEY, serializeExport } from "@janosik/shared";
@@ -102,6 +104,11 @@ function Probe() {
       <div data-testid="title">{board?.title ?? ""}</div>
       <div data-testid="role">{actions.roleOf(board?.id ?? "") ?? ""}</div>
       <div data-testid="card-title">{board?.cards["c-1"]?.title ?? ""}</div>
+      <div data-testid="card-titles">
+        {Object.values(board?.cards ?? {})
+          .map(({ title }) => title)
+          .join(",")}
+      </div>
       <div data-testid="columns">
         {board?.columns.map((column) => column.title).join(",") ?? ""}
       </div>
@@ -134,6 +141,11 @@ function Probe() {
         type="button"
         data-testid="add-column"
         onClick={() => actions.addColumn("New")}
+      />
+      <button
+        type="button"
+        data-testid="add-card"
+        onClick={() => actions.addCard("col-1", "Transient")}
       />
       <button
         type="button"
@@ -2515,6 +2527,124 @@ describe("BoardProvider realtime review fixes (U-1…U-9)", () => {
         ),
       { timeout: 200 },
     );
+  });
+
+  function delayFirstCommandAck(server: FakeServer) {
+    let releaseFirstAck!: () => void;
+    const firstAck = new Promise<void>((resolve) => {
+      releaseFirstAck = resolve;
+    });
+    const singleRequests: CommandRequest[] = [];
+    const batches: CommandRequest[][] = [];
+    const commandPath = "/api/v1/boards/b-1/commands";
+    vi.stubGlobal(
+      "fetch",
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { pathname } = new URL(String(input), "http://api.test");
+        if (init?.method !== "POST") return server.handle(input, init);
+        if (pathname === `${commandPath}/batch`) {
+          const { commands } = JSON.parse(
+            String(init.body),
+          ) as CommandBatchRequest;
+          batches.push(commands);
+          // The fake implements the same idempotent single command handler.
+          // Replay the first committed command before applying the batch tail.
+          const results: CommandResponse[] = [];
+          for (const command of commands) {
+            const response = await server.handle(commandPath, {
+              ...init,
+              body: JSON.stringify(command),
+            });
+            if (!response.ok) return response;
+            results.push((await response.json()) as CommandResponse);
+          }
+          return Response.json({ results, runId: null });
+        }
+        if (pathname === commandPath) {
+          singleRequests.push(JSON.parse(String(init.body)) as CommandRequest);
+          const first = singleRequests.length === 1;
+          const response = await server.handle(input, init);
+          if (first) await firstAck;
+          return response;
+        }
+        return server.handle(input, init);
+      },
+    );
+    return { batches, singleRequests, releaseFirstAck };
+  }
+
+  it("keeps three columns in order when the tab closes before the first receipt", async () => {
+    const server = new FakeServer([seedBoard()]);
+    const { batches, singleRequests, releaseFirstAck } =
+      delayFirstCommandAck(server);
+    const view = renderApp();
+    try {
+      await waitReady();
+      fireEvent.click(screen.getByTestId("add-two-columns"));
+      await waitFor(() =>
+        expect(server.boards.get("b-1")?.columns).toHaveLength(2),
+      );
+      fireEvent.click(screen.getByTestId("add-column"));
+      expect(screen.getByTestId("columns").textContent).toBe(
+        "Todo,One,Two,New",
+      );
+
+      act(() => window.dispatchEvent(new Event("pagehide")));
+      view.unmount();
+      expect(batches).toHaveLength(1);
+      expect(batches[0][0]).toEqual(singleRequests[0]);
+      await waitFor(() =>
+        expect(server.boards.get("b-1")?.columns).toHaveLength(4),
+      );
+
+      renderApp();
+      await waitReady();
+      expect(screen.getByTestId("columns").textContent).toBe(
+        "Todo,One,Two,New",
+      );
+      expect(singleRequests).toHaveLength(1);
+    } finally {
+      releaseFirstAck();
+    }
+  });
+
+  it("keeps a card undone when the tab reloads before the create receipt", async () => {
+    const server = new FakeServer([seedBoard()]);
+    const { batches, singleRequests, releaseFirstAck } =
+      delayFirstCommandAck(server);
+    const view = renderApp();
+    try {
+      await waitReady();
+      fireEvent.click(screen.getByTestId("add-card"));
+      await waitFor(() =>
+        expect(Object.keys(server.boards.get("b-1")?.cards ?? {})).toHaveLength(
+          2,
+        ),
+      );
+      fireEvent.click(screen.getByTestId("undo"));
+      expect(screen.getByTestId("card-titles").textContent).toBe("Hello");
+
+      act(() => window.dispatchEvent(new Event("pagehide")));
+      view.unmount();
+      expect(batches).toHaveLength(1);
+      expect(batches[0].map((command) => command.action.type)).toEqual([
+        "ADD_CARD",
+        "DELETE_CARD",
+      ]);
+      expect(batches[0][0]).toEqual(singleRequests[0]);
+      await waitFor(() =>
+        expect(Object.keys(server.boards.get("b-1")?.cards ?? {})).toEqual([
+          "c-1",
+        ]),
+      );
+
+      renderApp();
+      await waitReady();
+      expect(screen.getByTestId("card-titles").textContent).toBe("Hello");
+      expect(singleRequests).toHaveLength(1);
+    } finally {
+      releaseFirstAck();
+    }
   });
 
   it("sends pending edits before logging out (U-3)", async () => {

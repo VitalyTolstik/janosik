@@ -6,6 +6,7 @@ import {
 import { recordBrowserIncident } from "@/utils/browser-diagnostics";
 import type {
   BoardAction,
+  CommandBatchResponse,
   CommandRequest,
   CommandResponse,
   EntityVersions,
@@ -17,9 +18,9 @@ import { ApiError } from "@/api/client";
 /**
  * Outgoing command queue for one account (TASK-29).
  *
- * Every optimistic action travels through here: commands for a board are
- * sent strictly in dispatch order (one chain per board, one request in
- * flight at a time), so the server applies the same sequence the user saw.
+ * Each board has its own FIFO. Ordinary sends wait for the previous receipt.
+ * On pagehide the web queue can hand off a ready prefix in one keepalive
+ * batch so the server can apply that same order after the page is gone.
  *
  * Quiet live edits (`UPDATE_CARD {quiet:true}`, one per keystroke) are
  * coalesced per card: their patches are merged field by field, so a title
@@ -59,6 +60,11 @@ export type SendOutcome =
 export interface ServerSyncOptions {
   /** One `POST /boards/:id/commands` round-trip. */
   send: (boardId: string, request: CommandRequest) => Promise<CommandResponse>;
+  /** Start an ordered keepalive batch immediately, if it fits the transport. */
+  sendOnPageHide?: (
+    boardId: string,
+    commands: CommandRequest[],
+  ) => Promise<CommandBatchResponse> | undefined;
   /** Desktop queues wait for their own API. Web keeps its fail-fast behavior. */
   localTransport?: LocalTransport;
   /** Idle window before a coalesced quiet edit goes out on its own. */
@@ -70,6 +76,19 @@ interface QuietEntry {
   action: BoardAction;
   waiters: Array<(outcome: SendOutcome) => void>;
   timer: ReturnType<typeof setTimeout>;
+}
+
+interface PendingCommand {
+  request: CommandRequest;
+  signal: AbortSignal;
+  waitingForPrerequisite: boolean;
+  handoff?: Promise<CommandResponse | undefined>;
+  receiveHandoff?: (response: CommandResponse) => void;
+}
+
+interface BoardQueue {
+  pending: Set<PendingCommand>;
+  tail: Promise<void>;
 }
 
 /** Coalesce a keystroke burst this long after the last keystroke. */
@@ -124,9 +143,14 @@ function mergeQuietPatch(
   return merged as unknown as BoardAction;
 }
 
+function isCommandResponse(
+  response: CommandResponse | undefined,
+): response is CommandResponse {
+  return typeof response?.seq === "number" && !!response.versions;
+}
+
 export class ServerSync {
-  private readonly chains = new Map<string, Promise<unknown>>();
-  private readonly busy = new Map<string, number>();
+  private readonly queues = new Map<string, BoardQueue>();
   private readonly quiet = new Map<string, QuietEntry>();
   /** Insertion-ordered (oldest first) ids this client sent, per board. */
   private readonly sentIds = new Map<string, Set<string>>();
@@ -154,7 +178,7 @@ export class ServerSync {
   }
 
   get hasPending(): boolean {
-    return this.busy.size !== 0 || this.quiet.size !== 0;
+    return this.queues.size !== 0 || this.quiet.size !== 0;
   }
 
   /**
@@ -199,6 +223,69 @@ export class ServerSync {
     this.flushQuiet(boardId);
   }
 
+  /** Hand off the ready FIFO prefix before the page can stop running JS. */
+  flushOnPageHide(): void {
+    this.flush();
+    const { sendOnPageHide, localTransport } = this.options;
+    if (
+      sendOnPageHide === undefined ||
+      localTransport ||
+      this.disposed ||
+      !isTransportReady()
+    )
+      return;
+
+    for (const [boardId, { pending }] of this.queues) {
+      const prefix: PendingCommand[] = [];
+      for (const entry of pending) {
+        if (
+          entry.signal.aborted ||
+          entry.waitingForPrerequisite ||
+          !entry.request.commandId
+        )
+          break;
+        prefix.push(entry);
+      }
+      if (
+        prefix.length < 2 ||
+        prefix.every((entry) => entry.handoff !== undefined)
+      )
+        continue;
+
+      // Include the in-flight head: either it commits first and is replayed,
+      // or the batch commits it first. Both use the same server board lock.
+      const flight = sendOnPageHide(
+        boardId,
+        prefix.map((entry) => entry.request),
+      );
+      if (flight === undefined) continue;
+      const receipts = flight.then(
+        (response) => {
+          const results = response?.results;
+          if (
+            Array.isArray(results) &&
+            results.length === prefix.length &&
+            results.every(isCommandResponse)
+          )
+            return results;
+          return undefined;
+        },
+        () => undefined,
+      );
+      prefix.forEach((entry, index) => {
+        this.rememberSent(boardId, entry.request.action);
+        const receipt = receipts.then((results) => {
+          const response = results?.[index];
+          if (response !== undefined) entry.receiveHandoff?.(response);
+          return response;
+        });
+        // A later pagehide can have a longer prefix after a bfcache restore.
+        entry.handoff =
+          entry.handoff?.then((prior) => prior ?? receipt) ?? receipt;
+      });
+    }
+  }
+
   /**
    * Flush every coalesced edit and wait (at most `timeoutMs`) for every
    * queued command to be answered — logout calls it before revoking the
@@ -206,9 +293,9 @@ export class ServerSync {
    */
   async drain(timeoutMs = 3_000): Promise<void> {
     this.flush();
-    const pending = Promise.all([...this.chains.values()]).then(
-      () => undefined,
-    );
+    const pending = Promise.all(
+      [...this.queues.values()].map(({ tail }) => tail),
+    ).then(() => undefined);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<void>((resolve) => {
       timer = setTimeout(resolve, timeoutMs);
@@ -229,7 +316,7 @@ export class ServerSync {
 
   /** Are there queued, in-flight or coalesced commands for this board? */
   isBusy(boardId: string): boolean {
-    if ((this.busy.get(boardId) ?? 0) > 0) return true;
+    if (this.queues.has(boardId)) return true;
     for (const entry of this.quiet.values()) {
       if (entry.boardId === boardId) return true;
     }
@@ -324,39 +411,47 @@ export class ServerSync {
     preconditions?: Record<string, number>,
     shouldSend?: () => boolean | Promise<boolean>,
   ): Promise<SendOutcome> {
-    this.bump(boardId, 1);
-    const { signal } = this.lifetime;
-    const chain = this.chains.get(boardId) ?? Promise.resolve();
-    const run = chain.then(async (): Promise<SendOutcome> => {
+    const entry: PendingCommand = {
+      request: {
+        commandId: (action as { commandId?: string }).commandId ?? "",
+        action,
+        ...(preconditions !== undefined
+          ? { ifMatchVersions: preconditions }
+          : {}),
+      },
+      signal: this.lifetime.signal,
+      waitingForPrerequisite: shouldSend !== undefined,
+    };
+    const queue = this.queues.get(boardId) ?? {
+      pending: new Set<PendingCommand>(),
+      tail: Promise.resolve(),
+    };
+    this.queues.set(boardId, queue);
+    queue.pending.add(entry);
+    const run = queue.tail.then(async (): Promise<SendOutcome> => {
       // Reserve the position now, but check the prerequisite at send time.
       if (shouldSend !== undefined && !(await shouldSend())) {
         return { ok: false, failure: { kind: "skipped" } };
       }
-      return this.attempt(boardId, action, signal, preconditions);
+      entry.waitingForPrerequisite = false;
+      return this.attempt(boardId, entry);
     });
-    this.chains.set(
-      boardId,
-      run.then(
-        () => undefined,
-        () => undefined,
-      ),
+    queue.tail = run.then(
+      () => undefined,
+      () => undefined,
     );
-    return run.finally(() => this.bump(boardId, -1));
+    return run.finally(() => {
+      queue.pending.delete(entry);
+      if (queue.pending.size === 0) this.queues.delete(boardId);
+    });
   }
 
   private async attempt(
     boardId: string,
-    action: BoardAction,
-    signal: AbortSignal,
-    preconditions?: Record<string, number>,
+    entry: PendingCommand,
   ): Promise<SendOutcome> {
-    const request: CommandRequest = {
-      commandId: (action as { commandId?: string }).commandId ?? "",
-      action,
-      ...(preconditions !== undefined
-        ? { ifMatchVersions: preconditions }
-        : {}),
-    };
+    const { request, signal } = entry;
+    const { action } = request;
     let uncertain = false;
     let firstOffline = false;
     let lastRequestId: string | undefined;
@@ -373,8 +468,8 @@ export class ServerSync {
         await localTransport.waitForChange(signal);
       }
       if (
-        (localTransport && signal.aborted) ||
-        !isTransportReady(localTransport)
+        signal.aborted ||
+        (!entry.handoff && !isTransportReady(localTransport))
       ) {
         if (!localTransport && attempt === 0)
           recordBrowserIncident("browser.network", {
@@ -392,10 +487,7 @@ export class ServerSync {
       // The server may echo the command on the stream before the POST returns.
       if (attempt === 0) this.rememberSent(boardId, action);
       try {
-        const response = await this.options.send(boardId, request);
-        if (typeof response?.seq !== "number" || !response.versions) {
-          throw new ApiError(200, null, "Invalid command response");
-        }
+        const response = await this.sendPending(boardId, entry);
         // A summary can hide part of a dependency chain. SQLite may reject
         // that edge as a reducer no-op while still recording the receipt.
         // Roll back the optimistic link, including on redo.
@@ -457,6 +549,47 @@ export class ServerSync {
     }
   }
 
+  private async sendPending(
+    boardId: string,
+    entry: PendingCommand,
+  ): Promise<CommandResponse> {
+    const handoff = entry.handoff;
+    if (handoff !== undefined) {
+      const response = await handoff;
+      if (response !== undefined) return response;
+      // The batch could not be confirmed. Resume the ordinary queue with
+      // the original idempotency key and retry policy.
+      if (entry.signal.aborted || !isTransportReady())
+        throw new ApiError(0, null);
+    }
+
+    try {
+      const single = this.options.send(boardId, entry.request);
+      const response =
+        this.options.sendOnPageHide === undefined || this.options.localTransport
+          ? await single
+          : await new Promise<CommandResponse>((resolve, reject) => {
+              // A successful batch can settle the in-flight head even if its
+              // original response is still suspended after a bfcache restore.
+              entry.receiveHandoff = resolve;
+              void single.then(resolve, reject);
+            });
+      if (!isCommandResponse(response)) {
+        throw new ApiError(200, null, "Invalid command response");
+      }
+      return response;
+    } catch (error) {
+      // Pagehide may have handed this command off while its POST was in flight.
+      if (entry.handoff !== undefined && entry.handoff !== handoff) {
+        const response = await entry.handoff;
+        if (response !== undefined) return response;
+      }
+      throw error;
+    } finally {
+      entry.receiveHandoff = undefined;
+    }
+  }
+
   private recordFailure(
     failure: SendFailure,
     uncertainCommandId?: string,
@@ -488,12 +621,6 @@ export class ServerSync {
       const oldest = ids.values().next().value;
       if (oldest !== undefined) ids.delete(oldest);
     }
-  }
-
-  private bump(boardId: string, delta: number): void {
-    const next = (this.busy.get(boardId) ?? 0) + delta;
-    if (next <= 0) this.busy.delete(boardId);
-    else this.busy.set(boardId, next);
   }
 }
 

@@ -341,8 +341,9 @@ it.each([
   },
 );
 
-it("shows the new published version when a guarded PATCH races a newer write", async () => {
-  const { row, patches, recovery } = await reopenCommentEdit(
+it("requires a fresh review for each concurrent edit before publishing a draft", async () => {
+  let published = "Changed during save";
+  const { row, patches, recovery, saved } = await reopenCommentEdit(
     {
       ...draftIdentity,
       text: "My revision",
@@ -350,15 +351,13 @@ it("shows the new published version when a guarded PATCH races a newer write", a
       base: { text: "Original text" },
     },
     { text: "Original text", kind: "note" },
-    () =>
-      Response.json(
-        {
-          code: "comment_edit_conflict",
-          text: "Changed during save",
-          kind: "status",
-        },
-        { status: 409 },
-      ),
+    (body) =>
+      body.expectedText === published
+        ? undefined
+        : Response.json(
+            { code: "comment_edit_conflict", text: published, kind: "status" },
+            { status: 409 },
+          ),
   );
   await row.findByRole("textbox");
   fireEvent.click(row.getByTestId("comment-edit-save"));
@@ -370,6 +369,31 @@ it("shows the new published version when a guarded PATCH races a newer write", a
   expect(recovery.list()).toMatchObject([
     { text: "My revision", base: { text: "Original text" } },
   ]);
+
+  const acceptDraft = async () => {
+    fireEvent.click(
+      row.getByRole("button", { name: "Continue editing with my draft" }),
+    );
+    expect(await row.findByRole("textbox")).toHaveValue("My revision");
+    fireEvent.click(row.getByTestId("comment-edit-save"));
+  };
+  // Another editor publishes again while the first conflict is on screen.
+  published = "Changed a second time";
+  await acceptDraft();
+  expect(await row.findByText(published)).toBeVisible();
+  expect(row.getByText("My revision")).toBeVisible();
+  expect(row.getByTestId("comment-edit-save")).toBeDisabled();
+  expect(patches).toHaveLength(2);
+  expect(patches[1]).toEqual({
+    text: "My revision",
+    expectedText: "Changed during save",
+  });
+
+  await acceptDraft();
+  await waitFor(() => expect(saved()?.text).toBe("My revision"));
+  expect(patches).toHaveLength(3);
+  expect(patches[2]).toEqual({ text: "My revision", expectedText: published });
+  expect(recovery.list()).toEqual([]);
 });
 
 // The web fake handles persistence. Desktop also gets a board frame after

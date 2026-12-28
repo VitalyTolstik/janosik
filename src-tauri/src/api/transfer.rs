@@ -14,7 +14,7 @@ use crate::{
     media,
 };
 use axum::{
-    body::{Body, HttpBody},
+    body::{Body, Bytes, HttpBody},
     extract::{rejection::QueryRejection, Path, Query, Request, State},
     http::{header, StatusCode},
     response::{IntoResponse, Response},
@@ -49,6 +49,12 @@ struct Bundle {
 #[serde(deny_unknown_fields)]
 struct Flags {
     attachments: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct ImportFlags {
+    dry_run: Option<String>,
 }
 
 type Reply = Result<Response, WriteError>;
@@ -185,14 +191,45 @@ async fn stage(
     Ok((guard, hex::encode(hash.finalize())))
 }
 
+async fn read_json(body: Body, len: u64) -> Result<(Bytes, Envelope), WriteError> {
+    let raw = tokio::time::timeout(
+        Duration::from_secs(120),
+        axum::body::to_bytes(body, len as usize),
+    )
+    .await
+    .map_err(|_| WriteError::Busy)?
+    .map_err(|_| WriteError::TooLarge)?;
+    if raw.len() as u64 != len {
+        return Err(WriteError::Invalid);
+    }
+    let data = serde_json::from_slice(&raw)
+        .or_else(|_| {
+            let encoded: String = serde_json::from_slice(&raw)?;
+            serde_json::from_str(&encoded)
+        })
+        .map_err(|_| WriteError::Invalid)?;
+    Ok((raw, data))
+}
+
 async fn import(
     State(state): State<Arc<AppState>>,
     Extension(principal): Extension<Principal>,
     Extension(slot): Extension<Arc<Semaphore>>,
+    query: Result<Query<ImportFlags>, QueryRejection>,
     request: Request,
 ) -> Reply {
     owner(&principal)?;
-    let key = idempotency_key(request.headers())?;
+    let Query(flags) = query.map_err(|_| WriteError::InvalidField("dryRun"))?;
+    let preview = match flags.dry_run.as_deref() {
+        Some("1" | "true") => true,
+        None | Some("0" | "false") => false,
+        _ => return Err(WriteError::InvalidField("dryRun")),
+    };
+    let key = if preview {
+        None
+    } else {
+        idempotency_key(request.headers())?
+    };
     let mime = request
         .headers()
         .get(header::CONTENT_TYPE)
@@ -201,7 +238,7 @@ async fn import(
         .map(str::trim);
     let local = match mime {
         Some("application/json") => false,
-        Some("application/octet-stream") => true,
+        Some("application/octet-stream") if !preview => true,
         _ => return Err(WriteError::InvalidField("content-type")),
     };
     let len = request
@@ -219,17 +256,21 @@ async fn import(
         return Err(WriteError::TooLarge);
     }
     let permit = slot.try_acquire_owned().map_err(|_| WriteError::Busy)?;
+    if preview {
+        let (_, data) = read_json(request.into_body(), len).await?;
+        return Ok(([(header::CACHE_CONTROL, "no-store")], Json(data.preview()?)).into_response());
+    }
     // Include the staged source, new names, regenerated thumbnails and WAL.
     if let Some(response) = shortfall(free(&state)?, len * 2 + len.min(MAX_MANIFEST as u64) * 4) {
         return Ok(response);
     }
     let body = request.into_body();
-    let timeout = Duration::from_secs(120);
     let (bundle, stored, guards, digest, _permit) = if local {
         let root = state.profile.root().to_owned();
-        let (file, digest) = tokio::time::timeout(timeout, stage(&root, body, len))
-            .await
-            .map_err(|_| WriteError::Busy)??;
+        let (file, digest) =
+            tokio::time::timeout(Duration::from_secs(120), stage(&root, body, len))
+                .await
+                .map_err(|_| WriteError::Busy)??;
         let profile = state.profile.clone();
         tokio::task::spawn_blocking(move || {
             archive::unpack(profile.root(), file, len)
@@ -238,14 +279,7 @@ async fn import(
         .await
         .map_err(|_| WriteError::FileIo)??
     } else {
-        let raw = tokio::time::timeout(timeout, axum::body::to_bytes(body, len as usize))
-            .await
-            .map_err(|_| WriteError::Busy)?
-            .map_err(|_| WriteError::TooLarge)?;
-        if raw.len() as u64 != len {
-            return Err(WriteError::Invalid);
-        }
-        let data = serde_json::from_slice(&raw).map_err(|_| WriteError::Invalid)?;
+        let (raw, data) = read_json(body, len).await?;
         (
             Bundle {
                 data,

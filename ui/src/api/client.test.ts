@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { AuthUserDto } from "@janosik/shared";
+import {
+  COMMAND_BATCH_MAX,
+  type AuthUserDto,
+  type CommandRequest,
+} from "@janosik/shared";
 import { ApiClient, ApiError, type RefreshFailureReason } from "@/api/client";
 
 const user: AuthUserDto = {
@@ -754,6 +758,74 @@ describe("ApiClient", () => {
     // A reload right after Enter must not kill the in-flight command: the
     // browser finishes it even after the page is gone.
     expect(keepalive).toBe(true);
+  });
+
+  it("starts an authenticated keepalive batch inside pagehide", async () => {
+    const fetchImpl = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        json({
+          results: [
+            { seq: 7, versions: {} },
+            { seq: 8, versions: {} },
+          ],
+        }),
+    );
+    const client = new ApiClient({ baseUrl: "/api/v1", fetchImpl });
+    client.setAccessToken("session");
+    const commands: CommandRequest[] = [
+      {
+        commandId: "cd-1",
+        action: { type: "DELETE_CARD", cardId: "c-1", at: 1 },
+      },
+      {
+        commandId: "cd-2",
+        action: { type: "DELETE_CARD", cardId: "c-2", at: 2 },
+      },
+    ];
+
+    const pending = client.sendCommandsOnPageHide("b-1", commands);
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    const [input, init] = fetchImpl.mock.calls[0];
+    expect(pathOf(input)).toBe("/api/v1/boards/b-1/commands/batch");
+    expect(init).toMatchObject({ method: "POST", keepalive: true });
+    expect(headerOf(init, "Authorization")).toBe("Bearer session");
+    expect(JSON.parse(String(init?.body))).toEqual({ commands });
+    await expect(pending).resolves.toMatchObject({
+      results: [{ seq: 7 }, { seq: 8 }],
+    });
+  });
+
+  it("declines pagehide batches without a token or beyond server or keepalive limits", () => {
+    const fetchImpl = vi.fn(async () => json({ results: [] }));
+    const client = new ApiClient({ fetchImpl });
+    const request: CommandRequest = {
+      commandId: "cd-1",
+      action: { type: "RENAME_COLUMN", columnId: "col", title: "Name", at: 1 },
+    };
+
+    expect(client.sendCommandsOnPageHide("b-1", [request])).toBeUndefined();
+    client.setAccessToken("session");
+    expect(client.sendCommandsOnPageHide("b-1", [])).toBeUndefined();
+    expect(
+      client.sendCommandsOnPageHide(
+        "b-1",
+        Array<CommandRequest>(COMMAND_BATCH_MAX + 1).fill(request),
+      ),
+    ).toBeUndefined();
+    expect(
+      client.sendCommandsOnPageHide("b-1", [
+        {
+          ...request,
+          action: {
+            type: "RENAME_COLUMN",
+            columnId: "col",
+            title: "📌".repeat(8192),
+            at: 1,
+          },
+        },
+      ]),
+    ).toBeUndefined();
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("talks to the comment and activity endpoints (TASK-37)", async () => {
