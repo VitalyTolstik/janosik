@@ -54,8 +54,8 @@ import type {
   CreateShareRequest,
   CreateUserTokenRequest,
   CreateUserTokenResponse,
-  DeletedBoardItemDto,
   DeletedBoardItemsDto,
+  WorkspaceDeletedBoardsDto,
   DeletedItemType,
   DeleteAccountRequest,
   DeleteAccountResponse,
@@ -161,6 +161,13 @@ export class ApiError extends Error {
       this.code === "service_unavailable" &&
       envelope?.details?.reason === "maintenance"
     );
+  }
+
+  get maintenanceNotice(): string | undefined {
+    if (!this.maintenance) return undefined;
+    const body = this.body as Partial<ApiErrorEnvelope> | null;
+    const notice = body?.details?.notice;
+    return typeof notice === "string" ? notice.trim() || undefined : undefined;
   }
 
   /** `409` conflict category, when the server named one. */
@@ -280,7 +287,7 @@ export function apiBaseUrl(): string {
 
 /** Web Locks name: one auth mutation at a time per browser profile. */
 export const REFRESH_LOCK = "janosik:auth-refresh";
-const PENDING_LOGOUT = "janosik:pending-logout";
+export const PENDING_LOGOUT = "janosik:pending-logout";
 function setPendingLogout(value: boolean): void {
   try {
     if (value) localStorage.setItem(PENDING_LOGOUT, "1");
@@ -345,12 +352,6 @@ async function withRefreshLock<T>(task: () => Promise<T>): Promise<T> {
  */
 export type RefreshFailureReason =
   "anonymous" | "offline" | "server" | "rateLimited";
-
-export type DeletedDesktopBoard = Omit<DeletedBoardItemDto, "type"> & {
-  type: "boards";
-  revision: number;
-  restorable: boolean;
-};
 
 export class ApiClient {
   private accessToken: string | null = null;
@@ -481,7 +482,7 @@ export class ApiClient {
     this.sessionEpoch += 1;
   }
 
-  /** The register response decides whether a session starts, even if config was unavailable. */
+  /** The register response decides whether a session starts or a code is required. */
   async register(
     email: string,
     password: string,
@@ -686,16 +687,23 @@ export class ApiClient {
 
   /**
    * `GET /auth/config` (TASK-38a) — public runtime flags for the sign-in
-   * screen. A failure keeps registration visible: password/registration
-   * login must never depend on this call, and the server still enforces the
-   * flag, so a false positive only shows a form that would then 403.
+   * screen. The registration form requires an explicit admission flag.
+   * Other consumers of public metadata retain their defaults when it is unavailable.
    */
-  async authConfig(section?: "auth"): Promise<AuthConfigResponse> {
+  async authConfig(
+    section?: "auth",
+    options: { requireRegistrationFlag?: boolean } = {},
+  ): Promise<AuthConfigResponse> {
     try {
       const body = await this.request<AuthConfigResponse>("/auth/config", {
         auth: false,
         section,
       });
+      if (
+        options.requireRegistrationFlag &&
+        typeof body?.allowRegistration !== "boolean"
+      )
+        throw new ApiError(502, null);
       return {
         allowRegistration: body?.allowRegistration !== false,
         ...(body?.registrationFlow === "email-first"
@@ -715,7 +723,8 @@ export class ApiClient {
               : MAX_IMPORT_BYTES,
         },
       };
-    } catch {
+    } catch (error) {
+      if (options.requireRegistrationFlag) throw error;
       return {
         allowRegistration: true,
         allowPublicShares: true,
@@ -1499,13 +1508,11 @@ export class ApiClient {
     );
   }
 
-  listDeletedDesktopBoards(): Promise<
-    Omit<DeletedBoardItemsDto, "items"> & { items: DeletedDesktopBoard[] }
-  > {
+  listDeletedBoards(): Promise<WorkspaceDeletedBoardsDto> {
     return this.request("/boards/deleted");
   }
 
-  restoreDeletedDesktopBoard(boardId: string, revision: number): Promise<void> {
+  restoreDeletedBoard(boardId: string, revision: number): Promise<void> {
     return this.request(
       `/boards/deleted/${encodeURIComponent(boardId)}/restore`,
       {

@@ -151,6 +151,7 @@ function SharePanel({ boardId }: { boardId: string }) {
   const [editing, setEditing] = useState<BoardShareDto | null>(null);
   const [updating, setUpdating] = useState(false);
   const [updateError, setUpdateError] = useState<string | null>(null);
+  const [snapshotUnavailable, setSnapshotUnavailable] = useState(false);
   const [mode, setMode] = useState<BoardShareMode>("live");
   const [now, setNow] = useState(() => Date.now());
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -195,6 +196,7 @@ function SharePanel({ boardId }: { boardId: string }) {
         shares={shares}
         now={now}
         mode={mode}
+        snapshotUnavailable={snapshotUnavailable}
         editing={editing}
         error={editing ? updateError : null}
         onModeChange={setMode}
@@ -218,6 +220,13 @@ function SharePanel({ boardId }: { boardId: string }) {
             }
             await load();
           } catch (error) {
+            if (
+              error instanceof ApiError &&
+              error.code === "free_snapshot_disabled"
+            ) {
+              setSnapshotUnavailable(true);
+              return;
+            }
             toast.error(
               error instanceof ApiError && error.status === 409
                 ? t("share.limitReached")
@@ -245,11 +254,14 @@ function SharePanel({ boardId }: { boardId: string }) {
             // The form stays open with the user's values, so the error is
             // shown inline as well as in the toast (TASK-177.1).
             const message =
-              error instanceof ApiError && error.status === 409
-                ? t("share.limitReached")
-                : error instanceof ApiError && error.offline
-                  ? t("share.offline")
-                  : t("share.editError");
+              error instanceof ApiError &&
+              error.code === "free_snapshot_disabled"
+                ? t("share.snapshotUnavailable")
+                : error instanceof ApiError && error.status === 409
+                  ? t("share.limitReached")
+                  : error instanceof ApiError && error.offline
+                    ? t("share.offline")
+                    : t("share.editError");
             setUpdateError(message);
             toast.error(message);
           } finally {
@@ -284,6 +296,8 @@ function SharePanel({ boardId }: { boardId: string }) {
                   share={share}
                   boardId={boardId}
                   now={now}
+                  snapshotUnavailable={snapshotUnavailable}
+                  onSnapshotRefusal={() => setSnapshotUnavailable(true)}
                   onChanged={load}
                   registerEditButton={registerEditButton}
                   onEdit={(target) => {
@@ -329,6 +343,8 @@ function ShareRow({
   onEdit,
   registerEditButton,
   now,
+  snapshotUnavailable,
+  onSnapshotRefusal,
 }: {
   share: BoardShareDto;
   boardId: string;
@@ -336,6 +352,8 @@ function ShareRow({
   onEdit: (share: BoardShareDto) => void;
   registerEditButton: (shareId: string, node: HTMLButtonElement | null) => void;
   now: number;
+  snapshotUnavailable: boolean;
+  onSnapshotRefusal: () => void;
 }) {
   const { t } = useI18n();
   const toast = useToast();
@@ -471,7 +489,7 @@ function ShareRow({
               {t("share.copy")}
             </Button>
             <EmbedPicker token={share.token} />
-            {share.mode === "snapshot" ? (
+            {share.mode === "snapshot" && !snapshotUnavailable ? (
               <Button
                 variant="ghost"
                 size="sm"
@@ -481,7 +499,14 @@ function ShareRow({
                     await api.refreshShare(boardId, share.id);
                     toast.success(t("share.refreshed"));
                     await onChanged();
-                  } catch {
+                  } catch (error) {
+                    if (
+                      error instanceof ApiError &&
+                      error.code === "free_snapshot_disabled"
+                    ) {
+                      onSnapshotRefusal();
+                      return;
+                    }
                     toast.error(t("share.actionError"));
                   }
                 }}
@@ -701,6 +726,7 @@ function ShareForm({
   shares,
   now,
   mode,
+  snapshotUnavailable,
   editing,
   error,
   onModeChange,
@@ -712,6 +738,7 @@ function ShareForm({
   shares: BoardShareDto[] | null;
   now: number;
   mode: BoardShareMode;
+  snapshotUnavailable: boolean;
   editing: BoardShareDto | null;
   error: string | null;
   onModeChange: (mode: BoardShareMode) => void;
@@ -744,6 +771,8 @@ function ShareForm({
     null,
   );
   const confirming = pendingUpdate !== null;
+  const snapshotBlocked =
+    !editing && mode === "snapshot" && snapshotUnavailable;
 
   useEffect(() => {
     if (editing) titleInput.current?.focus();
@@ -772,7 +801,7 @@ function ShareForm({
       );
 
   const submit = () => {
-    if (confirming) return;
+    if (busy || confirming || snapshotBlocked) return;
     if (editing) {
       const request: UpdateShareRequest = {
         title: title.trim() === "" ? null : title.trim(),
@@ -923,6 +952,11 @@ function ShareForm({
           {error}
         </p>
       ) : null}
+      {snapshotBlocked ? (
+        <p role="alert" className="text-ui-label text-destructive">
+          {t("share.snapshotUnavailable")}
+        </p>
+      ) : null}
 
       <div className="flex gap-2">
         {editing ? (
@@ -936,24 +970,26 @@ function ShareForm({
             {t("common.cancel")}
           </Button>
         ) : null}
-        <Button
-          type="button"
-          className={cn(
-            "bg-action-primary hover:bg-[#1d4ed8] aria-disabled:opacity-50 max-lg:min-h-11",
-            editing ? "flex-1 gap-1.5" : "w-full gap-1.5",
-          )}
-          disabled={busy || shares === null || (!editing && count >= limit)}
-          aria-disabled={confirming || undefined}
-          data-testid={editing ? "share-save" : "share-create"}
-          onClick={submit}
-        >
-          <Check className="h-4 w-4" aria-hidden />
-          {editing
-            ? t("share.editSave")
-            : similar
-              ? t("share.createAnother")
-              : t("share.create")}
-        </Button>
+        {!snapshotBlocked && (
+          <Button
+            type="button"
+            className={cn(
+              "bg-action-primary hover:bg-[#1d4ed8] aria-disabled:opacity-50 max-lg:min-h-11",
+              editing ? "flex-1 gap-1.5" : "w-full gap-1.5",
+            )}
+            disabled={busy || shares === null || (!editing && count >= limit)}
+            aria-disabled={confirming || undefined}
+            data-testid={editing ? "share-save" : "share-create"}
+            onClick={submit}
+          >
+            <Check className="h-4 w-4" aria-hidden />
+            {editing
+              ? t("share.editSave")
+              : similar
+                ? t("share.createAnother")
+                : t("share.create")}
+          </Button>
+        )}
       </div>
 
       <ConfirmDialog

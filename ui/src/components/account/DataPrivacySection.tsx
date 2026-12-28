@@ -22,6 +22,9 @@ export function DataPrivacySection() {
   const toast = useToast();
   const { user, logout } = useAuth();
   const [exportRow, setExportRow] = useState<UserDataExportDto | null>(null);
+  const [previousReady, setPreviousReady] = useState<UserDataExportDto | null>(
+    null,
+  );
   const [exporting, setExporting] = useState(false);
   const [confirmEmail, setConfirmEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -35,6 +38,9 @@ export function DataPrivacySection() {
   // Bumped whenever a newer export starts; a slow initial lookup must not
   // replace the row the user just requested.
   const exportEpoch = useRef(0);
+  const exportPanel = useRef<HTMLDivElement>(null);
+  const requestButton = useRef<HTMLButtonElement>(null);
+  const downloadButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!exportKey) return;
@@ -65,6 +71,22 @@ export function DataPrivacySection() {
       alive = false;
     };
   }, [exportKey]);
+
+  useEffect(() => {
+    if (exportRow?.status !== "failed") return;
+    let active = true;
+    const epoch = exportEpoch.current;
+    void api
+      .latestAccountExport()
+      .then((row) => {
+        if (active && epoch === exportEpoch.current && row?.status === "ready")
+          setPreviousReady(row);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [exportRow]);
 
   const deletionMethod =
     user?.deletionMethod ??
@@ -115,6 +137,7 @@ export function DataPrivacySection() {
 
   const requestExport = async () => {
     const epoch = ++exportEpoch.current;
+    if (exportRow?.status === "ready") setPreviousReady(exportRow);
     setExporting(true);
     setExportError(null);
     try {
@@ -168,9 +191,11 @@ export function DataPrivacySection() {
     }
   };
 
+  const downloadable =
+    exportRow?.status === "ready" ? exportRow : previousReady;
   const downloadExport = async () => {
-    if (!exportRow) return;
-    const attemptedId = exportRow.id;
+    if (!downloadable) return;
+    const attemptedId = downloadable.id;
     setExportError(null);
     try {
       const blob = await api.downloadAccountExport(attemptedId);
@@ -183,6 +208,18 @@ export function DataPrivacySection() {
         setExportRow((row) =>
           row?.id === attemptedId ? { ...row, status: "expired" } : row,
         );
+        setPreviousReady((row) => (row?.id === attemptedId ? null : row));
+        if (exportRow?.id !== attemptedId)
+          setExportError(t("account.data.status.expired"));
+        if (
+          document.activeElement === downloadButton.current &&
+          downloadButton.current?.dataset.exportId === attemptedId
+        ) {
+          const target = requestButton.current?.disabled
+            ? exportPanel.current
+            : requestButton.current;
+          target?.focus({ preventScroll: true });
+        }
         return;
       }
       setExportError(t("account.data.downloadFailed"));
@@ -254,6 +291,9 @@ export function DataPrivacySection() {
       </header>
 
       <div
+        ref={exportPanel}
+        tabIndex={-1}
+        aria-label={t("account.data.exportTitle")}
         className="space-y-3 rounded-lg border bg-muted/30 p-4"
         data-testid="account-export-panel"
       >
@@ -265,6 +305,7 @@ export function DataPrivacySection() {
         </p>
         <div className="flex flex-wrap items-center gap-2">
           <Button
+            ref={requestButton}
             type="button"
             size="sm"
             data-testid="account-export-request"
@@ -277,16 +318,22 @@ export function DataPrivacySection() {
               ? t("account.data.exportAgain")
               : t("account.data.exportRequest")}
           </Button>
-          {exportRow?.status === "ready" && !exportExpired ? (
+          {downloadable !== null ? (
             <Button
+              ref={downloadButton}
               type="button"
               size="sm"
               variant="outline"
               data-testid="account-export-download"
+              data-export-id={downloadable.id}
               className="max-lg:min-h-11"
               onClick={() => void downloadExport()}
             >
-              {t("account.data.download")}
+              {t(
+                exportRow?.status === "ready"
+                  ? "account.data.download"
+                  : "account.data.downloadPrevious",
+              )}
             </Button>
           ) : null}
           <span

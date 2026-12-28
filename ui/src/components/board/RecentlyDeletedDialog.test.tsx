@@ -1,4 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,8 +18,8 @@ import { I18nProvider } from "@/i18n";
 const hoisted = vi.hoisted(() => ({
   listDeleted: vi.fn(),
   restoreDeleted: vi.fn(),
-  listDeletedDesktopBoards: vi.fn(),
-  restoreDeletedDesktopBoard: vi.fn(),
+  listDeletedBoards: vi.fn(),
+  restoreDeletedBoard: vi.fn(),
 }));
 
 vi.mock("@/api/client", async (importOriginal) => {
@@ -22,8 +29,8 @@ vi.mock("@/api/client", async (importOriginal) => {
     api: {
       listDeleted: hoisted.listDeleted,
       restoreDeleted: hoisted.restoreDeleted,
-      listDeletedDesktopBoards: hoisted.listDeletedDesktopBoards,
-      restoreDeletedDesktopBoard: hoisted.restoreDeletedDesktopBoard,
+      listDeletedBoards: hoisted.listDeletedBoards,
+      restoreDeletedBoard: hoisted.restoreDeletedBoard,
     },
   };
 });
@@ -91,8 +98,8 @@ describe("RecentlyDeletedDialog", () => {
   beforeEach(() => {
     hoisted.listDeleted.mockReset();
     hoisted.restoreDeleted.mockReset();
-    hoisted.listDeletedDesktopBoards.mockReset();
-    hoisted.restoreDeletedDesktopBoard.mockReset();
+    hoisted.listDeletedBoards.mockReset();
+    hoisted.restoreDeletedBoard.mockReset();
   });
 
   it("offers board recovery in Lite without an active board and labels unavailable rows", async () => {
@@ -112,10 +119,10 @@ describe("RecentlyDeletedDialog", () => {
       title: "Older board",
       restorable: false,
     };
-    hoisted.listDeletedDesktopBoards
+    hoisted.listDeletedBoards
       .mockResolvedValueOnce({ ...page, items: [board, unavailable] })
       .mockResolvedValueOnce({ ...page, items: [unavailable] });
-    hoisted.restoreDeletedDesktopBoard.mockResolvedValue(undefined);
+    hoisted.restoreDeletedBoard.mockResolvedValue(undefined);
     const onBoardRestored = vi.fn().mockResolvedValue(undefined);
     renderDialog(prepareSlots({}), { onBoardRestored });
     const disabled = await screen.findByRole("button", {
@@ -128,10 +135,41 @@ describe("RecentlyDeletedDialog", () => {
     await userEvent
       .setup()
       .click(screen.getByRole("button", { name: /restore retired card/i }));
-    expect(hoisted.restoreDeletedDesktopBoard).toHaveBeenCalledWith(id, 7);
+    expect(hoisted.restoreDeletedBoard).toHaveBeenCalledWith(id, 7);
     expect(onBoardRestored).toHaveBeenCalledOnce();
     expect(hoisted.listDeleted).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByText(title)).toBeNull());
+  });
+
+  it("allows one reload of both lists after a partial trash read failure", async () => {
+    let finish!: () => void;
+    const pending = new Promise((resolve) => {
+      finish = () => resolve(page);
+    });
+    hoisted.listDeleted
+      .mockRejectedValueOnce(new ApiError(503, null))
+      .mockReturnValueOnce(pending);
+    hoisted.listDeletedBoards.mockResolvedValue({ ...page, items: [] });
+    renderDialog(prepareSlots({}), {
+      boardId: "b-1",
+      onBoardRestored: vi.fn(),
+    });
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    fireEvent.click(retry);
+    expect(retry).toBeDisabled();
+    expect(screen.getByTestId("deleted-list")).toHaveAttribute(
+      "aria-busy",
+      "true",
+    );
+    fireEvent.click(retry);
+    expect(hoisted.listDeleted).toHaveBeenCalledTimes(2);
+    expect(hoisted.listDeletedBoards).toHaveBeenCalledTimes(2);
+    await act(async () => finish());
+    expect(await screen.findByText(card.title)).toBeVisible();
+    expect(screen.getByTestId("deleted-list")).toHaveAttribute(
+      "aria-busy",
+      "false",
+    );
   });
 
   it("keeps a refused restore in its original row with an explicit retry", async () => {

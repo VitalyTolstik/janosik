@@ -497,7 +497,7 @@ describe("AdminApp", () => {
 
   it("changes a user's email from the detail page (TASK-51)", async () => {
     const state = serverWith().state;
-    state.users = [adminUser()];
+    state.users = [adminUser({ emailVerifiedAt: null })];
     const server = new FakeAdminServer(state);
     vi.stubGlobal("fetch", server.fetchImpl);
     renderAdmin("/admin/users/u-1");
@@ -508,6 +508,9 @@ describe("AdminApp", () => {
     );
     fireEvent.click(await screen.findByTestId("admin-user-change-email"));
     const dialog = await screen.findByTestId("admin-change-email-dialog");
+    expect(
+      within(dialog).getByText(/If registration is closed.*Verify email/),
+    ).toBeVisible();
     fireEvent.change(within(dialog).getByTestId("admin-change-email-input"), {
       target: { value: "moved@example.com" },
     });
@@ -516,6 +519,11 @@ describe("AdminApp", () => {
     await waitFor(() => {
       expect(server.state.users[0]?.email).toBe("moved@example.com");
     });
+    expect(
+      await screen.findByText(
+        /Email changed to moved@example.com and needs verification/,
+      ),
+    ).toBeVisible();
     expect(
       server.requests.some(
         (request) =>

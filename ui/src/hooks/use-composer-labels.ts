@@ -3,7 +3,6 @@ import { LIMITS, type Label } from "@janosik/shared";
 
 import { useToast } from "@/components/Toast";
 import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
-import { useSlots } from "@/extensions/slots";
 import { useI18n } from "@/i18n";
 import type { CardCreationResult, CardSubmission } from "@/store/BoardContext";
 import { localTransport } from "@/utils/transport-readiness";
@@ -14,7 +13,6 @@ export function useComposerLabels<
 >(labels?: readonly Label[]) {
   const { t } = useI18n();
   const toast = useToast();
-  const { formatQuotaError } = useSlots();
   const feedback = useQuotaFeedback();
   const inputRef = useRef<Input>(null);
   const [selectedLabels, setSelectedLabels] = useState<string[]>([]);
@@ -68,7 +66,7 @@ export function useComposerLabels<
     const finish = (result: CardCreationResult | void) => {
       if (result && !result.ok) {
         // A click on a recovery notice must not discard an uncommitted title.
-        if (localTransport) setKeepDraft(true);
+        setKeepDraft(true);
         if (result.quota) feedback.report(result.quota, inputRef.current);
         // Keep the title and all
         // selections except the one the server identified as unavailable.
@@ -86,17 +84,6 @@ export function useComposerLabels<
     const result = send();
     if (!(result instanceof Promise)) {
       finish(result);
-      return;
-    }
-    // Desktop only clears a draft after the local transaction commits.
-    // Preserve rapid entry for web hosts without quotas.
-    if (
-      !localTransport &&
-      !formatQuotaError &&
-      !selectedLabels.length &&
-      !onCreated
-    ) {
-      finish();
       return;
     }
     inFlight.current = result;

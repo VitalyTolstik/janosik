@@ -2,11 +2,13 @@ import { COMMENT_KINDS } from "@janosik/shared";
 import { localTransport } from "@/utils/transport-readiness";
 
 const ports = [3847, 3848, 3849] as const;
+export const DESKTOP_TOKEN_PAUSE_EVENT = "janosik:desktop-token-paused";
 
 export interface Bootstrap {
   port: (typeof ports)[number];
   accessToken: string;
   mcpEndpointChanged?: boolean;
+  nativeExport?: boolean;
 }
 
 export function parseBootstrap(value: unknown): Bootstrap {
@@ -26,6 +28,9 @@ export function parseBootstrap(value: unknown): Bootstrap {
     ...("mcpEndpointChanged" in value && value.mcpEndpointChanged === true
       ? { mcpEndpointChanged: true }
       : {}),
+    ...("nativeExport" in value && value.nativeExport === true
+      ? { nativeExport: true }
+      : {}),
   };
 }
 
@@ -38,6 +43,10 @@ export function desktopMcpUrl(): string | null {
 
 export function desktopMcpEndpointChanged(): boolean {
   return session?.mcpEndpointChanged === true;
+}
+
+export function desktopUsesNativeExport(): boolean {
+  return session?.nativeExport === true;
 }
 
 /** Never persist a bearer or try a different port after a failure. */
@@ -292,7 +301,9 @@ function permitted(method: string, url: URL, hasQuery: boolean) {
       validId(revisions[2]) &&
       validPage(url.searchParams, "revisions")
     );
-  const activity = /^\/api\/v1\/cards\/([^/]+)\/activity$/u.exec(path);
+  const activity = /^\/api\/v1\/(?:boards|cards)\/([^/]+)\/activity$/u.exec(
+    path,
+  );
   if (activity)
     return validId(activity[1]) && validPage(url.searchParams, "activity");
   return (

@@ -135,6 +135,8 @@ export class PolicyGate {
       typeof policy.admitExecution !== "function" ||
       typeof policy.admitBatch !== "function" ||
       typeof policy.direct !== "function" ||
+      (policy.ownedDeletedBoards !== undefined &&
+        typeof policy.ownedDeletedBoards !== "function") ||
       (policy.admitRegistration !== undefined &&
         typeof policy.admitRegistration !== "function") ||
       typeof policy.provision !== "function" ||
@@ -173,6 +175,35 @@ export class PolicyGate {
       this.policy.direct(port, Object.freeze(intent)),
     );
     this.assertAllowed(decision);
+  }
+
+  async ownedDeletedBoards(
+    tx: Prisma.TransactionClient,
+    actorId: string,
+    boardIds: readonly string[],
+  ): Promise<ReadonlySet<string>> {
+    const resolve = this.policy.ownedDeletedBoards?.bind(this.policy);
+    if (!resolve || boardIds.length === 0) return new Set();
+    const candidates = new Set(boardIds);
+    try {
+      const owned = await withSqlPort(tx, (port) =>
+        resolve(
+          port,
+          Object.freeze({ actorId, boardIds: Object.freeze([...boardIds]) }),
+        ),
+      );
+      if (!Array.isArray(owned) || owned.some((id) => !candidates.has(id)))
+        unavailable();
+      return new Set(owned);
+    } catch (error) {
+      if (isTransientConflict(error) || isTransactionTimeout(error))
+        throw error;
+      unavailable();
+    }
+  }
+
+  get hasDeletedBoardOwnership(): boolean {
+    return this.policy.ownedDeletedBoards !== undefined;
   }
 
   async reserveAttachment(

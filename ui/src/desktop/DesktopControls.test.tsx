@@ -7,6 +7,7 @@ import { defaultI18n } from "@/i18n/i18n";
 import { localTransport } from "@/utils/transport-readiness";
 import { desktopPanel, fixture, openDesktop } from "./card-test-fixture";
 import type { NativeEvent } from "./lifecycle";
+import { DESKTOP_TOKEN_PAUSE_EVENT } from "./transport";
 
 const ipc = vi.hoisted(() => {
   vi.stubEnv("MODE", "desktop");
@@ -86,7 +87,10 @@ it("offers recovery in main, minimizes without a tray and requests private alert
   expect(ipc).toHaveBeenLastCalledWith("desktop_action", {
     action: { type: "notifications", enabled: true },
   });
-  await user.click(screen.getByRole("button", { name: "Discard this copy" }));
+  const discard = screen.getByRole("button", { name: "Discard this copy" });
+  expect(discard).toHaveClass("text-foreground", "hover:text-foreground");
+  expect(discard).not.toHaveClass("text-primary");
+  await user.click(discard);
   expect(ipc).toHaveBeenLastCalledWith("desktop_drafts", { update: [] });
   await user.click(screen.getByRole("button", { name: "Minimize" }));
   expect(ipc).toHaveBeenLastCalledWith("desktop_action", {
@@ -104,9 +108,69 @@ it("offers recovery in main, minimizes without a tray and requests private alert
     dispatch({ type: "resume" });
   });
   expect(localTransport?.streamsReady()).toBe(true);
+  const changed = vi.fn();
+  window.addEventListener(DESKTOP_TOKEN_PAUSE_EVENT, changed, { once: true });
+  await act(async () => {
+    dispatch({ type: "paused", ok: false });
+    expect(changed).not.toHaveBeenCalled();
+    dispatch({ type: "paused", ok: true });
+  });
+  expect(changed).toHaveBeenCalledOnce();
   expect(server.requests.some(({ method }) => method === "POST")).toBe(false);
   expect(JSON.stringify(localStorage)).not.toContain("Unsent private text");
 });
+
+it.each([true, false])(
+  "keeps the notification switch focused after a native response (allowed: %s)",
+  async (allowed) => {
+    const user = userEvent.setup();
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    let answer!: () => void;
+    const notifications = vi.fn(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          answer = () =>
+            allowed ? resolve() : reject(new Error("Permission denied"));
+        }),
+    );
+    ipc.mockImplementation(async (name, args) => {
+      if (name === "desktop_listen")
+        return {
+          port: 3848,
+          tray: true,
+          background: true,
+          notifications: false,
+        };
+      if (name === "desktop_drafts") return [];
+      if (args.action.type === "notifications") return notifications();
+    });
+    await openDesktop(fixture().handle);
+    await user.click(await screen.findByTestId("desktop-controls"));
+    const panel = await desktopPanel("desktop-controls-panel");
+    const control = within(panel).getByRole("switch", {
+      name: /system notifications/i,
+    });
+
+    control.focus();
+    await user.keyboard(" ");
+    expect(control).toHaveAttribute("aria-disabled", "true");
+    expect(control).toHaveFocus();
+    await user.keyboard(" ");
+    expect(notifications).toHaveBeenCalledOnce();
+    await act(async () => answer());
+    expect(control).toHaveAttribute("aria-disabled", "false");
+    expect(control).toHaveFocus();
+    expect(control).toHaveAttribute("aria-checked", String(allowed));
+    if (!allowed)
+      expect(within(panel).getByRole("status")).toHaveTextContent(
+        "You can still read your inbox",
+      );
+
+    await user.keyboard(" ");
+    expect(notifications).toHaveBeenCalledTimes(2);
+    await act(async () => answer());
+  },
+);
 
 it("keeps local appearance, language and tray preferences without reconnecting the native session", async () => {
   const server = fixture();

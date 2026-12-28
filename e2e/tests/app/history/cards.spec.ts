@@ -14,6 +14,7 @@ import {
   undo,
 } from "@/helpers/history.js";
 import { addChecklistItem, openArchive } from "@/helpers/search.js";
+import { getBoard } from "@/helpers/boards.js";
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -43,10 +44,70 @@ test("one undo restores a whole title editing session", async ({
   await expectHistory(page, { undo: true, redo: false });
 });
 
+test("keeps the accepted title and retries a refused second edit", async ({
+  page,
+  board,
+}) => {
+  const column = await board.column("Edits");
+  const card = await board.card(column, "Starting title");
+  await board.open(page);
+  await openCard(page, "Starting title");
+  let firstId: string | undefined;
+  let refused = false;
+  const commands = `**/api/v1/boards/${board.id}/commands`;
+  await page.route(commands, async (route) => {
+    const body = route.request().postDataJSON() as {
+      commandId: string;
+      action?: { title?: string };
+    };
+    if (body.action?.title === "Accepted first title") firstId = body.commandId;
+    if (!refused && body.action?.title === "Retryable second title") {
+      expect(firstId).toBeTruthy();
+      body.commandId = firstId!;
+      refused = true;
+      await route.continue({ postData: JSON.stringify(body) });
+      return;
+    }
+    await route.continue();
+  });
+  const dialog = cardDialog(page);
+  const title = dialog.getByRole("textbox", { name: "Title" });
+  const write = (value: string) =>
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith(`/api/v1/boards/${board.id}/commands`) &&
+        response.request().postDataJSON()?.action?.title === value,
+    );
+  const first = write("Accepted first title");
+  await title.fill("Accepted first title");
+  await title.press("Tab");
+  expect((await first).status()).toBe(200);
+  const second = write("Retryable second title");
+  await title.fill("Retryable second title");
+  await title.press("Tab");
+  expect((await second).status()).toBe(409);
+  await expect(title).toHaveValue("Retryable second title");
+  await expect(dialog.getByTestId("card-title-conflict-saved")).toHaveText(
+    "Saved title: Accepted first title",
+  );
+  expect((await getBoard(board.api, board.id)).cards[card].title).toBe(
+    "Accepted first title",
+  );
+  const retry = write("Retryable second title");
+  await dialog.getByTestId("card-title-conflict-keep").click();
+  expect((await retry).status()).toBe(200);
+  await expect(dialog.getByTestId("card-title-conflict")).toHaveCount(0);
+  expect((await getBoard(board.api, board.id)).cards[card].title).toBe(
+    "Retryable second title",
+  );
+});
+
 test("undo and redo a card move between columns", async ({ page, board }) => {
   const todo = await board.column("Todo");
-  await board.column("Doing");
-  await board.card(todo, "Move task");
+  const doing = await board.column("Doing");
+  const before = await board.card(todo, "First task");
+  const moved = await board.card(todo, "Move task");
+  const after = await board.card(todo, "Last task");
   await board.open(page);
 
   const source = await columnSection(page, "Todo")
@@ -75,12 +136,24 @@ test("undo and redo a card move between columns", async ({ page, board }) => {
   await expect(
     columnSection(page, "Doing").getByTestId("card-title"),
   ).toHaveText("Move task");
+  await expect
+    .poll(
+      async () =>
+        (await getBoard(board.api, board.id)).columns.find(
+          ({ id }) => id === doing,
+        )?.cardIds,
+    )
+    .toEqual([moved]);
 
   await expectHistory(page, { undo: true, redo: false });
   await undo(page);
   await expect(
     columnSection(page, "Todo").getByTestId("card-title"),
-  ).toHaveText("Move task");
+  ).toHaveText(["First task", "Move task", "Last task"]);
+  const storedSource = async () =>
+    (await getBoard(board.api, board.id)).columns.find(({ id }) => id === todo)
+      ?.cardIds;
+  await expect.poll(storedSource).toEqual([before, moved, after]);
   await expectHistory(page, { undo: false, redo: true });
 
   await redo(page);
@@ -88,6 +161,12 @@ test("undo and redo a card move between columns", async ({ page, board }) => {
     columnSection(page, "Doing").getByTestId("card-title"),
   ).toHaveText("Move task");
   await expectHistory(page, { undo: true, redo: false });
+  await undo(page);
+  await expect.poll(storedSource).toEqual([before, moved, after]);
+  await page.reload();
+  await expect(
+    columnSection(page, "Todo").getByTestId("card-title"),
+  ).toHaveText(["First task", "Move task", "Last task"]);
 });
 
 test("undo and redo the card description", async ({ page, board }) => {

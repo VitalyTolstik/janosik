@@ -121,6 +121,53 @@ describe("CardAttachments", () => {
     }
   });
 
+  it("uploads a dropped file once through the same attachment endpoint", async () => {
+    vi.spyOn(api, "listAttachments").mockResolvedValue([]);
+    const file = new File([new Uint8Array(32)], "dropped.pdf", {
+      type: "application/pdf",
+    });
+    const upload = vi
+      .spyOn(api, "uploadAttachment")
+      .mockResolvedValue(
+        attachment({ fileName: file.name, sizeBytes: file.size }),
+      );
+    renderSection();
+    const target = await screen.findByTestId("card-attachments-empty");
+    const dataTransfer = {
+      types: ["Files"],
+      files: [file],
+      dropEffect: "none",
+    };
+    expect(fireEvent.dragOver(target, { dataTransfer })).toBe(false);
+    expect(dataTransfer.dropEffect).toBe("copy");
+    fireEvent.drop(target, { dataTransfer });
+    fireEvent.drop(target, { dataTransfer });
+
+    expect(await screen.findByText(file.name)).toBeVisible();
+    expect(upload).toHaveBeenCalledExactlyOnceWith("card-1", file);
+  });
+
+  it.each([
+    [403, "free_video_disabled", "Your plan does not allow video attachments"],
+    [409, "storage_pressure", "The server is low on storage"],
+  ])(
+    "explains a dropped file refused with %s %s",
+    async (status, code, message) => {
+      vi.spyOn(api, "listAttachments").mockResolvedValue([]);
+      const upload = vi
+        .spyOn(api, "uploadAttachment")
+        .mockRejectedValue(new ApiError(status, { code }));
+      const file = new File(["fixture"], "scene.webm", { type: "video/webm" });
+      renderSection();
+      fireEvent.drop(await screen.findByTestId("card-attachments-empty"), {
+        dataTransfer: { files: [file], types: ["Files"] },
+      });
+      expect(await screen.findByText(new RegExp(message))).toBeVisible();
+      expect(upload).toHaveBeenCalledExactlyOnceWith("card-1", file);
+      expect(screen.queryByTestId("card-attachment-row")).toBeNull();
+    },
+  );
+
   it("reveals and focuses a deep-linked attachment", async () => {
     const scroll = vi.fn();
     Object.defineProperty(Element.prototype, "scrollIntoView", {

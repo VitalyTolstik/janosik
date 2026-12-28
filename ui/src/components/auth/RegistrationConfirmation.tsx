@@ -77,15 +77,21 @@ export function RegistrationConfirmation({
     } catch (caught) {
       if (!active.current) return;
       const status = caught instanceof ApiError ? caught.status : 0;
-      if (status === 400) {
+      if (status === 400 && action === "confirm") {
         setError(t("auth.registrationConfirmationFailed"));
         input.current?.select();
       } else if (status === 403) setError(t("auth.registrationClosed"));
       else if (status === 429) setError(t("auth.rateLimited"));
-      else if (status === 503) setError(t("auth.registrationUnavailable"));
       else if (caught instanceof ApiError && caught.offline)
         setError(t("auth.networkError"));
-      else setError(t("auth.genericError"));
+      else
+        setError(
+          t(
+            action === "confirm"
+              ? "auth.registrationVerifyFailed"
+              : "auth.registrationResendFailed",
+          ),
+        );
     } finally {
       if (active.current) setPending(false);
     }

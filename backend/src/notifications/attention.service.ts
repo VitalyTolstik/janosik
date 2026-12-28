@@ -962,10 +962,21 @@ export class AttentionService {
   ): Promise<AttentionNotificationDto> {
     const existing = await this.findReadableNotification(userId, id);
     if (existing.readAt !== null) {
-      await this.prisma.attentionNotification.updateMany({
+      const result = await this.prisma.attentionNotification.updateMany({
         where: { id, userId, readAt: { not: null } },
         data: { readAt: null },
       });
+      if (result.count > 0) {
+        try {
+          this.realtime.publishUser(userId, {
+            type: "notification.unread",
+            id,
+            unreadCount: await this.globalUnreadCount(userId),
+          });
+        } catch {
+          this.warn("unread event");
+        }
+      }
     }
     const updated =
       existing.readAt !== null ? { ...existing, readAt: null } : existing;

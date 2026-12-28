@@ -35,6 +35,7 @@ import type {
   BoardSummary,
   BoardsReadyDto,
   DeletedBoardItemsDto,
+  WorkspaceDeletedBoardsDto,
   LabelAssignment,
   WorkspaceSearchResult,
 } from "@janosik/shared";
@@ -85,6 +86,7 @@ import { ApprovalsService } from "@/approvals/approvals.service";
 import { plainRecord } from "@/approvals/approval-plan";
 import { BoardsService } from "./boards.service";
 import { DeletedItemsService } from "./deleted-items.service";
+import { BoardTrashService } from "./board-trash.service";
 import { ReadyService } from "./ready.service";
 import {
   BOARD_CARD_DETAIL_ROUTE,
@@ -209,6 +211,7 @@ export class BoardsController {
     private readonly boardRead: BoardReadService,
     private readonly readModel: BoardReadModelService,
     private readonly ready: ReadyService,
+    private readonly boardTrash: BoardTrashService,
   ) {}
 
   @UseGuards(JwtAuthGuard)
@@ -221,6 +224,32 @@ export class BoardsController {
     // A board-scoped PAT sees only its board (TASK-157).
     const scope = principal?.tokenScope?.boardId;
     return scope ? summaries.filter((board) => board.id === scope) : summaries;
+  }
+
+  @UseGuards(JwtAuthGuard, SessionOnlyGuard)
+  @Get("deleted")
+  deletedBoards(
+    @CurrentUser() user: AuthUser,
+  ): Promise<WorkspaceDeletedBoardsDto> {
+    return this.boardTrash.list(user.id);
+  }
+
+  @UseGuards(JwtAuthGuard, SessionOnlyGuard)
+  @Post("deleted/:id/restore")
+  @HttpCode(HttpStatus.OK)
+  restoreBoard(
+    @Param("id") id: string,
+    @Body("revision") revision: unknown,
+    @CurrentUser() user: AuthUser,
+  ): Promise<{ status: "ok" }> {
+    if (
+      typeof revision !== "number" ||
+      !Number.isSafeInteger(revision) ||
+      revision < 0
+    ) {
+      throw new BadRequestException("revision must be a non-negative integer");
+    }
+    return this.boardTrash.restore(user.id, id, revision);
   }
 
   @UseGuards(JwtAuthGuard)

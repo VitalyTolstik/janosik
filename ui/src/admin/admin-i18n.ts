@@ -1102,7 +1102,7 @@ const en = {
   "admin.users.changeEmail.taken": "This email is already registered",
   "admin.users.changeEmail.invalid": "Enter a valid email address",
   "admin.users.changeEmail.warning":
-    "The sign-in address moves instantly — no verification code. The user is signed out on every device and the old address is notified by email.",
+    "Changing the address signs the user out on every device and notifies the old address. If registration is closed, check that the new address belongs to the user, then choose Verify email in their profile.",
   "admin.users.confirm.disable.title": "Block {email}?",
   "admin.users.confirm.disable.body":
     "The user cannot sign in and every active session is revoked immediately.",
@@ -1133,6 +1133,8 @@ const en = {
   "admin.users.toast.tokensRevoked": "API tokens revoked: {count}",
   "admin.users.toast.created": "{email} created",
   "admin.users.toast.emailChanged": "Email changed to {email}",
+  "admin.users.toast.emailChangedUnverified":
+    "Email changed to {email} and needs verification. If the user cannot receive or use a code, confirm the address with them and choose Verify email in their profile.",
 
   "admin.boards.title": "Boards",
   "admin.boards.subtitle": "{total} boards",
@@ -3023,7 +3025,7 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.users.changeEmail.taken": "Этот email уже занят",
   "admin.users.changeEmail.invalid": "Укажите корректный email",
   "admin.users.changeEmail.warning":
-    "Адрес для входа меняется сразу — без кода подтверждения. Пользователь выйдет на всех устройствах, а на старый адрес уйдёт уведомление.",
+    "При смене адреса пользователь выйдет на всех устройствах, а на старый адрес уйдёт уведомление. Если регистрация закрыта, убедитесь, что новый адрес принадлежит пользователю, и нажмите «Подтвердить email» в его профиле.",
   "admin.users.confirm.disable.title": "Заблокировать {email}?",
   "admin.users.confirm.disable.body":
     "Пользователь не сможет войти, все активные сессии отзовутся немедленно.",
@@ -3054,6 +3056,8 @@ const ru: Record<AdminMessageKey, string> = {
   "admin.users.toast.tokensRevoked": "Отозвано API-токенов: {count}",
   "admin.users.toast.created": "{email} создан",
   "admin.users.toast.emailChanged": "Email изменён на {email}",
+  "admin.users.toast.emailChangedUnverified":
+    "Email изменён на {email} и требует подтверждения. Если пользователь не может получить или применить код, уточните у него адрес и нажмите «Подтвердить email» в его профиле.",
 
   "admin.boards.title": "Доски",
   "admin.boards.subtitle": "Всего: {total}",

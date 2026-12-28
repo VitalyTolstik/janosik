@@ -108,6 +108,65 @@ async fn done_approval_is_bound_to_actor_plan_and_current_scope(
 }
 
 #[tokio::test]
+async fn approval_list_returns_the_same_visible_card_keys_as_detail(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let dir = tempdir()?;
+    let site = Site::new(dir.path()).await;
+    let first = add(&site, 0, "first").await;
+    let second = add(&site, 0, "second").await;
+    let done = add(&site, 2, "done").await;
+    for create in [&first, &second] {
+        assert_eq!(site.send(with(site.owner(), create)).await.status(), 200);
+    }
+    sqlx::raw_sql(r#"UPDATE Board SET agentPolicy='{"schemaVersion":1,"destructive":"approval","requireApprovalFor":["move_to_done"]}';
+        UPDATE ApiToken SET scopePreset='reviewer';"#).execute(&site.profile.pool).await?;
+    for (index, card) in ["first", "second"].into_iter().enumerate() {
+        let move_card = json!({"commandId":format!("move-{card}"),
+            "action":{"type":"MOVE_CARD","cardId":card,"fromColumnId":first["action"]["columnId"],
+            "toColumnId":done["action"]["columnId"],"fromIndex":index,"toIndex":0,"at":2}});
+        let refused = call(&site, true, "commands", &move_card, None, 409).await;
+        assert_eq!(refused["code"], "approval_required");
+    }
+
+    let list = call(&site, false, "approvals", &Value::Null, None, 200).await;
+    let rows = list.as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for (card, key) in [("first", "JAN-001"), ("second", "JAN-002")] {
+        let row = rows.iter().find(|row| row["cardId"] == card).unwrap();
+        let id = row["id"].as_str().unwrap();
+        let detail = call(
+            &site,
+            false,
+            &format!("approvals/{id}"),
+            &Value::Null,
+            None,
+            200,
+        )
+        .await;
+        assert_eq!(row["cardIssueKey"], key);
+        assert_eq!(row["cardIssueKey"], detail["cardIssueKey"]);
+        assert!(row.get("plan").is_none());
+    }
+
+    sqlx::query("UPDATE Card SET deletedAt=1 WHERE id='second'")
+        .execute(&site.profile.pool)
+        .await?;
+    let hidden = call(
+        &site,
+        false,
+        "approvals?cardId=second",
+        &Value::Null,
+        None,
+        200,
+    )
+    .await;
+    assert_eq!(hidden[0]["cardId"], "second");
+    assert!(hidden[0].get("cardIssueKey").is_none());
+    site.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn preview_never_allocates_and_hash_pins_plan_apply() -> Result<(), Box<dyn std::error::Error>>
 {
     let dir = tempdir()?;

@@ -361,7 +361,7 @@ export function AccountPanel({
           ) : section === "preferences" ? (
             <PreferencesSection />
           ) : section === "data" ? (
-            <DataPrivacySection />
+            <DataPrivacySection key={user?.id} />
           ) : section !== "profile" ? (
             <div data-testid="account-unreachable" />
           ) : null}

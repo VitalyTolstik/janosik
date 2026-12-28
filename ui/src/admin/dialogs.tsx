@@ -477,7 +477,14 @@ export function ChangeUserEmailDialog({
       const next = await adminApi.updateUser(user.id, {
         email: email.trim(),
       });
-      toast.success(t("admin.users.toast.emailChanged", { email: next.email }));
+      toast.success(
+        t(
+          next.emailVerifiedAt === null
+            ? "admin.users.toast.emailChangedUnverified"
+            : "admin.users.toast.emailChanged",
+          { email: next.email },
+        ),
+      );
       onDone();
       close();
     } catch (cause) {

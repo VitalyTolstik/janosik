@@ -559,6 +559,35 @@ describe("BoardHistory rollback (TASK-29)", () => {
     expect(history.undo()).toMatchObject({ cardId: "card-2" });
   });
 
+  it("reverts only the refused tail of a coalesced edit", () => {
+    const history = new BoardHistory();
+    const board = freshBoard();
+    const first = {
+      ...updateCard("card-1", "Confirmed"),
+      commandId: "confirmed",
+    } as BoardAction;
+    const second = {
+      ...updateCard("card-1", "Refused"),
+      commandId: "refused",
+    } as BoardAction;
+    const confirmed = apply(board, first);
+    history.push(board, first);
+    history.push(confirmed, second);
+    expect(history.steps()).toHaveLength(1);
+
+    const rollback = history.rollbackStep(second);
+    expect(rollback).toMatchObject({
+      kind: "reverted",
+      undo: { title: "Confirmed" },
+    });
+    if (rollback.kind !== "reverted") return;
+    expect(apply(apply(confirmed, second), rollback.undo)).toEqual(confirmed);
+    expect(history.undo()).toMatchObject({
+      title: board.cards["card-1"].title,
+    });
+    expect(history.redo()).toMatchObject({ title: "Confirmed" });
+  });
+
   it.each(["SET_CARD_EPIC", "MOVE_CARD"] as const)(
     "rebases a later %s inverse past the failed assignment",
     (type) => {

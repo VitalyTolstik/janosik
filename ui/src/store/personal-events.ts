@@ -5,7 +5,8 @@ import { parseEventStream, SSE_STALL_MS } from "@/store/realtime";
 import { localTransport } from "@/utils/transport-readiness";
 
 /**
- * One shared `GET /users/me/events` connection per browser tab (INBOX-09).
+ * One `GET /users/me/events` connection per signed-in browser account when
+ * cross-tab primitives are available, or per tab otherwise (INBOX-09).
  *
  * The header bell and `/inbox` are mounted at the same time, so they register
  * listeners here instead of opening two streams. The connection starts with
@@ -34,15 +35,26 @@ let unsubscribeTransport: (() => void) | undefined;
 let generation = 0;
 let operation = {};
 let attempt = 0;
+let accountId: string | undefined;
+let shared:
+  | {
+      channel: BroadcastChannel;
+      lifetime: AbortController;
+      refreshTimer?: ReturnType<typeof setTimeout>;
+      leader: boolean;
+    }
+  | undefined;
 
 /** Subscribe one surface. The returned function removes it. */
 export function subscribePersonalEvents(
   onEvent: PersonalEventHandler,
   onReconnect?: PersonalReconnectHandler,
+  sessionAccountId?: string,
 ): () => void {
   const listener: Listener = { onEvent, onReconnect };
   listeners.add(listener);
   if (listeners.size === 1) {
+    accountId = sessionAccountId;
     unsubscribeTransport = localTransport?.subscribe(restart);
     restart();
   }
@@ -63,7 +75,7 @@ function restart(): void {
   disconnect();
   if (localTransport && !localTransport.streamsReady()) return;
   operation = {};
-  void connect(generation);
+  if (!shareConnection(generation)) void connect(generation);
 }
 
 function disconnect(): void {
@@ -74,7 +86,74 @@ function disconnect(): void {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
   }
+  closeSharedConnection();
   attempt = 0;
+}
+
+function closeSharedConnection(): void {
+  if (!shared) return;
+  shared.lifetime.abort();
+  clearTimeout(shared.refreshTimer);
+  shared.channel.close();
+  shared = undefined;
+}
+
+function shareConnection(run: number): boolean {
+  if (
+    localTransport ||
+    !accountId ||
+    !navigator.locks ||
+    typeof BroadcastChannel !== "function"
+  ) {
+    return false;
+  }
+  const name = `janosik:personal-events:${apiBaseUrl()}:${accountId}`;
+  let channel: BroadcastChannel;
+  try {
+    channel = new BroadcastChannel(name);
+  } catch {
+    return false;
+  }
+  const lifetime = new AbortController();
+  const connection: NonNullable<typeof shared> = {
+    channel,
+    lifetime,
+    leader: false,
+  };
+  shared = connection;
+  // Follow with authenticated snapshots. Broadcast only invalidations; a
+  // personal event can include private card or invitation data.
+  channel.onmessage = (event: MessageEvent<unknown>) => {
+    if (
+      event.data !== "refresh" ||
+      connection.leader ||
+      lifetime.signal.aborted ||
+      connection.refreshTimer !== undefined
+    )
+      return;
+    connection.refreshTimer = setTimeout(() => {
+      connection.refreshTimer = undefined;
+      notify(run);
+    }, 50);
+  };
+  void navigator.locks
+    .request(name, { signal: lifetime.signal }, async () => {
+      if (lifetime.signal.aborted || run !== generation) return;
+      connection.leader = true;
+      const released = new Promise<void>((resolve) => {
+        lifetime.signal.addEventListener("abort", () => resolve(), {
+          once: true,
+        });
+      });
+      void connect(run);
+      await released;
+    })
+    .catch(() => {
+      if (run !== generation || lifetime.signal.aborted) return;
+      closeSharedConnection();
+      void connect(run);
+    });
+  return true;
 }
 
 /** Exponential retry with a cap; exported for the store's unit test. */
@@ -126,6 +205,7 @@ async function connect(run: number): Promise<void> {
     // The local stream has no cursor. Its first subscription can also race
     // the initial GET, so cover that interval just like a reconnect.
     if (recovering) notify(run);
+    if (shared?.leader) shared.channel.postMessage("refresh");
     for await (const event of parseEventStream<UserSseEvent | ResyncSseEvent>(
       response.body,
       signal,
@@ -135,6 +215,7 @@ async function connect(run: number): Promise<void> {
       if (event.type === "keepalive") continue;
       if (event.type === "resync") break;
       notify(run, event);
+      if (shared?.leader) shared.channel.postMessage("refresh");
     }
   } catch {
     // A clean EOF, an interrupted request and a silent stream all retry.

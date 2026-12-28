@@ -42,6 +42,7 @@ export type SendFailure = { requestId?: string } & (
   | { kind: "workflow"; details: WorkflowConflictDetails }
   /** `503 board_write_timeout` — the board was too busy; nothing was saved. */
   | { kind: "busy" }
+  | { kind: "storage_pressure" }
   | { kind: "rejected"; status: number; field?: string; quota?: QuotaDetailsV1 }
 );
 
@@ -639,6 +640,7 @@ function commandResponseLost(error: unknown): boolean {
 /** Map an API/transport error onto the sync layer's vocabulary. */
 export function classify(error: unknown): SendFailure {
   if (error instanceof ApiError) {
+    if (error.code === "storage_pressure") return { kind: "storage_pressure" };
     const quota = error.quota;
     if (error.quotaRefused || quota) {
       return {

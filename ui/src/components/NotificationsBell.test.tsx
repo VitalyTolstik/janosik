@@ -225,6 +225,17 @@ describe("NotificationsBell (INBOX-12)", () => {
     expect(screen.queryByTestId("inbox-sheet-handle")).toBeNull();
   });
 
+  it("opens the inbox on the first click when workspace search suspended it", async () => {
+    const server = new FakeServer();
+    renderBell(
+      server,
+      notificationsHandler(server, () => page([])),
+      "/inbox?search=1",
+    );
+    await userEvent.click(await screen.findByTestId("notifications-bell"));
+    expect(screen.getByTestId("location").textContent).toBe("/inbox");
+  });
+
   it("focuses an already open inbox panel instead of pushing a duplicate route", async () => {
     const server = new FakeServer();
     vi.stubGlobal("fetch", server.handle);

@@ -18,7 +18,12 @@ import type {
   AuthUserDto,
   RegistrationChallengeResponse,
 } from "@janosik/shared";
-import { api, hasPendingLogout, isApiEnabled } from "@/api/client";
+import {
+  api,
+  hasPendingLogout,
+  isApiEnabled,
+  PENDING_LOGOUT,
+} from "@/api/client";
 import { clearCommentDrafts } from "@/components/board/use-comment-draft";
 import { useToast } from "@/components/Toast";
 import { clearAvatarCache } from "@/hooks/use-avatar-object-url";
@@ -143,6 +148,19 @@ export function AuthProvider({
     }
   }, []);
 
+  const finishSignOut = useCallback(
+    (expired: boolean) => {
+      clearSessionCaches();
+      clearBootTimer();
+      setSessionHint(false);
+      setSessionExpired(expired);
+      setBootError(null);
+      setUser(null);
+      setStatus("anonymous");
+    },
+    [clearBootTimer],
+  );
+
   useEffect(() => {
     if (!serverMode) return;
     let cancelled = false;
@@ -190,20 +208,31 @@ export function AuthProvider({
 
     const onLost = (): void => {
       if (cancelled || confirming) return;
-      clearBootTimer();
-      clearSessionCaches();
-      setSessionHint(false);
       if (api.isImpersonating()) {
+        clearSessionCaches();
+        clearBootTimer();
+        setSessionHint(false);
         clearImpersonation();
         window.location.reload();
         return;
       }
-      setUser(null);
-      setSessionExpired(true);
-      setBootError(null);
-      setStatus("anonymous");
+      finishSignOut(true);
     };
     api.onAuthLost = onLost;
+    const onStorage = (event: StorageEvent) => {
+      if (
+        event.key !== PENDING_LOGOUT ||
+        event.newValue !== "1" ||
+        event.storageArea !== window.localStorage ||
+        api.isImpersonating()
+      )
+        return;
+      // The originating tab owns cookie revocation. End this tab's in-memory
+      // session as well, including any refresh that was already in flight.
+      api.clearAccessToken();
+      finishSignOut(false);
+    };
+    window.addEventListener("storage", onStorage);
 
     // A hung refresh must not keep the skeleton forever. The request still
     // runs: a late 200 upgrades to the board, a late 401 to the sign-in page.
@@ -220,6 +249,7 @@ export function AuthProvider({
       cancelled = true;
       clearBootTimer();
       api.onAuthLost = null;
+      window.removeEventListener("storage", onStorage);
     };
 
     if (hasPendingLogout()) {
@@ -282,7 +312,7 @@ export function AuthProvider({
     }
     void api.refreshSession(bootOperation).then(settleBoot);
     return stop;
-  }, [serverMode, bootTimeoutMs, clearBootTimer]);
+  }, [serverMode, bootTimeoutMs, clearBootTimer, finishSignOut]);
 
   useEffect(() => {
     if (!serverMode) return;
@@ -343,14 +373,8 @@ export function AuthProvider({
     } catch {
       toast.error(defaultI18n.t("auth.logoutPending"));
     }
-    clearSessionCaches();
-    clearBootTimer();
-    setSessionHint(false);
-    setSessionExpired(false);
-    setBootError(null);
-    setUser(null);
-    setStatus("anonymous");
-  }, [toast, clearBootTimer]);
+    finishSignOut(false);
+  }, [toast, finishSignOut]);
 
   const updateUser = useCallback((next: AuthUserDto) => {
     // TASK-166: `authMethod` is a property of the session, not the profile —

@@ -32,6 +32,7 @@ mod tests;
 mod token_tests;
 mod tokens;
 mod transfer;
+pub(crate) use transfer::{save_board_file, SaveError};
 #[cfg(test)]
 mod undo_tests;
 

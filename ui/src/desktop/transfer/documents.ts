@@ -7,7 +7,7 @@ import {
 import { createId } from "@/utils/id";
 import { downloadBlob, timestampedFilename } from "@/utils/download";
 import { localTransport } from "@/utils/transport-readiness";
-import { clientFetch } from "../transport";
+import { clientFetch, desktopUsesNativeExport } from "../transport";
 
 export const JSON_LIMIT = 12 * 1024 * 1024;
 export const ARCHIVE_LIMIT = 512 * 1024 * 1024;
@@ -95,12 +95,32 @@ export async function submit(input: Submission) {
 
 export async function download(boardId: string, local: boolean) {
   await ready();
+  const jsonName = timestampedFilename("janosik");
+  const filename = local ? jsonName.replace(/\.json$/u, ".janosik") : jsonName;
+  if (desktopUsesNativeExport()) {
+    const { invoke } = await import("@tauri-apps/api/core");
+    try {
+      await invoke("desktop_save_board_file", { boardId, local, filename });
+    } catch (error) {
+      const failure = error as {
+        code?: unknown;
+        available?: unknown;
+        required?: unknown;
+      } | null;
+      if (
+        failure?.code === "disk" &&
+        typeof failure.available === "number" &&
+        typeof failure.required === "number"
+      )
+        throw new TransferError("disk", failure.available, failure.required);
+      if (failure?.code === "busy" || failure?.code === "large")
+        throw new TransferError(failure.code);
+      throw new TransferError("unavailable");
+    }
+    return;
+  }
   const path = "/api/v1/boards/" + encodeURIComponent(boardId) + "/export";
   const response = await clientFetch(local ? path + "?attachments=1" : path);
   await check(response);
-  const name = timestampedFilename("janosik");
-  downloadBlob(
-    local ? name.replace(/\.json$/u, ".janosik") : name,
-    await response.blob(),
-  );
+  downloadBlob(filename, await response.blob());
 }

@@ -78,6 +78,8 @@ beforeEach(() => {
     if (pathOf(input).endsWith("/auth/refresh")) {
       return json({ message: "Unauthorized" }, 401);
     }
+    if (pathOf(input).endsWith("/auth/config"))
+      return json({ allowRegistration: true });
     return json({ providers: [] });
   });
   api.clearAccessToken();
@@ -182,6 +184,8 @@ describe("LoginPage", () => {
 
   it("keeps response metadata and raw failures out of registration errors", async () => {
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (pathOf(input).endsWith("/auth/config"))
+        return json({ allowRegistration: true });
       if (pathOf(input).endsWith("/auth/register")) {
         return Response.json(
           { message: "private-server-message", requestId: "register-body-id" },
@@ -192,6 +196,7 @@ describe("LoginPage", () => {
     });
 
     renderPage(["/board/private?account=profile&mode=register"]);
+    await screen.findByTestId("login-display-name");
     submit("person@example.com", "valid-example-password");
     expect(await screen.findByTestId("login-error")).toBeVisible();
     expect(screen.getByTestId("login-submit")).toBeEnabled();
@@ -233,6 +238,7 @@ describe("LoginPage", () => {
       });
 
       renderPage([mode === "register" ? "/?mode=register" : "/"]);
+      if (mode === "register") await screen.findByTestId("login-display-name");
       submit("admin@example.com", "password123");
       expect(await screen.findByTestId("login-error")).toHaveTextContent(
         message,
@@ -252,20 +258,21 @@ describe("LoginPage", () => {
   });
 
   it("names the wait when the address is locked after failed sign-ins", async () => {
-    let retryAfter = 42;
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
       if (pathOf(input).endsWith("/auth/login")) {
         return json(
           {
             message: "Too many failed sign-in attempts",
             code: "login_backoff",
-            retryAfter,
+            retryAfter: 42,
           },
           429,
         );
       }
       return json({ message: "Unauthorized" }, 401);
     });
+    vi.stubGlobal("fetch", fetch);
 
     renderPage();
     submit("admin@example.com", "wrong-password");
@@ -273,13 +280,21 @@ describe("LoginPage", () => {
       "Too many failed attempts — try again in 42 s",
     );
 
-    retryAfter = 125;
+    const submitButton = screen.getByTestId("login-submit");
+    expect(submitButton).toBeDisabled();
+    await act(async () => vi.advanceTimersByTimeAsync(41_000));
     submit("admin@example.com", "wrong-password");
-    await waitFor(() =>
-      expect(screen.getByTestId("login-error")).toHaveTextContent(
-        "Too many failed attempts — try again in 3 min",
-      ),
+    expect(screen.getByTestId("login-error")).toHaveTextContent(
+      "try again in 1 s",
     );
+    expect(
+      fetch.mock.calls.filter(([input]) =>
+        pathOf(input).endsWith("/auth/login"),
+      ),
+    ).toHaveLength(1);
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(submitButton).toBeEnabled();
+    expect(screen.queryByTestId("login-error")).toBeNull();
   });
 
   it("registers from the same screen and starts the session", async () => {
@@ -287,11 +302,13 @@ describe("LoginPage", () => {
       if (pathOf(input).endsWith("/auth/refresh")) {
         return json({ message: "Unauthorized" }, 401);
       }
+      if (pathOf(input).endsWith("/auth/config"))
+        return json({ allowRegistration: true });
       return json({ accessToken: "access-1", user });
     });
 
     renderPage();
-    fireEvent.click(screen.getByTestId("login-toggle"));
+    fireEvent.click(await screen.findByTestId("login-toggle"));
     expect(screen.getByTestId("login-display-name")).toBeInTheDocument();
 
     fireEvent.change(screen.getByTestId("login-display-name"), {
@@ -302,11 +319,11 @@ describe("LoginPage", () => {
     expect(screen.queryByTestId("login-error")).toBeNull();
   });
 
-  it("shows host copy only on sign-up and keeps the requested route on switching to login", () => {
+  it("shows host copy only on sign-up and keeps the requested route on switching to login", async () => {
     renderPage(["/invite?lng=en&mode=register#team"], {
       signupSubtitle: { en: "Example workspace", ru: "Рабочее пространство" },
     });
-    expect(screen.getByText("Example workspace")).toBeVisible();
+    expect(await screen.findByText("Example workspace")).toBeVisible();
     fireEvent.click(screen.getByTestId("login-toggle"));
     expect(screen.queryByText("Example workspace")).toBeNull();
     expect(screen.getByTestId("location")).toHaveTextContent(
@@ -315,13 +332,13 @@ describe("LoginPage", () => {
     expect(screen.queryByTestId("login-display-name")).toBeNull();
   });
 
-  it("accepts a neutral challenge even without config and signs in only after confirmation", async () => {
+  it("accepts a neutral challenge and signs in only after confirmation", async () => {
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
     const calls: string[] = [];
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
       const path = pathOf(input).replace("/api/v1/auth/", "");
       if (path === "/api/v1/users/me") return json(user);
-      if (path === "config") return json({}, 503);
+      if (path === "config") return json({ allowRegistration: true });
       if (path === "oauth/providers") return json({ providers: [] });
       if (path === "refresh") return json({}, 401);
       calls.push(path);
@@ -335,6 +352,7 @@ describe("LoginPage", () => {
     });
 
     renderPage(["/?lng=en&mode=register"]);
+    await screen.findByTestId("login-display-name");
     submit("person@example.com", "example-password");
     const field = await screen.findByTestId("login-registration-code");
     expect(field).toHaveAttribute("autocomplete", "one-time-code");
@@ -384,6 +402,7 @@ describe("LoginPage", () => {
       .mockReturnValue(pending);
     const login = vi.spyOn(api, "login");
     const view = renderPage(["/?mode=register"]);
+    await screen.findByTestId("login-display-name");
     submit("person@example.com", "example-password");
     expect(screen.getByTestId("login-toggle")).toBeDisabled();
     const field = await screen.findByTestId("login-registration-code");
@@ -404,6 +423,39 @@ describe("LoginPage", () => {
     expect(login).not.toHaveBeenCalled();
   });
 
+  it("uses action-specific messages for registration, confirmation, and resend", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    vi.spyOn(api, "register")
+      .mockRejectedValueOnce(new ApiError(500, null))
+      .mockResolvedValue({ status: "check_email" });
+    vi.spyOn(api, "confirmRegistration").mockRejectedValue(
+      new ApiError(502, null),
+    );
+    vi.spyOn(api, "resendRegistration").mockRejectedValue(
+      new ApiError(500, null),
+    );
+
+    renderPage(["/?mode=register"]);
+    await screen.findByTestId("login-display-name");
+    submit("person@example.com", "example-password");
+    expect(await screen.findByTestId("login-error")).toHaveTextContent(
+      "Could not create your account",
+    );
+    fireEvent.click(screen.getByTestId("login-submit"));
+    const code = await screen.findByTestId("login-registration-code");
+    fireEvent.change(code, { target: { value: "010123" } });
+    fireEvent.click(screen.getByTestId("login-registration-confirm"));
+    expect(await screen.findByTestId("login-error")).toHaveTextContent(
+      "Could not confirm your email",
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    fireEvent.click(screen.getByTestId("login-registration-resend"));
+    expect(await screen.findByTestId("login-error")).toHaveTextContent(
+      "Could not send another code",
+    );
+    expect(code).toHaveValue("010123");
+  });
+
   it("returns to the ordinary login form if sign-in fails after consuming a code", async () => {
     vi.spyOn(api, "register").mockResolvedValue({ status: "check_email" });
     vi.spyOn(api, "confirmRegistration").mockResolvedValue(undefined);
@@ -411,6 +463,7 @@ describe("LoginPage", () => {
       .spyOn(api, "login")
       .mockRejectedValue(new ApiError(503, null));
     renderPage(["/?lng=en&mode=register"]);
+    await screen.findByTestId("login-display-name");
     submit("person@example.com", "example-password");
     fireEvent.change(await screen.findByTestId("login-registration-code"), {
       target: { value: "010123" },
@@ -427,6 +480,8 @@ describe("LoginPage", () => {
 
   it("opens on the register form when the URL asks for it (?mode=register)", async () => {
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      if (pathOf(input).endsWith("/auth/config"))
+        return json({ allowRegistration: true });
       if (pathOf(input).endsWith("/auth/oauth/providers")) {
         return json({ providers: [] });
       }
@@ -434,8 +489,37 @@ describe("LoginPage", () => {
     });
 
     renderPage(["/?mode=register"]);
-    expect(screen.getByTestId("login-display-name")).toBeInTheDocument();
+    expect(await screen.findByTestId("login-display-name")).toBeInTheDocument();
   });
+
+  it.each([false, null])(
+    "keeps registration hidden while checking policy and after %s",
+    async (allowed) => {
+      let finish!: (response: Response) => void;
+      const pending = new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+      vi.stubGlobal("fetch", (input: RequestInfo | URL) => {
+        if (pathOf(input).endsWith("/auth/config")) return pending;
+        return Promise.resolve(json({}, 401));
+      });
+
+      renderPage(["/?mode=register"]);
+      expect(
+        screen.getByText("Checking whether registration is open…"),
+      ).toBeVisible();
+      expect(screen.queryByTestId("login-display-name")).toBeNull();
+      expect(screen.queryByTestId("login-submit")).toBeNull();
+      finish(
+        allowed === null ? json({}, 503) : json({ allowRegistration: allowed }),
+      );
+      expect(await screen.findByTestId("login-submit")).toHaveTextContent(
+        "Sign in",
+      );
+      expect(screen.queryByTestId("login-display-name")).toBeNull();
+      expect(screen.queryByTestId("login-toggle")).toBeNull();
+    },
+  );
 
   it("hides the register form when the server closes sign-up (TASK-38a)", async () => {
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {

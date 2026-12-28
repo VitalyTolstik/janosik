@@ -401,12 +401,15 @@ function validateActivityEvent(value: unknown, field: string): Json {
     : readString(event, "actorId", `${field}.actorId`, {
         max: MAX_ID_LENGTH,
       });
-  // A detail is a display snapshot of a title or name — at most a card title.
+  // Checklist item events retain the full item text in their preimage.
+  const detailLimit = event.type.startsWith("checklist-item-")
+    ? LIMITS.checklistItem
+    : LIMITS.cardTitle;
   put(
     out,
     "detail",
     readOptionalString(event, "detail", `${field}.detail`, {
-      max: LIMITS.cardTitle,
+      max: detailLimit,
     }),
   );
   return out;

@@ -21,8 +21,9 @@ import {
   LIMITS,
   type DeletedBoardItemDto,
   type DeletedBoardItemsDto,
+  type WorkspaceDeletedBoardDto,
 } from "@janosik/shared";
-import { ApiError, api, type DeletedDesktopBoard } from "@/api/client";
+import { ApiError, api } from "@/api/client";
 import { useQuotaFeedback } from "@/components/ui/use-quota-feedback";
 import { useToast } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
@@ -36,7 +37,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDate, useHour12, useI18n, type MessageKey } from "@/i18n";
 
-type DeletedItem = DeletedBoardItemDto | DeletedDesktopBoard;
+type DeletedItem = DeletedBoardItemDto | WorkspaceDeletedBoardDto;
 type DeletedPage = Omit<DeletedBoardItemsDto, "items"> & {
   items: DeletedItem[];
 };
@@ -162,10 +163,12 @@ function RecentlyDeletedContent({
   // "first"/"title" or a `type:id` key to focus once the refetched list has
   // rendered. Restore and retry are async, so focus is applied after data.
   const pendingFocusRef = useRef<string | null>(null);
+  const pendingRetry = useRef(false);
   const [data, setData] = useState<DeletedPage | null>(null);
   const [error, setError] = useState(false);
   const [partial, setPartial] = useState(false);
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const feedback = useQuotaFeedback();
   const [refusedKey, setRefusedKey] = useState<string>();
   const [unavailableKeys, setUnavailableKeys] = useState<Set<string>>(
@@ -175,7 +178,7 @@ function RecentlyDeletedContent({
   const load = useCallback(async () => {
     const [scoped, workspace] = await Promise.allSettled([
       boardId === undefined ? undefined : api.listDeleted(boardId),
-      onBoardRestored ? api.listDeletedDesktopBoards() : undefined,
+      onBoardRestored ? api.listDeletedBoards() : undefined,
     ]);
     if (!aliveRef.current) return;
     const items = scoped.status === "fulfilled" ? scoped.value : undefined;
@@ -197,10 +200,18 @@ function RecentlyDeletedContent({
     setError(false);
   }, [boardId, onBoardRestored]);
 
-  const retry = () => {
+  const retry = async () => {
+    if (pendingRetry.current || busyKey !== null) return;
+    pendingRetry.current = true;
+    setRetrying(true);
     setError(false);
     pendingFocusRef.current = "first";
-    void load();
+    try {
+      await load();
+    } finally {
+      pendingRetry.current = false;
+      if (aliveRef.current) setRetrying(false);
+    }
   };
 
   useEffect(() => {
@@ -217,7 +228,7 @@ function RecentlyDeletedContent({
     // not cleared `busyKey` yet. Every restore button is disabled until then,
     // so focusing here would silently no-op and drop the pending target.
     // Wait for both the fresh page and an enabled row before applying focus.
-    if (data === null || busyKey !== null) return;
+    if (data === null || busyKey !== null || retrying) return;
     const pending = pendingFocusRef.current;
     if (pending === null) return;
     pendingFocusRef.current = null;
@@ -236,7 +247,7 @@ function RecentlyDeletedContent({
             null);
     }
     (target ?? closeRef?.current ?? titleRef?.current)?.focus();
-  }, [data, busyKey, closeRef, titleRef]);
+  }, [data, busyKey, retrying, closeRef, titleRef]);
 
   useEffect(() => {
     if (error) retryRef.current?.focus();
@@ -258,7 +269,7 @@ function RecentlyDeletedContent({
     try {
       let incomplete = false;
       if (item.type === "boards") {
-        await api.restoreDeletedDesktopBoard(item.id, item.revision);
+        await api.restoreDeletedBoard(item.id, item.revision);
         void onBoardRestored?.().catch(() =>
           toast.error(t("deleted.refreshFailed")),
         );
@@ -348,9 +359,11 @@ function RecentlyDeletedContent({
             : data === null
               ? t("deleted.loading")
               : t(
-                  onBoardRestored
-                    ? "deleted.desktopDescription"
-                    : "deleted.description",
+                  boardId === undefined
+                    ? "deleted.boardsDescription"
+                    : onBoardRestored
+                      ? "deleted.desktopDescription"
+                      : "deleted.description",
                   {
                     days: data.retentionDays,
                   },
@@ -363,7 +376,12 @@ function RecentlyDeletedContent({
           <p role="status" className="text-ui-meta text-muted-foreground">
             {t("deleted.partial")}
           </p>
-          <Button variant="outline" size="sm" onClick={retry}>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={retrying || busyKey !== null}
+            onClick={() => void retry()}
+          >
             {t("deleted.retry")}
           </Button>
         </div>
@@ -379,7 +397,7 @@ function RecentlyDeletedContent({
           embedded ? "mt-3" : "-mx-6 min-h-0 flex-1 overflow-y-auto px-6"
         }
         data-testid="deleted-list"
-        aria-busy={data === null || busyKey !== null}
+        aria-busy={(!error && data === null) || busyKey !== null || retrying}
       >
         {error ? (
           <div className="flex flex-col items-center gap-3 py-10 text-center">
@@ -390,7 +408,7 @@ function RecentlyDeletedContent({
               ref={retryRef}
               variant="outline"
               className="max-lg:h-11"
-              onClick={retry}
+              onClick={() => void retry()}
             >
               <RotateCcw className="h-4 w-4" />
               {t("deleted.retry")}
@@ -471,7 +489,9 @@ function RecentlyDeletedContent({
                               title: item.title || t("deleted.untitled"),
                             })}
                             aria-busy={busyKey === key}
-                            disabled={busyKey !== null || unavailable}
+                            disabled={
+                              busyKey !== null || retrying || unavailable
+                            }
                             onClick={() => void restore(item)}
                           >
                             {busyKey === key ? (

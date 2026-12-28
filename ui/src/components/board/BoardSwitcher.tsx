@@ -507,13 +507,13 @@ function BoardSwitcherPanel({
     setConfirmArchiveId(null);
     archiveBoard(target.id);
     focusRowAction(target.id, "restore");
-    // If the active board just got archived, move to the first active one
-    // (the context redirect also covers this, but navigating here keeps
-    // the popover's state predictable).
+    // Explicit archive leaves the board, even when it was the last one.
+    // A direct link to that same URL is a read-only visit to the archive.
     if (board?.id === target.id) {
       const remaining = activeBoards.filter((b) => b.id !== target.id);
-      if (remaining[0])
-        navigate(routes.board(remaining[0].id), { replace: true });
+      navigate(remaining[0] ? routes.board(remaining[0].id) : routes.home, {
+        replace: true,
+      });
     }
   };
 

@@ -52,6 +52,18 @@ afterEach(() => {
 });
 
 describe("ServerSync", () => {
+  it("preserves storage-pressure refusals without retrying the command", async () => {
+    const send = vi
+      .fn()
+      .mockRejectedValue(new ApiError(409, { code: "storage_pressure" }));
+    const sync = new ServerSync({ send });
+    await expect(sync.enqueue("b-1", renameColumn("test"))).resolves.toEqual({
+      ok: false,
+      failure: { kind: "storage_pressure" },
+    });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it("reports quota details without resending a retryable 429", async () => {
     const quota = {
       version: 1,

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { INestApplication } from "@nestjs/common";
 import { Test } from "@nestjs/testing";
+import type { WritePolicy } from "@janosik/sdk";
 import type { Board, BoardEnvelope } from "@janosik/shared";
 import {
   LIMITS,
@@ -13,12 +14,16 @@ import {
 import request from "supertest";
 import { AppModule } from "@/app.module";
 import { BoardsService } from "@/boards/boards.service";
+import { BoardTrashService } from "@/boards/board-trash.service";
 import { CommandsService } from "@/commands/commands.service";
 import "@/config/env";
 import { setupApp } from "@/common/app-setup";
 import { BoardWriteService } from "@/common/board-write.service";
 import { PrismaService } from "@/common/prisma/prisma.service";
+import { PolicyGate } from "@/common/write-policy";
 import { MaintenanceService } from "@/ops/maintenance.service";
+import { OpsSettingsService } from "@/ops/ops-settings.service";
+import { CommandAdmissions } from "./support/command-admissions";
 
 const ADMIN_EMAIL = "boards-admin@example.com";
 const MEMBER_EMAIL = "boards-member@example.com";
@@ -1282,6 +1287,146 @@ describe("Boards API (e2e)", () => {
         items: Array<{ type: string; id: string; title: string }>;
       };
     }
+
+    it("restores an owned board during retention and hides it from other members", async () => {
+      const boardId = await createBoard("Owned board trash");
+      const columnId = randomUUID();
+      await applyCommand(boardId, {
+        type: "ADD_COLUMN",
+        newColumnId: columnId,
+        title: "Retained",
+      }).expect(200);
+      await prisma.boardMember.create({
+        data: {
+          boardId,
+          userId: await userIdOf(memberToken),
+          role: "ADMIN",
+          acceptedAt: new Date(),
+        },
+      });
+      await server()
+        .delete(`/api/v1/boards/${boardId}`)
+        .set(auth(adminToken))
+        .expect(200);
+      const listing = await server()
+        .get("/api/v1/boards/deleted")
+        .set(auth(adminToken))
+        .expect(200);
+      const item = (
+        listing.body.items as { id: string; revision: number }[]
+      ).find(({ id }) => id === boardId)!;
+      expect(item).toMatchObject({
+        type: "boards",
+        title: "Owned board trash",
+        restorable: true,
+      });
+      const restore = (token: string, revision = item.revision) =>
+        server()
+          .post(`/api/v1/boards/deleted/${boardId}/restore`)
+          .set(auth(token))
+          .send({ revision });
+      for (const token of [memberToken, outsiderToken]) {
+        const other = await server()
+          .get("/api/v1/boards/deleted")
+          .set(auth(token))
+          .expect(200);
+        expect(other.body.items).not.toContainEqual(
+          expect.objectContaining({ id: boardId }),
+        );
+        await restore(token).expect(404);
+      }
+      await restore(adminToken, item.revision + 1).expect(409);
+      await restore(adminToken).expect(200);
+      expect(
+        await prisma.column.findUnique({ where: { id: columnId } }),
+      ).toMatchObject({ deletedAt: null });
+      await server()
+        .get(`/api/v1/boards/${boardId}`)
+        .set(auth(adminToken))
+        .expect(200);
+
+      await prisma.board.update({
+        where: { id: boardId },
+        data: { deletedAt: new Date(0) },
+      });
+      await restore(adminToken).expect(410);
+      await restore(outsiderToken).expect(404);
+    });
+
+    it("rolls back a hosted board restore if quota refuses the grown board", async () => {
+      const boardId = await createBoard("Hosted board trash");
+      const columnId = randomUUID();
+      await applyCommand(boardId, {
+        type: "ADD_COLUMN",
+        newColumnId: columnId,
+        title: "Retained",
+      }).expect(200);
+      await server()
+        .delete(`/api/v1/boards/${boardId}`)
+        .set(auth(adminToken))
+        .expect(200);
+      const board = await prisma.board.findUniqueOrThrow({
+        where: { id: boardId },
+      });
+      const allow = async () => ({ kind: "allow" as const });
+      const direct = jest.fn<
+        ReturnType<WritePolicy["direct"]>,
+        Parameters<WritePolicy["direct"]>
+      >(async (tx, intent) => {
+        expect(intent).toEqual({
+          operation: "board.restore",
+          actorId: adminId,
+          boardId,
+        });
+        const [grown] = await tx.query<{
+          deletedAt: Date | null;
+        }>`SELECT "deletedAt" FROM "Board" WHERE id = ${boardId}`;
+        expect(grown?.deletedAt).toBeNull();
+        return { kind: "deny", code: "limit_exceeded" };
+      });
+      const policy: WritePolicy = {
+        requires: new CommandAdmissions().requires,
+        admitExecution: allow,
+        admitBatch: allow,
+        check: allow,
+        provision: allow,
+        createBoards: allow,
+        direct,
+      };
+      const trash = (gate: WritePolicy) =>
+        new BoardTrashService(
+          prisma,
+          app.get(OpsSettingsService),
+          app.get(BoardWriteService),
+          new PolicyGate(gate),
+        );
+      expect((await trash(policy).list(adminId)).items).toEqual([]);
+      await expect(
+        trash(policy).restore(adminId, boardId, board.version),
+      ).rejects.toThrow("Board not found");
+      const hosted = trash({
+        ...policy,
+        ownedDeletedBoards: async (_tx, intent) =>
+          intent.actorId === adminId && intent.boardIds.includes(boardId)
+            ? [boardId]
+            : [],
+      });
+      expect((await hosted.list(adminId)).items).toContainEqual(
+        expect.objectContaining({ id: boardId }),
+      );
+      await expect(
+        hosted.restore(adminId, boardId, board.version),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: "limit_exceeded" }),
+      });
+      expect(direct).toHaveBeenCalledTimes(1);
+      expect(
+        await prisma.board.findUnique({ where: { id: boardId } }),
+      ).toMatchObject({ deletedAt: board.deletedAt, version: board.version });
+      expect(
+        await prisma.column.findUnique({ where: { id: columnId } }),
+      ).toMatchObject({ deletedAt: board.deletedAt });
+    });
 
     it("restores cards, columns, comments and files during retention", async () => {
       const boardId = await createBoard("Recently deleted board");
