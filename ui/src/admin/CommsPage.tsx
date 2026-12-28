@@ -1,5 +1,5 @@
 import { failureRequestId } from "@/utils/failure-diagnostics";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Eye } from "lucide-react";
 import type { AdminEmailTemplateDto } from "@janosik/shared";
@@ -90,6 +90,8 @@ export function CommsPage() {
     subject: string;
     html: string;
   } | null>(null);
+  const previewTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const previewCloseRef = useRef<HTMLButtonElement | null>(null);
   // QA-A6: resetting a template throws away authored content, so it confirms
   // first (and stays single-flight while the DELETE is in flight).
   const [resetKey, setResetKey] = useState<string | null>(null);
@@ -186,7 +188,7 @@ export function CommsPage() {
         setResetting(false);
       }
     },
-    [resetting, t, toast, applyTemplate],
+    [resetting, t, toast, applyTemplate, setResetKey],
   );
 
   if (phase === "loading")
@@ -389,15 +391,16 @@ export function CommsPage() {
                   variant="ghost"
                   size="sm"
                   data-testid={`admin-template-preview-${template.key}`}
-                  onClick={() =>
+                  onClick={(event) => {
+                    previewTriggerRef.current = event.currentTarget;
                     setPreview({
                       label: template.label,
                       subject: renderPreview(
                         draft[template.key]?.subject ?? "",
                       ),
                       html: renderPreview(draft[template.key]?.bodyHtml ?? ""),
-                    })
-                  }
+                    });
+                  }}
                 >
                   <Eye className="h-3.5 w-3.5" aria-hidden />
                   {t("admin.comms.templates.preview")}
@@ -433,7 +436,19 @@ export function CommsPage() {
         open={preview !== null}
         onOpenChange={(next) => (next ? undefined : setPreview(null))}
       >
-        <DialogContent className="max-w-2xl">
+        <DialogContent
+          className="max-w-2xl"
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            previewCloseRef.current?.focus();
+          }}
+          onCloseAutoFocus={(event) => {
+            const trigger = previewTriggerRef.current;
+            if (!trigger?.isConnected) return;
+            event.preventDefault();
+            trigger.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle className="leading-snug">
               {t("admin.comms.templates.previewTitle")}
@@ -454,6 +469,7 @@ export function CommsPage() {
                 title={t("admin.comms.templates.previewTitle")}
                 srcDoc={preview.html}
                 sandbox=""
+                tabIndex={-1}
                 data-testid="admin-template-preview-frame"
                 className="h-[60vh] w-full rounded-lg border border-border bg-white"
               />
@@ -466,6 +482,8 @@ export function CommsPage() {
             <Button
               size="sm"
               variant="outline"
+              ref={previewCloseRef}
+              data-testid="admin-template-preview-close"
               onClick={() => setPreview(null)}
             >
               {t("admin.common.close")}

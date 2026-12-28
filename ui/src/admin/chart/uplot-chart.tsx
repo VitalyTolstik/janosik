@@ -148,7 +148,7 @@ export function UplotChart({
       role="img"
       aria-label={ariaLabel}
       data-testid={testId ?? "admin-chart"}
-      className="w-full select-none"
+      className="w-full min-w-0 select-none"
     />
   );
 }

@@ -40,3 +40,22 @@ describe("admin i18n", () => {
     }
   });
 });
+
+it.each([
+  [0, "broadcasts", "рассылок"],
+  [1, "broadcast", "рассылка"],
+  [2, "broadcasts", "рассылки"],
+  [5, "broadcasts", "рассылок"],
+  [11, "broadcasts", "рассылок"],
+  [21, "broadcasts", "рассылка"],
+] as const)(
+  "inflects the announcement count %i in both languages",
+  (total, en, ru) => {
+    expect(
+      adminMessage("admin.announcements.subtitle", "en", { total }),
+    ).toMatch(new RegExp(`^${total} ${en} `));
+    expect(
+      adminMessage("admin.announcements.subtitle", "ru", { total }),
+    ).toMatch(new RegExp(`^${total} ${ru} `));
+  },
+);

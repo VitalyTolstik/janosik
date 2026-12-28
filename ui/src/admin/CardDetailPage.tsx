@@ -366,6 +366,18 @@ export function CardDetailPage() {
 
   const { card } = detail;
   const reload = load;
+  const refreshAfterFieldSave = (
+    patch?: Partial<AdminCardDetailDto["card"]>,
+  ) => {
+    if (patch !== undefined) {
+      setDetail((current) =>
+        current?.card.id === card.id
+          ? { ...current, card: { ...current.card, ...patch } }
+          : current,
+      );
+    }
+    reload();
+  };
 
   const openDescriptionEditor = () => {
     setDescriptionDraft(card.description ?? "");
@@ -729,7 +741,7 @@ export function CardDetailPage() {
                   key={card.id}
                   card={card}
                   cardLabels={detail.labels}
-                  onSaved={reload}
+                  onSaved={refreshAfterFieldSave}
                 />
               </Suspense>
             </CardFieldsChunkBoundary>

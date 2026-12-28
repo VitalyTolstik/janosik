@@ -3234,11 +3234,20 @@ export class AdminService {
       userId: member.userId,
       ...dto,
     });
-    this.realtime.publishInvalidation({
-      kind: "membership",
-      boardId,
-      userId: member.userId,
-    });
+    if (member.acceptedAt !== null && dto.accepted !== false) {
+      this.realtime.publish(boardId, {
+        type: "membership",
+        boardId,
+        userId: member.userId,
+        change: "updated",
+      });
+    } else {
+      this.realtime.publishInvalidation({
+        kind: "membership",
+        boardId,
+        userId: member.userId,
+      });
+    }
     return { status: "ok" };
   }
 

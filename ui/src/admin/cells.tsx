@@ -25,7 +25,7 @@ import {
   hasAdminUrlContext,
   withReturnTo,
 } from "./admin-navigation";
-import { useAdminT } from "./admin-i18n";
+import { roleLabelKey, useAdminT } from "./admin-i18n";
 import { Badge, IdChip } from "./ui";
 
 /**
@@ -210,17 +210,7 @@ export function RoleBadge({ role }: { role: string }) {
       : role === "VIEWER"
         ? "warning"
         : "neutral";
-  const key =
-    role === "ADMIN"
-      ? "admin.role.admin"
-      : role === "MEMBER"
-        ? "admin.role.member"
-        : role === "VIEWER"
-          ? "admin.role.viewer"
-          : role === "OWNER"
-            ? "admin.role.owner"
-            : "admin.role.operator";
-  return <Badge variant={variant}>{t(key)}</Badge>;
+  return <Badge variant={variant}>{t(roleLabelKey(role))}</Badge>;
 }
 
 /** Row status badges: soft-deleted beats archived beats active. */
