@@ -5,6 +5,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type DragEvent,
 } from "react";
 import {
   Check,
@@ -244,6 +245,7 @@ export function CardAttachments({
   // this section with `key={card.id}`, so stale rows can never leak across.
   const loadGenRef = useRef(0);
   const [uploading, setUploading] = useState(false);
+  const uploadInFlight = useRef(false);
   const uploadQuota = useQuotaFeedback();
   const uploadButtonRef = useRef<HTMLButtonElement>(null);
   const [pendingDelete, setPendingDelete] = useState<AttachmentDto | null>(
@@ -522,7 +524,8 @@ export function CardAttachments({
     LIMITS.attachmentsPerCard;
 
   const onPick = async (file: File | undefined) => {
-    if (!file || uploading) return;
+    if (!file || uploadInFlight.current || !canWrite || atCap) return;
+    uploadInFlight.current = true;
     uploadQuota.clear();
     setUploading(true);
     try {
@@ -561,9 +564,31 @@ export function CardAttachments({
         toast.error(t("card.attachments.uploadError"));
       }
     } finally {
+      uploadInFlight.current = false;
       setUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
     }
+  };
+
+  const onDragOver = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.dataTransfer.types.includes("Files")) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect =
+      canWrite && !atCap && !uploadInFlight.current ? "copy" : "none";
+  };
+
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    const files = event.dataTransfer.files;
+    if (files.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (!canWrite || atCap || uploadInFlight.current) return;
+    if (files.length > 1) {
+      toast.error(t("card.attachments.dropOne"));
+      return;
+    }
+    void onPick(files[0]);
   };
 
   const onDownload = async (attachment: AttachmentDto) => {
@@ -785,6 +810,7 @@ export function CardAttachments({
       testId="card-attachments-toggle"
       badge={listedCount > 0 ? listedCount : undefined}
       contentClassName="mt-1.5 space-y-1.5"
+      contentDragHandlers={{ onDragOver, onDrop }}
     >
       {/* Live data always wins: an SSE-added row must not be hidden by the
           initial-load skeleton. */}
@@ -800,7 +826,7 @@ export function CardAttachments({
           className="px-0.5 text-ui-body text-muted-foreground"
           data-testid="card-attachments-empty"
         >
-          {t("card.attachments.empty")}
+          {t(canWrite ? "card.attachments.dropHint" : "card.attachments.empty")}
         </p>
       ) : items.length === 0 ? null : (
         <ul

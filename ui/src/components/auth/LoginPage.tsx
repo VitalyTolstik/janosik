@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/auth/AuthContext";
 import { useSlots } from "@/extensions/slots";
+import { useRetryCountdown } from "@/hooks/use-retry-countdown";
 import { useI18n } from "@/i18n";
 import { appPath } from "@/utils/app-path";
 import { siteHomeUrl } from "@/utils/docs-url";
@@ -38,14 +39,17 @@ function authErrorMessage(
   error: unknown,
   t: ReturnType<typeof useI18n>["t"],
   isRegister: boolean,
+  registrationClosed = false,
 ): string {
   if (error instanceof ApiError) {
     if (error.offline) return t("auth.networkError");
-    if (error.status === 429 && error.code === "login_backoff") {
-      return loginBackoffMessage(error, t);
-    }
     if (error.status === 429) return t("auth.rateLimited");
-    if (error.status === 401) return t("auth.invalidCredentials");
+    if (error.status === 401)
+      return t(
+        registrationClosed
+          ? "auth.invalidCredentialsClosed"
+          : "auth.invalidCredentials",
+      );
     if (error.status === 403) {
       return t(isRegister ? "auth.registrationClosed" : "auth.accountDisabled");
     }
@@ -57,7 +61,7 @@ function authErrorMessage(
     if (error.status === 409) return t("auth.emailTaken");
     if (error.status === 400) return t("auth.invalidInput");
   }
-  return t("auth.genericError");
+  return t(isRegister ? "auth.registrationFailed" : "auth.genericError");
 }
 
 /**
@@ -66,14 +70,9 @@ function authErrorMessage(
  * seconds under a minute and in whole minutes above.
  */
 function loginBackoffMessage(
-  error: ApiError,
+  seconds: number,
   t: ReturnType<typeof useI18n>["t"],
 ): string {
-  const raw = (error.body as { retryAfter?: unknown } | null)?.retryAfter;
-  const seconds =
-    typeof raw === "number" && Number.isFinite(raw) && raw > 0
-      ? Math.ceil(raw)
-      : 60;
   return seconds < 60
     ? t("auth.loginBackoffSeconds", { seconds })
     : t("auth.loginBackoffMinutes", { minutes: Math.ceil(seconds / 60) });
@@ -99,11 +98,23 @@ export function LoginPage() {
   const [confirming, setConfirming] = useState(false);
   const formVersion = useRef(0);
   const [oauthProviders, setOauthProviders] = useState<OAuthProviderDto[]>([]);
-  const [allowRegistration, setAllowRegistration] = useState(true);
+  const [registrationConfig, setRegistrationConfig] = useState<
+    "loading" | "open" | "closed" | "unavailable"
+  >("loading");
   const [docsBaseUrl, setDocsBaseUrl] = useState<string | null>(null);
+  const [backoffEmail, setBackoffEmail] = useState<string>();
+  const backoff = useRetryCountdown();
 
-  const isRegister =
-    allowRegistration && searchParams.get("mode") === "register";
+  const allowRegistration = registrationConfig === "open";
+  const registerRequested = searchParams.get("mode") === "register";
+  const isRegister = allowRegistration && registerRequested;
+  const signInLocked =
+    !isRegister &&
+    backoff.seconds > 0 &&
+    backoffEmail === email.trim().toLowerCase();
+  const formError = signInLocked
+    ? loginBackoffMessage(backoff.seconds, t)
+    : error;
   const siteUrl = siteHomeUrl(docsBaseUrl, lang);
 
   // An old submission must not advance a different route to confirmation.
@@ -155,13 +166,17 @@ export function LoginPage() {
   useEffect(() => {
     let cancelled = false;
     api
-      .authConfig("auth")
+      .authConfig("auth", { requireRegistrationFlag: true })
       .then((config) => {
         if (cancelled) return;
-        setAllowRegistration(config.allowRegistration);
+        setRegistrationConfig(
+          config.allowRegistration === true ? "open" : "closed",
+        );
         setDocsBaseUrl(config.docsBaseUrl);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (!cancelled) setRegistrationConfig("unavailable");
+      });
     return () => {
       cancelled = true;
     };
@@ -169,7 +184,7 @@ export function LoginPage() {
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    if (pending) return;
+    if (pending || signInLocked) return;
     setError(null);
     setOAuthFailure(null);
     setInvalidField(null);
@@ -210,15 +225,39 @@ export function LoginPage() {
         await login(email.trim(), password);
       }
     } catch (caught) {
-      if (version === formVersion.current)
-        setError(authErrorMessage(caught, t, isRegister));
+      if (version === formVersion.current) {
+        if (
+          !isRegister &&
+          caught instanceof ApiError &&
+          caught.status === 429 &&
+          caught.code === "login_backoff"
+        ) {
+          const raw = (caught.body as { retryAfter?: unknown } | null)
+            ?.retryAfter;
+          const seconds =
+            typeof raw === "number" && Number.isFinite(raw) && raw > 0
+              ? raw
+              : 60;
+          setBackoffEmail(email.trim().toLowerCase());
+          backoff.waitUntil(Date.now() + seconds * 1000);
+        } else {
+          setError(
+            authErrorMessage(
+              caught,
+              t,
+              isRegister,
+              registrationConfig === "closed",
+            ),
+          );
+        }
+      }
     } finally {
       setPending(false);
     }
   };
 
   const toggleMode = () => {
-    const next: Mode = isRegister ? "login" : "register";
+    const next: Mode = registerRequested ? "login" : "register";
     setConfirming(false);
     setError(null);
     setOAuthFailure(null);
@@ -253,7 +292,16 @@ export function LoginPage() {
           {t("auth.backToSite")}
         </a>
       )}
-      {confirming && isRegister ? (
+      {registerRequested && registrationConfig === "loading" ? (
+        <div className="relative z-10 w-full max-w-sm space-y-3 rounded-xl border bg-card p-5 text-center shadow-sm">
+          <p role="status" className="text-ui-body text-muted-foreground">
+            {t("auth.registrationChecking")}
+          </p>
+          <Button type="button" variant="outline" onClick={toggleMode}>
+            {t("auth.switchToLogin")}
+          </Button>
+        </div>
+      ) : confirming && isRegister ? (
         <RegistrationConfirmation
           key={location.key}
           email={email.trim()}
@@ -300,6 +348,15 @@ export function LoginPage() {
             onSubmit={handleSubmit}
             className="flex flex-col gap-3 rounded-xl border bg-card p-5 shadow-sm"
           >
+            {registerRequested && !isRegister && (
+              <p role="status" className="text-ui-label text-muted-foreground">
+                {t(
+                  registrationConfig === "closed"
+                    ? "auth.registrationClosed"
+                    : "auth.registrationUnavailable",
+                )}
+              </p>
+            )}
             {sessionExpired && !isRegister ? (
               <RecoveryNotice
                 kind="access"
@@ -405,14 +462,14 @@ export function LoginPage() {
               </button>
             )}
 
-            {error !== null ? (
+            {formError !== null ? (
               <div className="min-w-0 space-y-2">
                 <p
                   role="alert"
                   data-testid="login-error"
                   className="text-ui-label text-danger"
                 >
-                  {error}
+                  {formError}
                 </p>
               </div>
             ) : null}
@@ -420,7 +477,7 @@ export function LoginPage() {
             <Button
               type="submit"
               data-testid="login-submit"
-              disabled={pending}
+              disabled={pending || signInLocked}
               className="max-lg:min-h-11"
             >
               {isRegister ? t("auth.register") : t("auth.login")}
