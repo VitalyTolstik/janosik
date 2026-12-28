@@ -286,8 +286,8 @@ export function DashboardPage() {
         />
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Panel className="space-y-3 p-4">
+      <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <Panel className="min-w-0 space-y-3 p-4">
           <div className="flex items-center gap-2">
             <BarChart3
               className="h-3.5 w-3.5 text-(--agent-tone-primary)"
@@ -316,7 +316,7 @@ export function DashboardPage() {
             testId="admin-chart-registrations"
           />
         </Panel>
-        <Panel className="space-y-3 p-4">
+        <Panel className="min-w-0 space-y-3 p-4">
           <div className="flex items-center gap-2">
             <Activity className="h-3.5 w-3.5 text-secondary" aria-hidden />
             <h2 className="text-ui-micro font-semibold uppercase tracking-wide text-muted-foreground">

@@ -93,7 +93,7 @@ export interface EntityColumn<T> {
 export interface EntityListConfig<T> {
   entity: AdminEntity;
   title: string;
-  subtitle?: string;
+  subtitle?: string | ((total: number) => string);
   /** Optional server-side status filter tabs. */
   statuses?: Array<{ value: string; label: string }>;
   /** Show the createdAt age-window tabs (24h / 7d / 30d / any). */
@@ -137,6 +137,7 @@ export function EntityPage<E extends AdminEntity>({
   );
   const toast = useToast();
   const [bulkPending, setBulkPending] = useState(false);
+  const resultPanelRef = useRef<HTMLElement | null>(null);
   const bulkEnabled = config.bulk === true;
 
   /**
@@ -250,7 +251,18 @@ export function EntityPage<E extends AdminEntity>({
       // part of this request (TASK-156 review).
       const failed = (result.failed ?? []).filter((id) => sent.has(id));
       if (failed.length > 0) {
-        toast.error(t("admin.bulk.partial", { count: failed.length }));
+        toast.error(t("admin.bulk.partial", { count: failed.length }), {
+          onDismiss:
+            action === "restore"
+              ? () => {
+                  const panel = resultPanelRef.current;
+                  const failedSelection = panel?.querySelector<HTMLElement>(
+                    '[data-testid^="admin-select-"]:not([data-testid="admin-select-all"])[aria-checked="true"]:not(:disabled)',
+                  );
+                  (failedSelection ?? panel)?.focus();
+                }
+              : undefined,
+        });
         setSelection({ scope: selectionScopeKey, ids: new Set(failed) });
       } else {
         toast.success(label);
@@ -423,10 +435,14 @@ export function EntityPage<E extends AdminEntity>({
         });
         return;
       }
-      list.setSearch("");
-      list.setStatus("all");
-      list.setPeriod("any");
-      list.clearFilters();
+      list.applyState({
+        search: "",
+        status: "all",
+        period: "any",
+        limit: list.limit,
+        offset: 0,
+        filters: EMPTY_ADMIN_LIST_FILTERS,
+      });
     });
   };
 
@@ -435,7 +451,11 @@ export function EntityPage<E extends AdminEntity>({
   const renderHeader = (filterTrigger?: ReactNode) => (
     <PageHeader
       title={config.title}
-      subtitle={config.subtitle?.replaceAll("{total}", String(list.total))}
+      subtitle={
+        typeof config.subtitle === "function"
+          ? config.subtitle(list.total)
+          : config.subtitle?.replaceAll("{total}", String(list.total))
+      }
       actionsClassName="max-w-full max-sm:w-full"
       actions={
         <>
@@ -569,6 +589,8 @@ export function EntityPage<E extends AdminEntity>({
       <Panel
         className="flex min-h-0 flex-1 flex-col"
         data-testid="admin-entity-panel"
+        sectionRef={resultPanelRef}
+        tabIndex={-1}
         aria-busy={list.loading || list.refreshing}
       >
         {list.loading ? (

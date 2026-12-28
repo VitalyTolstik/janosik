@@ -1102,6 +1102,47 @@ describe("CardDetailPage admin field editing (TASK-176.9)", () => {
     expect(sentCommands(server)).toHaveLength(2);
   });
 
+  it.each([
+    [
+      "priority",
+      "blocker",
+      "medium",
+      "SET_CARD_PRIORITY",
+      { priority: "medium" },
+    ],
+    ["assignee", "u-2", "", "SET_CARD_ASSIGN", { assigneeId: null }],
+  ])(
+    "saves a reversed %s while the first refresh is pending",
+    async (field, first, original, type, patch) => {
+      const { server } = await renderFields();
+      const select = screen.getByTestId(`admin-card-field-${field}-select`);
+      await waitFor(() => expect(select).toBeEnabled());
+      let release!: () => void;
+      server.holds.push({
+        match: "/admin/cards/card-1",
+        promise: new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      });
+      try {
+        fireEvent.change(select, { target: { value: first } });
+        await waitFor(() => {
+          expect(sentCommands(server)).toHaveLength(1);
+          expect(select).toBeEnabled();
+          expect(select).toHaveValue(first);
+        });
+        fireEvent.change(select, { target: { value: original } });
+        await waitFor(() => expect(sentCommands(server)).toHaveLength(2));
+        expect(sentCommands(server)[1]?.action).toMatchObject({
+          type,
+          ...patch,
+        });
+      } finally {
+        release();
+      }
+    },
+  );
+
   it("saves a due date and clears it by omitting dueDate", async () => {
     const { server, state } = await renderFields();
     expect(screen.getByTestId("admin-card-field-due")).toHaveTextContent(
@@ -2164,6 +2205,21 @@ describe("CardDetailPage checklist and link editing (TASK-176.9 B2)", () => {
     await screen.findByTestId("admin-card-relations");
     return { server, state };
   }
+
+  it.each(["checklist", "checklist-item"])(
+    "restores the %s rename trigger after cancellation",
+    async (kind) => {
+      const { server } = await renderRelations();
+      const id = kind === "checklist" ? "checklist-1" : "item-2";
+      const testId = `admin-${kind}-rename`;
+      fireEvent.click(screen.getByTestId(`${testId}-${id}`));
+      const input = screen.getByTestId(`${testId}-input-${id}`);
+      fireEvent.change(input, { target: { value: "Unsaved" } });
+      fireEvent.click(screen.getByTestId(`${testId}-cancel-${id}`));
+      expect(screen.getByTestId(`${testId}-${id}`)).toHaveFocus();
+      expect(sentCommands(server)).toHaveLength(0);
+    },
+  );
 
   it("adds, renames and deletes checklists and their items with one command each", async () => {
     const { server, state } = await renderRelations();

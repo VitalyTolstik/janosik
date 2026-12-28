@@ -34,13 +34,16 @@ import { useAdminT } from "./admin-i18n";
 export function Panel({
   className,
   children,
+  sectionRef,
   ...rest
 }: {
   className?: string;
   children: ReactNode;
+  sectionRef?: React.Ref<HTMLElement>;
 } & React.HTMLAttributes<HTMLElement>) {
   return (
     <section
+      ref={sectionRef}
       className={cn(
         "rounded-xl border border-border bg-card/70 backdrop-blur-sm",
         className,
@@ -831,6 +834,7 @@ export function Field({
   onLabelClick,
   labelAction,
   error,
+  errorId,
   hint,
   counter,
   children,
@@ -842,6 +846,7 @@ export function Field({
   labelAction?: ReactNode;
   /** Localised message, or `null`/`undefined` when the field is valid. */
   error?: string | null;
+  errorId?: string;
   hint?: ReactNode;
   counter?: ReactNode;
   children: ReactNode;
@@ -868,6 +873,7 @@ export function Field({
       {error || counter ? (
         <div className="flex items-start justify-between gap-2">
           <span
+            id={errorId}
             role={error ? "alert" : undefined}
             className="text-ui-meta text-(--agent-tone-danger)"
           >

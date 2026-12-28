@@ -314,17 +314,17 @@ between nodes. A single node is usually sufficient for a small team.
 
 ## Troubleshooting
 
-**The app container restarts in a loop, and the logs mention `Refusing to
-start`.** `PUBLIC_ORIGIN` is an `http://` URL while `COOKIE_SECURE` is on or
-unset. Either serve over HTTPS, or, for a LAN trial only, set
-`COOKIE_SECURE=false` and restart. The server logs the full message:
-`Refusing to start: NODE_ENV=production but PUBLIC_ORIGIN is not HTTPS (...)`.
+**The app container restarts in a loop and logs `api_start_failed`.** Run
+`docker compose logs --tail=200 app`. One possible cause in production is a
+`PUBLIC_ORIGIN` without HTTPS while `COOKIE_SECURE` is `true` or unset. Check
+the environment against the [HTTP startup check](security.md#boot-guard-on-http).
+Serve over HTTPS. For a trusted local HTTP trial, explicitly set
+`COOKIE_SECURE=false` and restart.
 
 **Login works, then you are bounced to the sign-in screen after about 15
-minutes.** The refresh cookie is being dropped. Almost always the app is
-reached over HTTP while `COOKIE_SECURE=true`, or a proxy is not forwarding
-`X-Forwarded-Proto`. Fix the TLS or proxy setup rather than lowering
-`COOKIE_SECURE`.
+minutes.** Check whether the browser receives and returns the refresh cookie.
+With `COOKIE_SECURE=true`, or when it is unset in production, use HTTPS for
+the public URL. Verify `PUBLIC_ORIGIN` and the TLS setup at your reverse proxy.
 
 **Realtime edits do not appear in another browser.** A proxy is buffering the
 SSE stream. Ensure it forwards to `127.0.0.1:3000` (the API sends

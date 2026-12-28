@@ -66,11 +66,15 @@ full set.
 `Change email` opens a dialog with the current address as the description and a
 `New email` field. It is owner-only server-side: an operator gets `403` with
 `Owner rights are required`, and the action is hidden from the operator menu.
-Unlike the self-service flow there is no verification code: the master is
-accountable through the audit trail. On success every session of the user is
-revoked, the change is audited as `user.email_changed`, and a notice is sent to
+The owner can change the address directly. On success every session of the user
+is revoked, the change is audited as `user.email_changed`, and a notice is sent to
 the original address. A duplicate address answers `409` and an invalid address
 answers `400`.
+
+The new address needs verification before the user can sign in. If registration
+is closed and no code reaches the new address, verify that it belongs to the
+user and choose **Verify email** in their profile as the owner. The user can
+then sign in with the new address and their existing password.
 
 ### Reset password
 
@@ -88,9 +92,10 @@ exists, the server returns `409`.
 ### Impersonate
 
 `Impersonate` creates a short-lived user token (15 minutes) scoped to one
-account and opens the app with it in a new tab. The app shows an irremovable
-banner naming the master. It is owner-only and refuses a disabled account. The
-token creation is recorded as `user.impersonated` in the audit log.
+account and opens the app with it in a new tab. The banner shows the email of
+the account being viewed and stays visible for the session. Use **Exit** in
+the banner to end the session early. Only the owner can start impersonation,
+and the account must be enabled. The audit log records `user.impersonated`.
 
 ### Export data
 

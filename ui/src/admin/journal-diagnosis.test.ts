@@ -27,6 +27,40 @@ export function explain(
     lang,
   );
 }
+it.each([
+  ["en", "pause", "Pause agent", "Pause all agents"],
+  ["en", "resume", "Resume agent", "Resume all agents"],
+  ["ru", "pause", "Приостановка агента", "Приостановка всех агентов"],
+  [
+    "ru",
+    "resume",
+    "Возобновление работы агента",
+    "Возобновление работы всех агентов",
+  ],
+] as const)(
+  "identifies %s %s by whether the route targets one agent or all",
+  (lang, action, single, group) => {
+    const event = action === "pause" ? "agent_paused" : "agent_resumed";
+    expect(
+      explain(
+        {
+          event,
+          context: { method: "POST", route: `boards/:id/agents/${action}` },
+        },
+        lang,
+      ).event,
+    ).toBe(single);
+    expect(
+      explain(
+        {
+          event,
+          context: { method: "POST", route: `agents/${action}-all` },
+        },
+        lang,
+      ).event,
+    ).toBe(group);
+  },
+);
 it("covers every public API error with a translated outcome and guidance", () => {
   for (const code of API_ERROR_CODES) {
     const en = explain({ code }),

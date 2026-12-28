@@ -144,7 +144,7 @@ export function BoardSection() {
     dispatch,
     addCard,
   } = useBoard();
-  const { user } = useAuth();
+  const { user, impersonating } = useAuth();
   // Undefined until the roster loads — never `[]` as "loaded": the saved-view
   // drift pass would otherwise treat every assignee as deleted.
   const members = useBoardMembersList(board?.id);
@@ -345,8 +345,9 @@ export function BoardSection() {
   }, [active, board, filter, serverCardIds, epicTitleByCard]);
 
   const readOnly =
-    board !== undefined &&
-    (roleOf(board.id) === "VIEWER" || board.archivedAt !== undefined);
+    impersonating === true ||
+    (board !== undefined &&
+      (roleOf(board.id) === "VIEWER" || board.archivedAt !== undefined));
   const epicCollapse = useEpicCollapse(
     board?.id,
     savedViewsUserId,

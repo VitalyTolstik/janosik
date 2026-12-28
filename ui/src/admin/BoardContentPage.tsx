@@ -1,5 +1,5 @@
 import { failureRequestId } from "@/utils/failure-diagnostics";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Link,
   useLocation,
@@ -88,6 +88,7 @@ export function BoardContentPage() {
   const [renaming, setRenaming] = useState<{
     id: string;
     value: string;
+    invalid?: boolean;
   } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{
     id: string;
@@ -100,6 +101,7 @@ export function BoardContentPage() {
     targetColumnId: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
+  const commandInFlight = useRef(false);
 
   const load = useCallback(() => {
     setState("loading");
@@ -139,6 +141,8 @@ export function BoardContentPage() {
 
   const send = useCallback(
     async (action: Record<string, unknown>, successMessage: string) => {
+      if (commandInFlight.current) return false;
+      commandInFlight.current = true;
       setBusy(true);
       try {
         await adminApi.sendBoardCommand(boardId, {
@@ -149,13 +153,16 @@ export function BoardContentPage() {
           action: { ...action, at: Date.now() } as never,
         });
         toast.success(successMessage);
-        const next = await adminApi.getBoardContent(boardId);
-        setBoard(next);
-        // First content ever created: focus the new column so the card
-        // composer is reachable without an extra click.
-        setSelectedColumnId(
-          (current) => current ?? next.columns[0]?.id ?? null,
-        );
+        try {
+          const next = await adminApi.getBoardContent(boardId);
+          setBoard(next);
+          setSelectedColumnId(
+            (current) => current ?? next.columns[0]?.id ?? null,
+          );
+        } catch {
+          // The command committed. Polling or a manual refresh can recover
+          // the displayed aggregate without asking the admin to submit it again.
+        }
         return true;
       } catch (error) {
         if (error instanceof ApiError && error.code === "move_stale") {
@@ -182,6 +189,7 @@ export function BoardContentPage() {
         );
         return false;
       } finally {
+        commandInFlight.current = false;
         setBusy(false);
       }
     },
@@ -209,37 +217,104 @@ export function BoardContentPage() {
       ? []
       : board.columns.filter((column) => column.id !== movingCard.fromColumnId);
 
-  const addColumn = () => {
+  const addColumn = async () => {
     const title = newColumn.trim();
     if (title === "") return;
-    setNewColumn("");
-    void send(
-      { type: "ADD_COLUMN", newColumnId: uuid(), title },
-      t("admin.boardContent.toast.columnAdded"),
-    );
+    if (
+      await send(
+        { type: "ADD_COLUMN", newColumnId: uuid(), title },
+        t("admin.boardContent.toast.columnAdded"),
+      )
+    ) {
+      setNewColumn((current) => (current === newColumn ? "" : current));
+    }
   };
 
-  const addCard = () => {
+  const addCard = async () => {
     if (!selected) return;
     const title = newCard.trim();
     if (title === "") return;
-    setNewCard("");
-    void send(
-      { type: "ADD_CARD", newCardId: uuid(), columnId: selected.id, title },
-      t("admin.boardContent.toast.cardAdded"),
-    );
+    if (
+      await send(
+        { type: "ADD_CARD", newCardId: uuid(), columnId: selected.id, title },
+        t("admin.boardContent.toast.cardAdded"),
+      )
+    ) {
+      setNewCard((current) => (current === newCard ? "" : current));
+    }
   };
 
-  const commitRename = (kind: "column" | "card") => {
+  const commitRename = async (kind: "column" | "card") => {
     if (renaming === null) return;
     const title = renaming.value.trim();
-    setRenaming(null);
-    if (title === "") return;
-    void send(
-      kind === "column"
-        ? { type: "RENAME_COLUMN", columnId: renaming.id, title }
-        : { type: "UPDATE_CARD", cardId: renaming.id, title },
-      t("admin.boardContent.toast.saved"),
+    if (title === "") {
+      setRenaming({ ...renaming, invalid: true });
+      return;
+    }
+    if (
+      await send(
+        kind === "column"
+          ? { type: "RENAME_COLUMN", columnId: renaming.id, title }
+          : { type: "UPDATE_CARD", cardId: renaming.id, title },
+        t("admin.boardContent.toast.saved"),
+      )
+    ) {
+      setRenaming((current) => (current === renaming ? null : current));
+    }
+  };
+
+  const renameField = (
+    kind: "column" | "card",
+    draft: NonNullable<typeof renaming>,
+  ) => {
+    const errorId = `admin-${kind}-rename-error-${draft.id}`;
+    return (
+      <span className="flex flex-1 flex-wrap items-center gap-1">
+        <input
+          autoFocus
+          value={draft.value}
+          maxLength={kind === "column" ? LIMITS.columnTitle : LIMITS.cardTitle}
+          data-testid={`admin-${kind}-rename-input-${draft.id}`}
+          aria-label={t("admin.boardContent.rename")}
+          aria-invalid={draft.invalid || undefined}
+          aria-describedby={draft.invalid ? errorId : undefined}
+          readOnly={busy}
+          onChange={(event) =>
+            setRenaming({ id: draft.id, value: event.target.value })
+          }
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !busy) void commitRename(kind);
+            if (event.key === "Escape") setRenaming(null);
+          }}
+          className="h-7 min-w-0 flex-1 rounded border border-input bg-background/70 px-2 text-ui-label outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        />
+        <button
+          type="button"
+          aria-label={t("admin.common.save")}
+          disabled={busy}
+          onClick={() => void commitRename(kind)}
+          className="text-(--agent-tone-success)"
+        >
+          <Check className="h-3.5 w-3.5" aria-hidden />
+        </button>
+        <button
+          type="button"
+          aria-label={t("admin.common.cancel")}
+          onClick={() => setRenaming(null)}
+          className="text-muted-foreground"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden />
+        </button>
+        {draft.invalid ? (
+          <span
+            id={errorId}
+            role="alert"
+            className="basis-full text-ui-meta text-destructive"
+          >
+            {t("admin.boardContent.titleRequired")}
+          </span>
+        ) : null}
+      </span>
     );
   };
 
@@ -342,41 +417,7 @@ export function BoardContentPage() {
                   )}
                 >
                   {renaming?.id === column.id ? (
-                    <span className="flex flex-1 items-center gap-1">
-                      <input
-                        autoFocus
-                        value={renaming.value}
-                        maxLength={LIMITS.columnTitle}
-                        data-testid={`admin-column-rename-input-${column.id}`}
-                        onChange={(event) =>
-                          setRenaming({
-                            id: column.id,
-                            value: event.target.value,
-                          })
-                        }
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter") commitRename("column");
-                          if (event.key === "Escape") setRenaming(null);
-                        }}
-                        className="h-7 w-full rounded border border-input bg-background/70 px-2 text-ui-label outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      />
-                      <button
-                        type="button"
-                        aria-label={t("admin.common.save")}
-                        onClick={() => commitRename("column")}
-                        className="text-(--agent-tone-success)"
-                      >
-                        <Check className="h-3.5 w-3.5" aria-hidden />
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={t("admin.common.cancel")}
-                        onClick={() => setRenaming(null)}
-                        className="text-muted-foreground"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden />
-                      </button>
-                    </span>
+                    renameField("column", renaming)
                   ) : (
                     <button
                       type="button"
@@ -475,41 +516,7 @@ export function BoardContentPage() {
                     className="group flex items-center justify-between gap-2 px-3 py-2 transition-colors hover:bg-hover/50"
                   >
                     {renaming?.id === card.id ? (
-                      <span className="flex flex-1 items-center gap-1">
-                        <input
-                          autoFocus
-                          value={renaming.value}
-                          maxLength={LIMITS.cardTitle}
-                          data-testid={`admin-card-rename-input-${card.id}`}
-                          onChange={(event) =>
-                            setRenaming({
-                              id: card.id,
-                              value: event.target.value,
-                            })
-                          }
-                          onKeyDown={(event) => {
-                            if (event.key === "Enter") commitRename("card");
-                            if (event.key === "Escape") setRenaming(null);
-                          }}
-                          className="h-7 w-full rounded border border-input bg-background/70 px-2 text-ui-label outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        />
-                        <button
-                          type="button"
-                          aria-label={t("admin.common.save")}
-                          onClick={() => commitRename("card")}
-                          className="text-(--agent-tone-success)"
-                        >
-                          <Check className="h-3.5 w-3.5" aria-hidden />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={t("admin.common.cancel")}
-                          onClick={() => setRenaming(null)}
-                          className="text-muted-foreground"
-                        >
-                          <X className="h-3.5 w-3.5" aria-hidden />
-                        </button>
-                      </span>
+                      renameField("card", renaming)
                     ) : (
                       <span className="flex min-w-0 flex-1 items-center gap-2">
                         <Link

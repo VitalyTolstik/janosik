@@ -338,6 +338,15 @@ export function MastersPage() {
 
   const list = useAdminList<AdminMasterRowDto>(() => adminApi.listMasters());
   const [pending, setPending] = useState<PendingAction>(null);
+  const masterMenuRefs = useRef(new Map<string, HTMLButtonElement>());
+  const returnFocusRef = useRef<HTMLButtonElement | null>(null);
+  const selectConfirm = (
+    kind: NonNullable<PendingAction>["kind"],
+    master: AdminMasterRowDto,
+  ) => {
+    returnFocusRef.current = masterMenuRefs.current.get(master.id) ?? null;
+    setPending({ kind, master });
+  };
   // QA-A5: a confirm is single-flight; a second click must not mint a second
   // temporary password behind the one already shown.
   const [running, setRunning] = useState(false);
@@ -407,6 +416,7 @@ export function MastersPage() {
       }
     } finally {
       runningRef.current = false;
+      returnFocusRef.current = null;
       setRunning(false);
       setPending(null);
     }
@@ -477,14 +487,16 @@ export function MastersPage() {
         title={t("admin.masters.title")}
         subtitle={t("admin.masters.subtitle")}
         actions={
-          <Button
-            size="sm"
-            onClick={() => setCreating(true)}
-            data-testid="admin-create-master"
-          >
-            <UserPlus className="h-3.5 w-3.5" aria-hidden />
-            {t("admin.masters.create")}
-          </Button>
+          current?.role === "OWNER" && list.errorStatus !== 403 ? (
+            <Button
+              size="sm"
+              onClick={() => setCreating(true)}
+              data-testid="admin-create-master"
+            >
+              <UserPlus className="h-3.5 w-3.5" aria-hidden />
+              {t("admin.masters.create")}
+            </Button>
+          ) : null
         }
       />
 
@@ -590,6 +602,11 @@ export function MastersPage() {
                           type="button"
                           aria-label={t("admin.common.actions")}
                           data-testid={`admin-master-menu-${master.email}`}
+                          ref={(element) => {
+                            if (element === null)
+                              masterMenuRefs.current.delete(master.id);
+                            else masterMenuRefs.current.set(master.id, element);
+                          }}
                           className="inline-flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground max-lg:h-11 max-lg:w-11"
                         >
                           <MoreHorizontal className="h-3.5 w-3.5" aria-hidden />
@@ -611,9 +628,7 @@ export function MastersPage() {
                         {master.disabledAt === null ? (
                           <DropdownMenuItem
                             disabled={master.id === current?.id}
-                            onSelect={() =>
-                              setPending({ kind: "disable", master })
-                            }
+                            onSelect={() => selectConfirm("disable", master)}
                             className="text-(--agent-tone-danger) focus:text-(--agent-tone-danger)"
                           >
                             <ShieldOff className="h-3.5 w-3.5" aria-hidden />
@@ -621,9 +636,7 @@ export function MastersPage() {
                           </DropdownMenuItem>
                         ) : (
                           <DropdownMenuItem
-                            onSelect={() =>
-                              setPending({ kind: "enable", master })
-                            }
+                            onSelect={() => selectConfirm("enable", master)}
                           >
                             <ShieldCheck className="h-3.5 w-3.5" aria-hidden />
                             {t("admin.masters.action.enable")}
@@ -632,24 +645,20 @@ export function MastersPage() {
                         {master.lockedUntil !== null ? (
                           <DropdownMenuItem
                             data-testid={`admin-master-unlock-${master.email}`}
-                            onSelect={() =>
-                              setPending({ kind: "unlock", master })
-                            }
+                            onSelect={() => selectConfirm("unlock", master)}
                           >
                             <Unlock className="h-3.5 w-3.5" aria-hidden />
                             {t("admin.masters.action.unlock")}
                           </DropdownMenuItem>
                         ) : null}
                         <DropdownMenuItem
-                          onSelect={() => setPending({ kind: "reset", master })}
+                          onSelect={() => selectConfirm("reset", master)}
                         >
                           <KeyRound className="h-3.5 w-3.5" aria-hidden />
                           {t("admin.masters.action.resetPassword")}
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                          onSelect={() =>
-                            setPending({ kind: "sessions", master })
-                          }
+                          onSelect={() => selectConfirm("sessions", master)}
                         >
                           <ShieldOff className="h-3.5 w-3.5" aria-hidden />
                           {t("admin.masters.action.revokeSessions")}
@@ -658,9 +667,7 @@ export function MastersPage() {
                           disabled={master.id === current?.id}
                           className="text-(--agent-tone-danger) focus:text-(--agent-tone-danger)"
                           data-testid={`admin-master-remove-${master.email}`}
-                          onSelect={() =>
-                            setPending({ kind: "remove", master })
-                          }
+                          onSelect={() => selectConfirm("remove", master)}
                         >
                           <Trash2 className="h-3.5 w-3.5" aria-hidden />
                           {t("admin.masters.action.remove")}
@@ -699,6 +706,7 @@ export function MastersPage() {
           pending.kind !== "unlock"
         }
         busy={running}
+        returnFocusRef={returnFocusRef}
         onClose={() => {
           if (!running) setPending(null);
         }}

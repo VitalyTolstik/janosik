@@ -257,6 +257,158 @@ async fn insufficient_disk_returns_the_required_space_without_writing() {
     assert_eq!(result["requiredBytes"], RESERVE + 1);
 }
 
+async fn import_counts(s: &Site) -> [i64; 10] {
+    let (
+        boards,
+        columns,
+        cards,
+        labels,
+        epics,
+        namespaces,
+        commands,
+        comments,
+        attachments,
+        receipts,
+    ) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM Board), (SELECT count(*) FROM [Column]),
+                (SELECT count(*) FROM Card), (SELECT count(*) FROM Label),
+                (SELECT count(*) FROM Epic), (SELECT count(*) FROM BoardCardKeyNamespace),
+                (SELECT count(*) FROM Command), (SELECT count(*) FROM Comment),
+                (SELECT count(*) FROM Attachment),
+                (SELECT count(*) FROM IdempotencyRecord)",
+    )
+    .fetch_one(&s.profile.pool)
+    .await
+    .unwrap();
+    [
+        boards,
+        columns,
+        cards,
+        labels,
+        epics,
+        namespaces,
+        commands,
+        comments,
+        attachments,
+        receipts,
+    ]
+}
+
+#[tokio::test]
+async fn dry_run_previews_json_without_writing_and_keeps_real_import_idempotent() -> Test {
+    let root = tempdir()?;
+    let s = Site::new(root.path()).await;
+    data(s.send(with(s.owner(), &add(&s, 0, "a").await)).await, 200).await;
+    let mut envelope = data(s.send(export_request(&s, s.owner(), false)).await, 200).await;
+    let board = &mut envelope["boards"][0];
+    board["labels"] = json!([{"id":"label","name":"Waiting","color":"blue"}]);
+    board["epics"] = json!([{"id":"epic","title":"Launch","color":"rose","status":"active",
+        "position":0,"createdAt":1,"updatedAt":1}]);
+    let raw = serde_json::to_vec(&envelope)?;
+    let key = "preview-0001";
+    let archive_response = s.send(export_request(&s, s.owner(), true)).await;
+    assert_eq!(archive_response.status(), 200);
+    let archive = to_bytes(archive_response.into_body(), 1024 * 1024)
+        .await?
+        .to_vec();
+    let counts = import_counts(&s).await;
+    let uploaded = files(&s);
+    let with_query = |req, query, body, local, key| {
+        let mut req = submit(req, body, local, key);
+        *req.uri_mut() = format!("/api/v1/boards/import?{query}").parse().unwrap();
+        req
+    };
+    let summary = json!({"boards":1,"cards":1,"columns":3,"labels":1,"epics":1,"withinLimit":true});
+    for query in ["dryRun=1", "dryRun=true"] {
+        let response = s
+            .send(with_query(s.owner(), query, raw.clone(), false, key))
+            .await;
+        assert_eq!(
+            import_counts(&s).await,
+            counts,
+            "{query}: {}",
+            response.status()
+        );
+        assert_eq!(data(response, 200).await, summary);
+    }
+    let encoded = serde_json::to_vec(std::str::from_utf8(&raw)?)?;
+    assert_eq!(
+        data(
+            s.send(with_query(s.owner(), "dryRun=1", encoded, false, "x"))
+                .await,
+            200
+        )
+        .await,
+        summary
+    );
+    let mut invalid = envelope.clone();
+    invalid["boards"][0]["columns"][0]["cardIds"] = json!(["a", "a"]);
+    for (query, body, local) in [
+        ("dryRun=ture", raw.clone(), false),
+        ("dryrun=true", raw.clone(), false),
+        ("dryRun=1&dryRun=false", raw.clone(), false),
+        ("dryRun=1", b"{}".to_vec(), false),
+        ("dryRun=1", serde_json::to_vec(&invalid)?, false),
+        ("dryRun=1", archive, true),
+    ] {
+        data(
+            s.send(with_query(s.owner(), query, body, local, key)).await,
+            400,
+        )
+        .await;
+    }
+    data(
+        s.send(with_query(s.agent(), "dryRun=1", raw.clone(), false, key))
+            .await,
+        403,
+    )
+    .await;
+    assert_eq!(import_counts(&s).await, counts);
+    assert_eq!(files(&s), uploaded);
+
+    let imported = data(
+        s.send(submit(s.owner(), raw.clone(), false, key)).await,
+        201,
+    )
+    .await;
+    for query in ["dryRun=0", "dryRun=false"] {
+        let replay = data(
+            s.send(with_query(s.owner(), query, raw.clone(), false, key))
+                .await,
+            201,
+        )
+        .await;
+        assert_eq!(replay, imported);
+    }
+    assert_eq!(imported.as_array().unwrap().len(), 1);
+    assert_ne!(imported[0]["id"], s.board);
+    let counts_after = import_counts(&s).await;
+    assert_eq!(
+        counts_after
+            .iter()
+            .zip(counts)
+            .map(|(new, old)| new - old)
+            .collect::<Vec<_>>(),
+        [1, 3, 1, 1, 1, 1, 0, 0, 0, 1]
+    );
+    envelope["boards"][0]["title"] = json!("Another board");
+    let other = serde_json::to_vec(&envelope)?;
+    assert_eq!(
+        data(
+            s.send(with_query(s.owner(), "dryRun=1", other.clone(), false, key))
+                .await,
+            200
+        )
+        .await,
+        summary
+    );
+    data(s.send(submit(s.owner(), other, false, key)).await, 409).await;
+    assert_eq!(import_counts(&s).await, counts_after);
+    assert_eq!(files(&s), uploaded);
+    s.close().await;
+    Ok(())
+}
+
 #[tokio::test]
 async fn import_remaps_ids_and_never_takes_over_authentication_or_claims() -> Test {
     let root = tempdir()?;

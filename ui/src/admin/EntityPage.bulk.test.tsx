@@ -251,4 +251,24 @@ describe("EntityPage bulk selection", () => {
       screen.getByTestId("admin-row-board-000").getAttribute("data-selected"),
     ).toBeNull();
   });
+
+  it("returns focus to the refused selection when a partial restore notice is dismissed", async () => {
+    mockList(rows(3));
+    vi.spyOn(adminApi, "bulkEntity").mockResolvedValue({
+      affected: 1,
+      failed: ["board-001"],
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByTestId("admin-select-board-000"));
+    await user.click(screen.getByTestId("admin-select-board-001"));
+    await user.click(screen.getByTestId("admin-bulk-restore"));
+    expect(
+      await screen.findByText("1 refused — kept selected for retry."),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: /dismiss notification/i }),
+    );
+    expect(screen.getByTestId("admin-select-board-001")).toHaveFocus();
+  });
 });

@@ -124,18 +124,16 @@ API без срока действия, получает 90 дней; бесср
 
 ### Защита при запуске по HTTP
 
-В production, если `PUBLIC_ORIGIN` не HTTPS, а refresh-cookie помечена
-`Secure`, API отказывается запускаться, вместо того чтобы молча отбросить
-cookie:
+В production API не запускается, если `PUBLIC_ORIGIN` задан без HTTPS, а
+refresh-cookie помечена `Secure`. Штатный контейнер пишет `api_start_failed`
+в журнал `docker compose logs app`. Этот код относится к нескольким причинам
+сбоя запуска. Проверьте `NODE_ENV`, `PUBLIC_ORIGIN` и `COOKIE_SECURE`.
+Подробное сообщение определено в [`assertBootSecurity`](../../../backend/src/config/security.ts).
 
-```
-Refusing to start: NODE_ENV=production but PUBLIC_ORIGIN is not HTTPS (...)
-```
-
-Полное сообщение объясняет ловушку с выходом через 15 минут и предлагает
-`COOKIE_SECURE=false` для явного отключения требования Secure-cookie. При таком значении в production,
-сервер вместо этого выводит громкое предупреждение. Защита не действует вне
-production, поэтому dev и e2e по обычному HTTP не затрагиваются.
+В production используйте HTTPS. Для пробного запуска по HTTP в доверенной
+локальной сети можно явно задать `COOKIE_SECURE=false`. В production при
+таком значении сервер выводит предупреждение. Проверка при запуске действует
+только в production.
 
 ### Ограничения частоты
 

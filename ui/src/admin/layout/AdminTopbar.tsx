@@ -17,6 +17,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+import { isMacPlatform } from "@/utils/platform";
 import { useAdminT } from "../admin-i18n";
 import { useAdminAuth } from "../AdminAuthContext";
 import { AdminBreadcrumbs } from "./AdminBreadcrumbs";
@@ -46,6 +47,10 @@ export function AdminTopbar({
   const t = useAdminT();
   const { admin, logout } = useAdminAuth();
   const { theme, setTheme } = useTheme();
+  const modifier = isMacPlatform() ? "⌘" : "Ctrl+";
+  const sidebarLabel = mobile
+    ? t("admin.hub.openMenu")
+    : t("admin.nav.toggleSidebar", { shortcut: `${modifier}B` });
 
   return (
     <header
@@ -58,7 +63,7 @@ export function AdminTopbar({
             <button
               type="button"
               data-testid="admin-sidebar-toggle"
-              aria-label={t("admin.nav.toggleSidebar")}
+              aria-label={sidebarLabel}
               className="admin-sidebar-toggle inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-background/50 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground max-lg:h-11 max-lg:w-11"
               aria-expanded={mobile ? undefined : !collapsed}
               onClick={onToggleSidebar}
@@ -72,9 +77,7 @@ export function AdminTopbar({
               )}
             </button>
           </TooltipTrigger>
-          <TooltipContent>
-            {mobile ? t("admin.hub.openMenu") : t("admin.nav.toggleSidebar")}
-          </TooltipContent>
+          <TooltipContent>{sidebarLabel}</TooltipContent>
         </Tooltip>
 
         <AdminBreadcrumbs className="hidden max-w-[26rem] sm:flex" />
@@ -116,7 +119,7 @@ export function AdminTopbar({
             {t("admin.search.title")}
           </span>
           <kbd className="hidden rounded border border-border bg-hover/50 px-1 font-mono text-ui-micro lg:inline">
-            ⌘K
+            {modifier}K
           </kbd>
         </button>
 

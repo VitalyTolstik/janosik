@@ -43,6 +43,8 @@ import type {
   BoardSummary,
   BoardTemplateSelection,
   BrowserSection,
+  CommandBatchRequest,
+  CommandBatchResponse,
   CommandRequest,
   CommandResponse,
   CommentDto,
@@ -84,6 +86,7 @@ import type {
   WorkspaceSearchResult,
 } from "@janosik/shared";
 import {
+  COMMAND_BATCH_MAX,
   DEFAULT_COMMENT_KIND,
   MAX_IMPORT_BYTES,
   normalizeDocsBaseUrl,
@@ -1584,6 +1587,36 @@ export class ApiClient {
       section: "board",
       keepalive: bytes <= KEEPALIVE_MAX_BYTES,
     });
+  }
+
+  sendCommandsOnPageHide(
+    boardId: string,
+    commands: CommandRequest[],
+  ): Promise<CommandBatchResponse> | undefined {
+    if (
+      this.accessToken === null ||
+      commands.length === 0 ||
+      commands.length > COMMAND_BATCH_MAX
+    )
+      return;
+    const body: CommandBatchRequest = { commands };
+    if (
+      new TextEncoder().encode(JSON.stringify(body)).length >
+      KEEPALIVE_MAX_BYTES
+    )
+      return;
+
+    // The request starts inside pagehide and uses the current session.
+    // If the page stays alive, the normal queue handles refresh and retries.
+    return this.attempt<CommandBatchResponse>(
+      `/boards/${boardId}/commands/batch`,
+      {
+        method: "POST",
+        body,
+        section: "board",
+        keepalive: true,
+      },
+    ).then(({ data }) => data);
   }
 
   /**

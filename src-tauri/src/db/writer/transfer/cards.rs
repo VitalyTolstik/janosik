@@ -1,41 +1,51 @@
 use super::*;
 
-pub(super) async fn write(
-    db: &mut SqliteConnection,
-    t: &mut Target,
-    b: &Value,
-    version: u32,
-) -> Result<()> {
-    let source = b["cards"].as_object().ok_or(WriteError::Invalid)?;
+pub(super) fn placements<'a>(
+    content: &BoardContent<'a>,
+) -> Result<BTreeMap<&'a str, (&'a str, i64)>> {
     let mut places = BTreeMap::new();
-    for col in array(b, "columns", columns::COLUMN_LIMIT)? {
-        let id = t.columns.get(input::id(&col["id"])?)?;
-        if !col["cardIds"].is_array() {
+    let mut columns = BTreeSet::new();
+    for col in content.columns {
+        let id = input::id(&col["id"])?;
+        if !columns.insert(id) || !col["cardIds"].is_array() {
             return Err(WriteError::Invalid);
         }
         for (i, key) in array(col, "cardIds", 1000)?.iter().enumerate() {
             let key = input::id(key)?;
-            if !source.contains_key(key) || places.insert(key, (id.to_owned(), i as i64)).is_some()
-            {
+            if !content.cards.contains_key(key) || places.insert(key, (id, i as i64)).is_some() {
                 return Err(WriteError::Invalid);
             }
         }
     }
-    let mut orphan = None;
-    for (old, c) in source {
-        if input::id(&c["id"])? != old {
+    for (id, card) in content.cards {
+        if input::id(&card["id"])? != id {
             return Err(WriteError::Invalid);
         }
+        if places.contains_key(id.as_str()) == optional_date(&card["archivedAt"])?.is_some() {
+            return Err(WriteError::InvalidField("cardIds"));
+        }
+    }
+    Ok(places)
+}
+
+pub(super) async fn write(
+    db: &mut SqliteConnection,
+    t: &mut Target,
+    content: &BoardContent<'_>,
+    version: u32,
+) -> Result<()> {
+    let places = placements(content)?;
+    let mut orphan = None;
+    for (old, c) in content.cards {
         let id = t.cards.add(old)?;
-        let place = places.remove(old.as_str());
         let archived = optional_date(&c["archivedAt"])?;
         let origin = c["archivedFromColumnId"]
             .as_str()
             .and_then(|v| t.columns.0.get(v))
             .cloned();
-        let (column, pos) = match (place, archived) {
-            (Some(p), None) => p,
-            (None, Some(_)) => {
+        let (column, pos) = match places.get(old.as_str()) {
+            Some(&(column, pos)) => (t.columns.get(column)?.to_owned(), pos),
+            None => {
                 let parent = if let Some(origin) = &origin {
                     origin.clone()
                 } else if let Some(first) = t.columns.0.values().next() {
@@ -51,7 +61,6 @@ pub(super) async fn write(
                 };
                 (parent, 0)
             }
-            _ => return Err(WriteError::InvalidField("cardIds")),
         };
         let description = if c["description"].is_null() {
             None
@@ -107,7 +116,7 @@ pub(super) async fn write(
          .execute(&mut *db).await?;
         children(db, t, &id, c).await?;
     }
-    links(db, t, source).await
+    links(db, t, content.cards).await
 }
 
 async fn children(db: &mut SqliteConnection, t: &Target, id: &str, c: &Value) -> Result<()> {

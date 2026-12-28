@@ -17,6 +17,32 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("preserves the import preview flag and rejects ambiguous imports locally", async () => {
+  const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("ok"));
+  vi.stubGlobal("fetch", request);
+  const close = bindSession(session);
+  try {
+    const path = "/api/v1/boards/import";
+    for (const flag of ["1", "true", "0", "false"]) {
+      const url = `${path}?dryRun=${flag}`;
+      await clientFetch(url, { method: "POST" });
+      expect(request).toHaveBeenLastCalledWith(
+        `http://127.0.0.1:3848${url}`,
+        expect.objectContaining({ method: "POST" }),
+      );
+    }
+    for (const query of ["dryrun=1", "dryRun=yes", "dryRun=1&dryRun=0", ""]) {
+      await expect(
+        clientFetch(`${path}?${query}`, { method: "POST" }),
+      ).rejects.toThrow("Unavailable local route");
+    }
+    await expect(clientFetch(`${path}?dryRun=1`)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(4);
+  } finally {
+    close();
+  }
+});
+
 it("allows only the local trash list and restore methods", async () => {
   const request = vi.fn<typeof fetch>().mockResolvedValue(new Response("ok"));
   vi.stubGlobal("fetch", request);

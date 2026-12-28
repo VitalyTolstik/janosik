@@ -350,7 +350,7 @@ export function OpsPage() {
                 ) : null}
               </div>
               <Toggle
-                label={flag.label}
+                label={t(`admin.flag.${flag.key}.label` as AdminMessageKey)}
                 checked={flag.enabled}
                 disabled={!isOwner}
                 onChange={(next) => void toggleFlag(flag, next)}

@@ -26,6 +26,62 @@ pub(crate) struct Envelope {
     pub boards: Vec<Value>,
 }
 
+struct BoardContent<'a> {
+    board: &'a Value,
+    columns: &'a [Value],
+    labels: &'a [Value],
+    epics: &'a [Value],
+    cards: &'a serde_json::Map<String, Value>,
+}
+
+impl Envelope {
+    fn content(&self) -> Result<BoardContent<'_>> {
+        let [board] = self.boards.as_slice() else {
+            return Err(WriteError::InvalidField("boards"));
+        };
+        if self.app != "janosik"
+            || !(1..=4).contains(&self.schema_version)
+            || !board["columns"].is_array()
+            || !board["labels"].is_array()
+        {
+            return Err(WriteError::InvalidField("boards"));
+        }
+        input::id(&board["id"])?;
+        input::text(&board["title"], 100)?;
+        date(&board["createdAt"])?;
+        date(&board["updatedAt"])?;
+        optional_date(&board["archivedAt"])?;
+        let epics = if self.schema_version >= 4 {
+            // Undo can restore more epics than the creation limit.
+            array(board, "epics", usize::MAX)?
+        } else {
+            &[]
+        };
+        Ok(BoardContent {
+            board,
+            columns: array(board, "columns", columns::COLUMN_LIMIT)?,
+            labels: array(board, "labels", 50)?,
+            epics,
+            cards: board["cards"]
+                .as_object()
+                .ok_or(WriteError::InvalidField("boards"))?,
+        })
+    }
+
+    pub(crate) fn preview(&self) -> Result<Value> {
+        let content = self.content()?;
+        cards::placements(&content)?;
+        Ok(json!({
+            "boards": 1,
+            "cards": content.cards.len(),
+            "columns": content.columns.len(),
+            "labels": content.labels.len(),
+            "epics": content.epics.len(),
+            "withinLimit": true,
+        }))
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct Attachment {
@@ -174,11 +230,7 @@ pub(super) async fn apply(db: &mut SqliteConnection, request: Import, now: i64) 
             });
         }
     }
-    let data = request.data;
-    if data.app != "janosik" || !(1..=4).contains(&data.schema_version) || data.boards.len() != 1 {
-        return Err(WriteError::InvalidField("boards"));
-    }
-    let board = &data.boards[0];
+    let content = request.data.content()?;
     let mut target = Target {
         id: create_id(),
         actor: request.actor,
@@ -193,8 +245,8 @@ pub(super) async fn apply(db: &mut SqliteConnection, request: Import, now: i64) 
     for file in &request.files {
         target.attachments.add(&file.original.id)?;
     }
-    boards::write(db, &mut target, board, data.schema_version).await?;
-    cards::write(db, &mut target, board, data.schema_version).await?;
+    boards::write(db, &mut target, &content).await?;
+    cards::write(db, &mut target, &content, request.data.schema_version).await?;
     media::write(db, &mut target, request.comments, request.files).await?;
     if let Some(key) = request.key {
         sqlx::query(

@@ -246,11 +246,11 @@ are display conventions.
 ## Operations
 
 `/app/admin/settings?tab=general` is the runtime control panel. All controls are owner-only.
-The live global traffic limit and SMTP transport are process-local. Their
-settings apply immediately to the process that handled the save. Restart the
-remaining API nodes for the global limit and the remaining API and mail worker
-processes for SMTP. The [Email service](#email-service) section explains how
-SMTP environment variables and the credential encryption key affect startup.
+The API process applies the global request limit on the next request.
+Redis delivers the new limit to other replicas. See [Traffic](#traffic-and-rate-limit) for
+recovery if a replica misses an update. After changing SMTP, restart the other
+API and mail worker processes. [Email service](#email-service) explains which
+environment variables and encryption key these processes need at startup.
 
 ### Feature flags
 
