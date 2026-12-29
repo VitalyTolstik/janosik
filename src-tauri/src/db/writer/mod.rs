@@ -171,6 +171,8 @@ pub enum WriteError {
     Archived,
     #[error("id_conflict")]
     IdConflict(i64),
+    #[error("link_cycle")]
+    LinkCycle,
     #[error("idempotency_conflict")]
     IdentityConflict,
     #[error("idempotency_conflict")]
@@ -257,6 +259,7 @@ impl WriteError {
             | Self::DescriptionConflict(_)
             | Self::CommentEditConflict(_)
             | Self::IdConflict(_)
+            | Self::LinkCycle
             | Self::IdentityConflict
             | Self::VersionConflict(_)
             | Self::Wip(..)

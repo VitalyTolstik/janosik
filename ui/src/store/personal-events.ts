@@ -2,6 +2,7 @@ import { clientFetch, failureCode } from "@/utils/client-transport";
 import type { ResyncSseEvent, UserSseEvent } from "@janosik/shared";
 import { ApiError, api, apiBaseUrl } from "@/api/client";
 import { parseEventStream, SSE_STALL_MS } from "@/store/realtime";
+import { electPersonalReader } from "@/store/personal-stream-election";
 import { localTransport } from "@/utils/transport-readiness";
 
 /**
@@ -80,13 +81,17 @@ function restart(): void {
 
 function disconnect(): void {
   generation += 1;
+  stopReader();
+  closeSharedConnection();
+}
+
+function stopReader(): void {
   controller?.abort();
   controller = null;
   if (reconnectTimer !== null) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
   }
-  closeSharedConnection();
   attempt = 0;
 }
 
@@ -99,12 +104,7 @@ function closeSharedConnection(): void {
 }
 
 function shareConnection(run: number): boolean {
-  if (
-    localTransport ||
-    !accountId ||
-    !navigator.locks ||
-    typeof BroadcastChannel !== "function"
-  ) {
+  if (localTransport || !accountId || typeof BroadcastChannel !== "function") {
     return false;
   }
   const name = `janosik:personal-events:${apiBaseUrl()}:${accountId}`;
@@ -136,6 +136,18 @@ function shareConnection(run: number): boolean {
       notify(run);
     }, 50);
   };
+  const elect = () => {
+    electPersonalReader(channel, lifetime.signal, (active) => {
+      if (run !== generation || lifetime.signal.aborted) return;
+      connection.leader = active;
+      if (active) void connect(run);
+      else stopReader();
+    });
+  };
+  if (!navigator.locks) {
+    elect();
+    return true;
+  }
   void navigator.locks
     .request(name, { signal: lifetime.signal }, async () => {
       if (lifetime.signal.aborted || run !== generation) return;
@@ -150,8 +162,7 @@ function shareConnection(run: number): boolean {
     })
     .catch(() => {
       if (run !== generation || lifetime.signal.aborted) return;
-      closeSharedConnection();
-      void connect(run);
+      elect();
     });
   return true;
 }
@@ -200,10 +211,11 @@ async function connect(run: number): Promise<void> {
       return;
     }
     heartbeat();
-    const recovering = attempt > 0 || localTransport !== undefined;
+    const recovering =
+      attempt > 0 || localTransport !== undefined || shared?.leader;
     attempt = 0;
-    // The local stream has no cursor. Its first subscription can also race
-    // the initial GET, so cover that interval just like a reconnect.
+    // There is no replay cursor. Cover writes between the initial GET and
+    // stream admission, including discovery and takeover on LAN origins.
     if (recovering) notify(run);
     if (shared?.leader) shared.channel.postMessage("refresh");
     for await (const event of parseEventStream<UserSseEvent | ResyncSseEvent>(
@@ -221,8 +233,10 @@ async function connect(run: number): Promise<void> {
     // A clean EOF, an interrupted request and a silent stream all retry.
   } finally {
     nextController.abort();
-    if (controller === nextController) controller = null;
-    scheduleReconnect(run);
+    if (controller === nextController) {
+      controller = null;
+      scheduleReconnect(run);
+    }
   }
 }
 

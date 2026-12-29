@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 
-import type { Page } from "@playwright/test";
+import type { Page, Request } from "@playwright/test";
 
 import { expect, test, type BoardFixture } from "@/fixtures/board.js";
 import { appUrl } from "@/helpers/urls.js";
@@ -45,6 +45,41 @@ async function seedThread(
   }
   return { cardId, targetId: ids[0]! };
 }
+
+test("three tabs can open a comment without Web Locks on HTTP/1.1", async ({
+  page,
+  context,
+  board,
+}) => {
+  // Loopback is a secure context in Chromium. A plain HTTP LAN origin lacks
+  // Web Locks, but still supports BroadcastChannel.
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, "locks", { value: undefined });
+  });
+  const streams = new Set<Request>();
+  context.on("request", (request) => {
+    if (request.url().endsWith("/api/v1/users/me/events")) streams.add(request);
+  });
+  context.on("requestfinished", (request) => streams.delete(request));
+  context.on("requestfailed", (request) => streams.delete(request));
+  const { cardId, targetId } = await seedThread(board, 1);
+  await board.open(page);
+  await expect.poll(() => streams.size).toBe(1);
+  const boardUrl = new URL(`board/${board.id}`, appUrl);
+  const second = await context.newPage();
+  await second.goto(boardUrl.href);
+  await expect(second.getByTestId("notifications-bell")).toBeVisible();
+  const third = await context.newPage();
+  boardUrl.searchParams.set("card", cardId);
+  boardUrl.searchParams.set("comment", targetId);
+  await third.goto(boardUrl.href);
+  await expect(third.locator(`[data-comment-id="${targetId}"]`)).toBeVisible();
+  await expect.poll(() => streams.size).toBe(1);
+  await page.close();
+  await expect
+    .poll(() => [...streams].filter((r) => r.frame().page() !== page).length)
+    .toBe(1);
+});
 
 /** Fully within the dialog scroller with a 12 px comfortable margin. */
 async function expectRowInsideScroller(row: ReturnType<Page["locator"]>) {

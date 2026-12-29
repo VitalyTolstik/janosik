@@ -1,9 +1,11 @@
-import type {
-  AgentSessionDto,
-  ApprovalRequestDto,
-  BoardAgentPolicyStateDto,
-  RevertPreviewDto,
-  RunSummaryDto,
+import {
+  workflowDoneColumnIds,
+  type AgentSessionDto,
+  type ApprovalRequestDto,
+  type Board,
+  type BoardAgentPolicyStateDto,
+  type RevertPreviewDto,
+  type RunSummaryDto,
 } from "@janosik/shared";
 import { ClipboardCheck, Undo2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -45,12 +47,14 @@ function isApprovalConflict(error: unknown): boolean {
 
 export function AgentActivity({
   boardId,
+  board,
   initialApproval = null,
 }: {
   boardId: string;
+  board: Pick<Board, "columns" | "workflow"> | undefined;
   initialApproval?: string | null;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { agentControl, activity } = useBoardLive();
   const [revision, refresh] = useState(0);
   const [view, setView] = useState<Activity>();
@@ -182,6 +186,30 @@ export function AgentActivity({
     }
   }
 
+  const columns = board?.columns ?? [];
+  const doneIds = board ? workflowDoneColumnIds(board) : [];
+  const doneTitles = columns
+    .filter(({ id }) => doneIds.includes(id))
+    .map(({ title }) => (lang === "ru" ? `«${title}»` : title));
+  const ruleLabel = doneTitles.length
+    ? t("desktop.agentWork.requireDoneNamed", {
+        columns: new Intl.ListFormat(lang, { type: "disjunction" }).format(
+          doneTitles,
+        ),
+      })
+    : t("desktop.agentWork.requireDone");
+
+  const plan = review?.type === "approval" ? review.value.plan : undefined;
+  const commands = plan?.boardId === boardId ? (plan.commands ?? []) : [];
+  const destinationIds = new Set(
+    commands.flatMap(({ action }) =>
+      action.type === "MOVE_CARD" && typeof action.toColumnId === "string"
+        ? [action.toColumnId]
+        : [],
+    ),
+  );
+  const destinations = columns.filter(({ id }) => destinationIds.has(id));
+
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto" aria-busy={busy}>
       <div className="space-y-4 p-4">
@@ -189,7 +217,7 @@ export function AgentActivity({
           {view && (
             <label className="flex min-w-0 flex-[1_1_15rem] cursor-pointer items-center gap-3 text-ui-body">
               <Switch
-                aria-label={t("desktop.agentWork.requireDone")}
+                aria-label={ruleLabel}
                 disabled={busy}
                 checked={view.policy.effective.requireApprovalFor.includes(
                   "move_to_done",
@@ -213,7 +241,7 @@ export function AgentActivity({
                   });
                 }}
               />
-              {t("desktop.agentWork.requireDone")}
+              <span className="min-w-0 wrap-anywhere">{ruleLabel}</span>
             </label>
           )}
           <Button
@@ -414,6 +442,15 @@ export function AgentActivity({
                   : "desktop.agentWork.error",
               )}
             </RequestProblem>
+          )}
+          {destinations.length > 0 && (
+            <ul className="space-y-1 text-sm">
+              {destinations.map(({ id, title }) => (
+                <li className="wrap-anywhere" key={id}>
+                  {t("agents.approvals.moveDestination", { column: title })}
+                </li>
+              ))}
+            </ul>
           )}
           <pre
             className="max-h-[48vh] overflow-auto whitespace-pre-wrap break-all rounded bg-muted p-3 text-xs"
