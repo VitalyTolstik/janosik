@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.5]
+
+This release includes the fixes listed under 1.1.4. The 1.1.4 and Lite 1.1.2 tags were used for release validation.
+
+### Fixed
+
+- When another session archives the open board, switch to an active board or the empty workspace. Direct links to archived boards still open read-only.
+- Keep the last accepted card title when a later edit is rejected while a timestamp update is pending. This also applies to Janosik Lite 1.1.3.
+- Align the MCP setup examples with the standalone 1.1.1 package.
+
 ## [1.1.4]
 
 ### Fixed
@@ -2183,7 +2193,8 @@ calendar and table views, undo/redo, WIP limits, labels, checklists, links,
 priorities, assignees, due dates, i18n (en/ru) and a NestJS + PostgreSQL
 backend.
 
-[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.1.4...HEAD
+[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.1.5...HEAD
+[1.1.5]: https://github.com/VitalyTolstik/janosik/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/VitalyTolstik/janosik/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/VitalyTolstik/janosik/compare/v1.1.0...v1.1.3
 [1.1.2]: https://github.com/VitalyTolstik/janosik/compare/v1.1.0...v1.1.2

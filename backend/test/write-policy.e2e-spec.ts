@@ -887,7 +887,14 @@ it("checks the entire remapped import once, including a server-created archive c
       .set(auth)
       .set("Idempotency-Key", key)
       .send(envelope);
-  await send(true).expect(201);
+  await send(true).expect(200, {
+    boards: 2,
+    cards: 1,
+    columns: 0,
+    labels: 0,
+    epics: 0,
+    withinLimit: true,
+  });
   expect(policy.creations).toEqual([]);
   policy.denyCreation = true;
   expect((await send().expect(409)).body.code).toBe("probe_creation");

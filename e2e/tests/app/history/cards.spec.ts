@@ -52,6 +52,12 @@ test("keeps the accepted title and retries a refused second edit", async ({
   const card = await board.card(column, "Starting title");
   await board.open(page);
   await openCard(page, "Starting title");
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 60_000));
+  const dialog = cardDialog(page);
+  const title = dialog.getByRole("textbox", { name: "Title" });
+  const updated = dialog.getByTestId("card-dates").getByText(/^Updated /);
+  await expect(updated).toHaveCount(0);
   let firstId: string | undefined;
   let refused = false;
   const commands = `**/api/v1/boards/${board.id}/commands`;
@@ -65,13 +71,14 @@ test("keeps the accepted title and retries a refused second edit", async ({
       expect(firstId).toBeTruthy();
       body.commandId = firstId!;
       refused = true;
+      // The first save's delayed stamp must be visible while the second write
+      // is pending, so its rejection tests rollback with the newer stamp.
+      await expect(updated).toBeVisible();
       await route.continue({ postData: JSON.stringify(body) });
       return;
     }
     await route.continue();
   });
-  const dialog = cardDialog(page);
-  const title = dialog.getByRole("textbox", { name: "Title" });
   const write = (value: string) =>
     page.waitForResponse(
       (response) =>
@@ -81,10 +88,17 @@ test("keeps the accepted title and retries a refused second edit", async ({
   const first = write("Accepted first title");
   await title.fill("Accepted first title");
   await title.press("Tab");
+  // Advance the quiet queue through its 400 ms delay, then hold the stamp
+  // while scheduling the second edit.
+  await page.clock.runFor(400);
   expect((await first).status()).toBe(200);
+  expect((await getBoard(board.api, board.id)).cards[card].title).toBe(
+    "Accepted first title",
+  );
   const second = write("Retryable second title");
   await title.fill("Retryable second title");
   await title.press("Tab");
+  await page.clock.resume();
   expect((await second).status()).toBe(409);
   await expect(title).toHaveValue("Retryable second title");
   await expect(dialog.getByTestId("card-title-conflict-saved")).toHaveText(

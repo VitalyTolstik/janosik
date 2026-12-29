@@ -229,6 +229,7 @@ export const httpReviews = [
       GET,
       read,
       "list",
+      "deletedBoards",
       "searchAcrossBoards",
       "listReady",
       "readyCards",
@@ -280,6 +281,15 @@ export const httpReviews = [
         "Count one cascade by deletion marker.",
       ),
       "remove",
+    ],
+    [
+      POST,
+      operation(
+        "BoardTrashService → BoardWriteService",
+        "Restore the board and its deletion cascade, and journal the restored entities",
+        "Recheck ownership, retention and deletion revision under the board lock.",
+      ),
+      "restoreBoard",
     ],
     [
       POST,
