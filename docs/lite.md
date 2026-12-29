@@ -2,13 +2,22 @@
 
 Use Lite for personal boards on one computer. The desktop app includes its own backend and SQLite database. You can start without Docker, a server account or an AI agent.
 
-Download [Janosik Lite 1.1.1](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.1) for your computer. The installed app is named **Janosik**.
+Download [Janosik Lite 1.1.6](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.6) for your computer. The installed app is named **Janosik**. The window title is **Janosik Lite**.
 
-- Windows x64 — [EXE](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_x64-setup.exe) · [MSI](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_x64_en-US.msi)
-- macOS Apple Silicon — [DMG](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_aarch64.dmg)
-- Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.1/Janosik_1.1.1_amd64.AppImage)
+- Windows x64 — [EXE](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.6/Janosik_1.1.6_x64-setup.exe) · [MSI](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.6/Janosik_1.1.6_x64_en-US.msi)
+- macOS Apple Silicon — [DMG](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.6/Janosik_1.1.6_aarch64.dmg)
+- Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.6/Janosik_1.1.6_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.6/Janosik_1.1.6_amd64.AppImage)
 
 Windows packages are unsigned. The Mac app has an ad hoc signature and is not notarized. Compare the SHA-256 checksum with the file for your platform on the release page.
+
+## Update Lite
+
+1. For each board, choose **Board files → Download a local copy**. Pick a location outside the app profile and make sure the `.janosik` file is there.
+2. Select **Save and quit** in the profile settings. Closing the window can leave Lite running in the tray.
+3. Install the [new version](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.6) for your platform. Reopen Lite and check the board switcher.
+
+If Lite reports an incomplete profile, keep a copy of the original folder
+before restoring a complete backup. A `.janosik` file restores one board.
 
 ## Run from source
 
