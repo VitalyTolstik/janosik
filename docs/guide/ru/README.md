@@ -1,6 +1,6 @@
 # Документация
 
-Janosik 1.1.5 · [English](../en/README.md)
+Janosik 1.1.6 · [English](../en/README.md)
 
 ## MCP и скилл Janosik
 
