@@ -33,12 +33,15 @@ new name and press Enter to save. Escape cancels. A viewer cannot rename a board
 
 ### Archive, restore and delete a board
 
-In the switcher, hover a board you administer and click the archive icon. The
-row asks `Archive?`; confirm with the check mark. Archived boards drop into an
-`Archived` section at the bottom, where an admin can restore them or delete
-them. Deleting is offered only for archived boards and removes the board and
-its cards from the board list; an administrator can restore them during the
-retention period.
+In the switcher, hover over a board you administer and click the archive
+icon. Confirm **Archive?** with the check mark. The board moves to **Archived**
+at the bottom of the list. An administrator can restore or delete it there.
+
+If you own a deleted board, you can get it back during the retention period.
+
+1. Open **Board menu → Data & backups → Recently deleted**. If no board is open or you have view-only access to the current board, choose **My deleted boards** instead.
+2. Find your board and select **Restore**. Items deleted with the board come back with it. Items you deleted earlier stay deleted.
+3. If the board is still archived, open **Archived** in the board switcher and select **Restore board**.
 
 ## Columns
 
