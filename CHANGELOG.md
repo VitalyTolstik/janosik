@@ -12,7 +12,7 @@ This release includes the fixes listed under 1.1.4. The 1.1.4 and Lite 1.1.2 tag
 
 ### Fixed
 
-- When another session archives the open board, switch to an active board or the empty workspace. Direct links to archived boards still open read-only.
+- When another session archives a board, leave its board view and close management dialogs. An open card stays visible in read-only mode, just like a saved link into the archive.
 - Keep the last accepted card title when a later edit is rejected while a timestamp update is pending. This also applies to Janosik Lite 1.1.3.
 - Align the MCP setup examples with the standalone 1.1.1 package.
 
