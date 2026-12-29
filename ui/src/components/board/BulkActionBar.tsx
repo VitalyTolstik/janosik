@@ -14,6 +14,8 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useAuth } from "@/auth/AuthContext";
+import { localTransport } from "@/utils/transport-readiness";
 import {
   EpicOption,
   NewAssignmentEpicDialog,
@@ -162,6 +164,7 @@ export function BulkActionBar() {
   const selection = useCardSelection();
   const { t, tp } = useI18n();
   const toast = useToast();
+  const { user } = useAuth();
   const members = useBoardMembersList(board?.id);
 
   const [busy, setBusy] = useState<{ done: number; total: number } | null>(
@@ -1107,7 +1110,7 @@ export function BulkActionBar() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {members.length > 0 ? (
+          {(localTransport ? user : members.length > 0) ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -1128,62 +1131,89 @@ export function BulkActionBar() {
                 align="end"
                 className="max-h-72 overflow-y-auto"
               >
-                <DropdownMenuLabel>{t("bulk.assignAction")}</DropdownMenuLabel>
-                <DropdownMenuCheckboxItem
-                  checked={
-                    allUnassigned
-                      ? true
-                      : someUnassigned
-                        ? "indeterminate"
-                        : false
-                  }
-                  onCheckedChange={() => void applyAssignee(null)}
-                >
-                  <span className="min-w-0 flex-1 truncate">
-                    {t("bulk.unassign")}
-                  </span>
-                  <span className="sr-only">
-                    {allUnassigned
-                      ? t("bulk.applied")
-                      : someUnassigned
-                        ? t("bulk.partiallyApplied")
-                        : t("bulk.notApplied")}
-                  </span>
-                </DropdownMenuCheckboxItem>
-                <DropdownMenuSeparator />
-                {members.map((member) => {
-                  const name = userLabel(member.displayName, member.email);
-                  const allAssigned =
-                    selectedCards.length > 0 &&
-                    selectedCards.every(
-                      (card) => card.assigneeId === member.userId,
-                    );
-                  const someAssigned = selectedCards.some(
-                    (card) => card.assigneeId === member.userId,
-                  );
-                  return (
+                {localTransport && user ? (
+                  <>
+                    <DropdownMenuItem
+                      disabled={selectedCards.every(
+                        (card) => card.assigneeId === user.id,
+                      )}
+                      onSelect={() => void applyAssignee(user.id)}
+                    >
+                      {t("desktop.take")}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      disabled={allUnassigned}
+                      onSelect={() => void applyAssignee(null)}
+                    >
+                      {t("desktop.unassign")}
+                    </DropdownMenuItem>
+                  </>
+                ) : (
+                  <>
+                    <DropdownMenuLabel>
+                      {t("bulk.assignAction")}
+                    </DropdownMenuLabel>
                     <DropdownMenuCheckboxItem
-                      key={member.userId}
                       checked={
-                        allAssigned
+                        allUnassigned
                           ? true
-                          : someAssigned
+                          : someUnassigned
                             ? "indeterminate"
                             : false
                       }
-                      onCheckedChange={() => void applyAssignee(member.userId)}
+                      onCheckedChange={() => void applyAssignee(null)}
                     >
-                      <span className="min-w-0 flex-1 truncate">{name}</span>
+                      <span className="min-w-0 flex-1 truncate">
+                        {t("bulk.unassign")}
+                      </span>
                       <span className="sr-only">
-                        {allAssigned
+                        {allUnassigned
                           ? t("bulk.applied")
-                          : someAssigned
+                          : someUnassigned
                             ? t("bulk.partiallyApplied")
                             : t("bulk.notApplied")}
                       </span>
                     </DropdownMenuCheckboxItem>
-                  );
-                })}
+                    <DropdownMenuSeparator />
+                    {members.map((member) => {
+                      const name = userLabel(member.displayName, member.email);
+                      const allAssigned =
+                        selectedCards.length > 0 &&
+                        selectedCards.every(
+                          (card) => card.assigneeId === member.userId,
+                        );
+                      const someAssigned = selectedCards.some(
+                        (card) => card.assigneeId === member.userId,
+                      );
+                      return (
+                        <DropdownMenuCheckboxItem
+                          key={member.userId}
+                          checked={
+                            allAssigned
+                              ? true
+                              : someAssigned
+                                ? "indeterminate"
+                                : false
+                          }
+                          onCheckedChange={() =>
+                            void applyAssignee(member.userId)
+                          }
+                        >
+                          <span className="min-w-0 flex-1 truncate">
+                            {name}
+                          </span>
+                          <span className="sr-only">
+                            {allAssigned
+                              ? t("bulk.applied")
+                              : someAssigned
+                                ? t("bulk.partiallyApplied")
+                                : t("bulk.notApplied")}
+                          </span>
+                        </DropdownMenuCheckboxItem>
+                      );
+                    })}
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           ) : null}

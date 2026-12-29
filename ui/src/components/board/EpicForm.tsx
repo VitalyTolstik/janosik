@@ -10,6 +10,7 @@ import {
 } from "react";
 import { LIMITS, type BoardMemberDto, type Epic } from "@janosik/shared";
 
+import { localTransport } from "@/utils/transport-readiness";
 import { CardDescriptionSkeleton } from "@/components/board/CardSectionSkeleton";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar-lazy";
@@ -217,7 +218,7 @@ export function EpicForm({
       // markers, so the stored value gets the same hard limit as before.
       description:
         description.trim().slice(0, LIMITS.epicDescription) || undefined,
-      ownerId: activeOwner || undefined,
+      ownerId: localTransport ? epic?.ownerId : activeOwner || undefined,
       startDate,
       dueDate,
       ...(allowFirstSubtask && firstSubtask.trim()
@@ -271,20 +272,26 @@ export function EpicForm({
         </Suspense>
       </div>
 
-      <div className="grid min-w-0 gap-3 sm:grid-cols-2">
-        <div className="min-w-0 space-y-1">
-          <span className="block text-ui-label font-medium text-muted-foreground">
-            {t("epic.owner")}
-          </span>
-          <SelectField
-            value={activeOwner}
-            options={ownerOptions}
-            ariaLabel={t("epic.owner")}
-            testId="epic-form-owner"
-            className="max-[1025px]:h-11"
-            onChange={setOwnerId}
-          />
-        </div>
+      <div
+        className={
+          localTransport ? "min-w-0" : "grid min-w-0 gap-3 sm:grid-cols-2"
+        }
+      >
+        {!localTransport && (
+          <div className="min-w-0 space-y-1">
+            <span className="block text-ui-label font-medium text-muted-foreground">
+              {t("epic.owner")}
+            </span>
+            <SelectField
+              value={activeOwner}
+              options={ownerOptions}
+              ariaLabel={t("epic.owner")}
+              testId="epic-form-owner"
+              className="max-[1025px]:h-11"
+              onChange={setOwnerId}
+            />
+          </div>
+        )}
         <div className="grid min-w-0 grid-cols-2 gap-2">
           <EpicDateField
             label={t("epic.start")}

@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { Board } from "@janosik/shared";
 
+import { localTransport } from "@/utils/transport-readiness";
 import { EpicDot } from "@/components/board/EpicAssignmentParts";
 import { Button } from "@/components/ui/button";
 import {
@@ -109,21 +110,23 @@ function EpicListRow({
             </span>
           </span>
         </span>
-        <span className="flex min-w-0 max-w-24 shrink-0 items-center gap-1 text-ui-micro text-muted-foreground">
-          {owner ? (
-            <UserAvatar
-              userId={owner.userId}
-              displayName={owner.displayName}
-              email={owner.email}
-              color={owner.avatarColor}
-              avatarPath={owner.avatarPath}
-              className="size-4 shrink-0 text-[8px]"
-            />
-          ) : null}
-          <span className="truncate" title={ownerName}>
-            {ownerName}
+        {!localTransport && (
+          <span className="flex min-w-0 max-w-24 shrink-0 items-center gap-1 text-ui-micro text-muted-foreground">
+            {owner ? (
+              <UserAvatar
+                userId={owner.userId}
+                displayName={owner.displayName}
+                email={owner.email}
+                color={owner.avatarColor}
+                avatarPath={owner.avatarPath}
+                className="size-4 shrink-0 text-[8px]"
+              />
+            ) : null}
+            <span className="truncate" title={ownerName}>
+              {ownerName}
+            </span>
           </span>
-        </span>
+        )}
         {entry.epic.status === "completed" && entry.done < entry.total ? (
           <span
             className="shrink-0 rounded-full bg-warning/15 px-1.5 text-ui-micro font-semibold tabular-nums text-(--chip-warning)"

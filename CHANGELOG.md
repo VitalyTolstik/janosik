@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [Lite 1.1.62]
+
+### Changed
+
+- Take a card for yourself or unassign it from the board, card details, context menu or bulk actions. Personal filters show your cards and unassigned cards. Existing table preferences are preserved.
+- Lite hides team-only controls for epic ownership, mentions, presence and transition roles. Review imported members-only rules explicitly before allowing moves.
+- Copy a card or epic key directly. The menu still offers the internal link for use within Lite.
+
+### Fixed
+
+- Open approvals from the inbox and identify agent reservations by session when available.
+- Clarify local saved views and recovery in English and Russian. This desktop patch requires no server update.
+
 ## [1.1.61]
 
 ### Fixed
@@ -2224,6 +2237,7 @@ priorities, assignees, due dates, i18n (en/ru) and a NestJS + PostgreSQL
 backend.
 
 [Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.1.61...HEAD
+[Lite 1.1.62]: https://github.com/VitalyTolstik/janosik/compare/desktop-v1.1.61...desktop-v1.1.62
 [1.1.61]: https://github.com/VitalyTolstik/janosik/compare/v1.1.6...v1.1.61
 [1.1.6]: https://github.com/VitalyTolstik/janosik/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/VitalyTolstik/janosik/compare/v1.1.4...v1.1.5

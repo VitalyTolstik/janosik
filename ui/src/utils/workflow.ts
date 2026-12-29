@@ -1,6 +1,8 @@
 import {
   evaluateCardTransition,
   evaluateTransition,
+  transitionRoles,
+  type WorkflowTransition,
   isColumnFull,
   LIMITS,
   type Board,
@@ -10,7 +12,15 @@ import {
   type Column,
   type WorkflowCondition,
 } from "@janosik/shared";
+import { localTransport } from "@/utils/transport-readiness";
 import type { MessageKey } from "@/i18n";
+
+/** Only an explicit edit can relax a role restriction from a team board. */
+export function isTeamOnlyRule(
+  rule?: Pick<WorkflowTransition, "allowedRoles">,
+) {
+  return !!localTransport && !!rule && !transitionRoles(rule).includes("ADMIN");
+}
 
 type Translate = (
   key: MessageKey,

@@ -11,6 +11,7 @@ import { afterAll, afterEach, expect, it, onTestFinished, vi } from "vitest";
 import {
   LIMITS,
   mentionHref,
+  mentionMarkdown,
   type AttentionNotificationDto,
   type CommentDto,
 } from "@janosik/shared";
@@ -662,10 +663,11 @@ it("retries the same mention after a lost response and reads the saved edit and 
     "textbox",
   );
   input.focus();
-  fireEvent.keyDown(input, { key: "@" });
-  const owner = await screen.findByTestId("mention-option-user-1");
-  expect(screen.getAllByRole("option")).toHaveLength(1);
-  fireEvent.click(owner);
+  expect(fireEvent.keyDown(input, { key: "@" })).toBe(true);
+  expect(screen.queryByTestId("mention-option-user-1")).toBeNull();
+  // Pasted mentions from existing comments must survive retries and edits.
+  const text = "@note " + mentionMarkdown("Owner", "user-1");
+  fireEvent.change(input, { target: { value: text } });
   expect((input as HTMLInputElement).value).toContain(mentionHref("user-1"));
   fireEvent.click(dialog.getByTestId("comment-send"));
   await waitFor(() => expect(dialog.getByTestId("comment-send")).toBeEnabled());
@@ -681,7 +683,7 @@ it("retries the same mention after a lost response and reads the saved edit and 
   });
   expect(commands[0]).toBeTruthy();
   expect(commands[1]).toBe(commands[0]);
-  expect(saved?.text).toContain(mentionHref("user-1"));
+  expect(saved?.text).toBe(text);
   // The original commit's delayed frame arrives after the idempotent retry.
   act(() => publishActivity(server, "comment_added", saved!.id, "added"));
   await waitFor(() => expect(summaries).toBeGreaterThan(1));

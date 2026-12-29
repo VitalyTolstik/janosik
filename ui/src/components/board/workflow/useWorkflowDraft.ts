@@ -13,6 +13,7 @@ import {
   type WorkflowTransition,
 } from "@janosik/shared";
 
+import { isTeamOnlyRule } from "@/utils/workflow";
 import { useI18n } from "@/i18n";
 import { createId } from "@/utils/id";
 
@@ -326,7 +327,7 @@ export function useWorkflowDraft({
       if (existing) {
         // The row hint promises one click for a disabled edge: bring it back
         // instead of forcing a trip through the inspector.
-        if (existing.enabled === false) {
+        if (existing.enabled === false && !isTeamOnlyRule(existing)) {
           updateTransition(existing.id, { enabled: true });
         }
         selectTransition(existing.id);

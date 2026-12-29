@@ -1,3 +1,4 @@
+import { localTransport } from "@/utils/transport-readiness";
 import { cn } from "@/lib/utils";
 import type { Card } from "@janosik/shared";
 import { cardChecklistProgress } from "@/store/read-model";
@@ -128,9 +129,8 @@ export function readStoredColumns(): OptionalColumn[] {
   } catch {
     /* storage unavailable — the defaults apply */
   }
-  // Default set (owner's call): the assignee column is always on until
-  // the user builds their own column set.
-  return ["assignee"];
+  // Only new views get the personal default. Even an empty saved list wins.
+  return localTransport ? [] : ["assignee"];
 }
 
 export function writeStoredColumns(columns: OptionalColumn[]): void {

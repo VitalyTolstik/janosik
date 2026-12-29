@@ -242,3 +242,71 @@ it("can open workflow settings over the agents panel", async () => {
   fireEvent.click(screen.getByTestId("workflow-close"));
   expect(screen.getByText("Agent list")).toBeVisible();
 });
+
+it("keeps conditions but never offers team roles for new Lite rules", async () => {
+  await openDesktop();
+  editWorkflow();
+  expect(screen.queryByTestId("workflow-role-MEMBER")).toBeNull();
+  expect(
+    screen.getByTestId("workflow-condition-requireAssignee"),
+  ).toBeEnabled();
+});
+
+it.each(["allow", "disable"] as const)(
+  "requires a deliberate choice for a legacy members-only transition (%s)",
+  async (choice) => {
+    const server = await openDesktop("ADMIN", {
+      schemaVersion: WORKFLOW_SCHEMA_VERSION,
+      enabled: true,
+      doneColumnIds: [],
+      transitions: [
+        {
+          id: "old",
+          fromColumnId: "backlog",
+          toColumnId: "doing",
+          allowedRoles: ["MEMBER"],
+          conditions: ["requireAssignee"],
+        },
+        { id: "back", fromColumnId: "doing", toColumnId: "backlog" },
+      ],
+    });
+    fireEvent.click(screen.getByTestId("board-settings-trigger"));
+    expect(screen.getByTestId("workflow-save")).toBeDisabled();
+    expect(screen.queryByTestId("workflow-role-ADMIN")).toBeNull();
+    fireEvent.click(screen.getByTestId("workflow-legacy-" + choice));
+    fireEvent.click(screen.getByTestId("workflow-save"));
+    await waitFor(() => expect(server.seqOf("b-1")).toBe(1));
+    const saved = server.boards.get("b-1")!.workflow!.transitions[0];
+    expect(saved.conditions).toEqual(["requireAssignee"]);
+    expect(saved.allowedRoles).toEqual(
+      choice === "allow" ? ["ADMIN"] : ["MEMBER"],
+    );
+    expect(saved.enabled !== false).toBe(choice === "allow");
+  },
+);
+
+it("keeps enforcement on when a user disables the last restricted rule", async () => {
+  const server = await openDesktop("ADMIN", {
+    schemaVersion: WORKFLOW_SCHEMA_VERSION,
+    enabled: true,
+    doneColumnIds: [],
+    transitions: [
+      {
+        id: "old",
+        fromColumnId: "backlog",
+        toColumnId: "doing",
+        allowedRoles: ["MEMBER"],
+      },
+    ],
+  });
+  fireEvent.click(screen.getByTestId("board-settings-trigger"));
+  fireEvent.click(screen.getByTestId("workflow-legacy-disable"));
+  expect(screen.getByTestId("workflow-save")).toBeDisabled();
+  expect(screen.getByTestId("workflow-enabled")).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  expect(server.seqOf("b-1")).toBe(0);
+  fireEvent.click(screen.getByTestId("workflow-enabled"));
+  expect(screen.getByTestId("workflow-save")).toBeEnabled();
+});

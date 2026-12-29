@@ -8,11 +8,13 @@ import {
 } from "lucide-react";
 import type { WorkflowRole } from "@janosik/shared";
 
+import { localTransport } from "@/utils/transport-readiness";
 import { SelectField } from "@/components/ui/select-field";
 import { Switch } from "@/components/ui/switch";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { workflowBlockReason } from "@/utils/workflow";
+import { Button } from "@/components/ui/button";
+import { isTeamOnlyRule, workflowBlockReason } from "@/utils/workflow";
 import { ColumnDot, GlobalMark, WorkflowCheck, columnAccent } from "./parts";
 import type { WorkflowDraftController } from "./useWorkflowDraft";
 
@@ -70,8 +72,12 @@ export function TransitionInspector({
   const toIndex = toColumn
     ? columns.findIndex((column) => column.id === toColumn.id)
     : -1;
+  const teamOnly = isTeamOnlyRule(selected);
   const active =
-    cleanDraft.enabled && selected !== undefined && selected.enabled !== false;
+    !teamOnly &&
+    cleanDraft.enabled &&
+    selected !== undefined &&
+    selected.enabled !== false;
   const reason =
     selected && previewCard && previewFrom && toColumn
       ? workflowBlockReason(
@@ -112,11 +118,13 @@ export function TransitionInspector({
               ) : (
                 <Lock className="h-3 w-3" aria-hidden />
               )}
-              {active
-                ? t("workflow.ruleActive")
-                : selected.enabled === false
-                  ? t("workflow.ruleInactive")
-                  : t("workflow.disabled")}
+              {teamOnly && selected.enabled !== false
+                ? t("desktop.legacyRuleShort")
+                : active
+                  ? t("workflow.ruleActive")
+                  : selected.enabled === false
+                    ? t("workflow.ruleInactive")
+                    : t("workflow.disabled")}
             </span>
           ) : null}
           {selected ? (
@@ -220,28 +228,69 @@ export function TransitionInspector({
               </label>
             ) : null}
 
-            <fieldset className="min-w-0">
-              <legend className="mb-1.5 text-ui-meta leading-4 text-muted-foreground">
-                {t("workflow.roles")}
-              </legend>
-              <div className="flex flex-wrap gap-1.5">
-                {ROLES.map((entry) => {
-                  const label = t(`workflow.role.${entry}`);
-                  return (
-                    <WorkflowCheck
-                      key={entry}
-                      checked={(selected.allowedRoles ?? ROLES).includes(entry)}
+            {teamOnly ? (
+              <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-2.5 text-ui-label">
+                <p>{t("desktop.legacyRule")}</p>
+                {cleanDraft.enabled && controller.enabledCount === 0 && (
+                  <p>{t("desktop.lastTransition")}</p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!canEdit}
+                    data-testid={`${testIdPrefix}-legacy-allow`}
+                    onClick={() =>
+                      updateTransition(selected.id, {
+                        allowedRoles: ["ADMIN"],
+                        enabled: true,
+                      })
+                    }
+                  >
+                    {t("desktop.enableRule")}
+                  </Button>
+                  {selected.enabled !== false && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
                       disabled={!canEdit}
-                      ariaLabel={label}
-                      testId={`${testIdPrefix}-role-${entry}`}
-                      onCheckedChange={() => toggleRole(selected, entry)}
+                      data-testid={`${testIdPrefix}-legacy-disable`}
+                      onClick={() => setTransitionEnabled(selected.id, false)}
                     >
-                      {label}
-                    </WorkflowCheck>
-                  );
-                })}
+                      {t("desktop.disableRule")}
+                    </Button>
+                  )}
+                </div>
               </div>
-            </fieldset>
+            ) : (
+              !localTransport && (
+                <fieldset className="min-w-0">
+                  <legend className="mb-1.5 text-ui-meta leading-4 text-muted-foreground">
+                    {t("workflow.roles")}
+                  </legend>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ROLES.map((entry) => {
+                      const label = t(`workflow.role.${entry}`);
+                      return (
+                        <WorkflowCheck
+                          key={entry}
+                          checked={(selected.allowedRoles ?? ROLES).includes(
+                            entry,
+                          )}
+                          disabled={!canEdit}
+                          ariaLabel={label}
+                          testId={`${testIdPrefix}-role-${entry}`}
+                          onCheckedChange={() => toggleRole(selected, entry)}
+                        >
+                          {label}
+                        </WorkflowCheck>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              )
+            )}
 
             <fieldset className="min-w-0">
               <legend className="mb-1.5 text-ui-meta leading-4 text-muted-foreground">
@@ -276,7 +325,7 @@ export function TransitionInspector({
               </div>
             </fieldset>
 
-            {selected.fromColumnId !== null ? (
+            {!teamOnly && selected.fromColumnId !== null ? (
               <div className="flex items-start gap-2 border-t border-border/60 pt-2.5">
                 <WorkflowCheck
                   checked={reverseOf(selected) !== undefined}
@@ -298,26 +347,28 @@ export function TransitionInspector({
               </div>
             ) : null}
 
-            <div className="flex items-center justify-between gap-2.5 border-t border-border/60 pt-2.5">
-              <span className="min-w-0">
-                <span className="block text-ui-body leading-[1.35]">
-                  {t("workflow.enabledShort")}
+            {!teamOnly && (
+              <div className="flex items-center justify-between gap-2.5 border-t border-border/60 pt-2.5">
+                <span className="min-w-0">
+                  <span className="block text-ui-body leading-[1.35]">
+                    {t("workflow.enabledShort")}
+                  </span>
+                  <span className="mt-px block text-ui-meta leading-[1.4] text-muted-foreground">
+                    {t("workflow.enabledHintShort")}
+                  </span>
                 </span>
-                <span className="mt-px block text-ui-meta leading-[1.4] text-muted-foreground">
-                  {t("workflow.enabledHintShort")}
-                </span>
-              </span>
-              <Switch
-                checked={selected.enabled !== false}
-                disabled={!canEdit}
-                aria-label={t("workflow.transitionEnabled")}
-                data-testid={`${testIdPrefix}-transition-enabled`}
-                className="max-lg:before:absolute max-lg:before:-inset-[13px] max-lg:before:rounded-full max-lg:before:content-['']"
-                onCheckedChange={(checked) =>
-                  setTransitionEnabled(selected.id, checked)
-                }
-              />
-            </div>
+                <Switch
+                  checked={selected.enabled !== false}
+                  disabled={!canEdit}
+                  aria-label={t("workflow.transitionEnabled")}
+                  data-testid={`${testIdPrefix}-transition-enabled`}
+                  className="max-lg:before:absolute max-lg:before:-inset-[13px] max-lg:before:rounded-full max-lg:before:content-['']"
+                  onCheckedChange={(checked) =>
+                    setTransitionEnabled(selected.id, checked)
+                  }
+                />
+              </div>
+            )}
 
             <div className="rounded-md border border-border/75 bg-card/50 px-2.5 py-2">
               <div className="flex items-center justify-between gap-2">

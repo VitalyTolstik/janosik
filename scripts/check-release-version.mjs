@@ -1,4 +1,6 @@
+import console from "node:console";
 import { readFileSync } from "node:fs";
+import process from "node:process";
 
 const pkg = JSON.parse(readFileSync("package.json", "utf8"));
 const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
@@ -30,8 +32,28 @@ if (lock.version !== version || lock.packages?.[""]?.version !== version) {
   throw new Error("Root package-lock.json versions must match package.json.");
 }
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
-if (read("src-tauri/tauri.conf.json").version !== version) {
-  throw new Error("Lite version must match the root package.json version.");
+// Desktop tags can ship independently of the server workspaces. Check the
+// native package, not arbitrary dependencies with the same version string.
+const lite = read("src-tauri/tauri.conf.json").version;
+const liteTag = process.env.DESKTOP_RELEASE_TAG;
+function desktopVersion(file, section) {
+  const block = readFileSync(file, "utf8")
+    .split(section)
+    .slice(1)
+    .map((part) => part.split(/^\[/m, 1)[0])
+    .find((part) => /^name\s*=\s*"janosik-desktop"\s*$/m.test(part));
+  return block?.match(/^version\s*=\s*"([^"]+)"\s*$/m)?.[1];
+}
+if (
+  !validRelease(lite) ||
+  lite.includes("-") ||
+  desktopVersion("src-tauri/Cargo.toml", /^\[package\]\s*$/m) !== lite ||
+  desktopVersion("src-tauri/Cargo.lock", /^\[\[package\]\]\s*$/m) !== lite ||
+  (liteTag && liteTag !== "desktop-v" + lite)
+) {
+  throw new Error(
+    "Lite version must agree across Tauri, Cargo, Cargo.lock and the desktop tag.",
+  );
 }
 const mcp = read("mcp/package.json");
 const registry = read("mcp/server.json");
@@ -71,4 +93,5 @@ if (tag && tag !== `v${version}`) {
     `Release tag ${tag} does not match package.json version ${version}.`,
   );
 }
+console.log("Lite version verified:", lite);
 console.log(`Release version verified: ${version}${tag ? ` (${tag})` : ""}`);

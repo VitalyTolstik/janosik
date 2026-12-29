@@ -1221,7 +1221,11 @@ function ApprovalNote({ onNavigate }: { onNavigate: () => void }) {
         </p>
         <p className="mt-0.5">{t("notifications.inbox.approvalsBody")}</p>
         <Link
-          to={routes.agents}
+          to={
+            localTransport
+              ? routes.agents + "?section=attention"
+              : routes.agents
+          }
           onClick={onNavigate}
           className="mt-1 inline-flex items-center gap-1 font-semibold text-(--tab-text) underline-offset-2 hover:underline"
         >

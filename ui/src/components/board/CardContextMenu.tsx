@@ -15,6 +15,7 @@ import {
   CalendarClock,
   Check,
   CircleUserRound,
+  Copy,
   CopyPlus,
   Diamond,
   Link2,
@@ -281,6 +282,7 @@ function CardContextMenuBody({
   const { t } = useI18n();
   const toast = useToast();
   const { board } = useBoardState();
+  const { user } = useAuth();
   const { role } = useBoardAccess();
   const {
     dispatch,
@@ -304,10 +306,11 @@ function CardContextMenuBody({
 
   const card = board?.cards[cardId];
   const copy = useCallback(
-    (value: string) => {
+    (value: string, key = false) => {
       void copyText(value).then((ok) => {
-        if (ok) toast.success(t("card.linkCopied"));
-        else toast.error(t("card.linkCopyError"));
+        if (ok) toast.success(t(key ? "desktop.keyCopied" : "card.linkCopied"));
+        else
+          toast.error(t(key ? "desktop.keyCopyError" : "card.linkCopyError"));
       });
     },
     [toast, t],
@@ -418,11 +421,25 @@ function CardContextMenuBody({
             priority={card.priority}
             onPick={(priority) => setCardPriority(cardId, priority)}
           />
-          <AssigneeSub
-            boardId={boardId}
-            assigneeId={card.assigneeId}
-            onPick={(userId) => setCardAssign(cardId, userId)}
-          />
+          {localTransport ? (
+            <ContextMenuItem
+              data-testid="ctx-personal-assignment"
+              disabled={!user}
+              onClick={() => {
+                if (user)
+                  setCardAssign(cardId, card.assigneeId ? null : user.id);
+              }}
+            >
+              <UserRound />
+              {t(card.assigneeId ? "desktop.unassign" : "desktop.take")}
+            </ContextMenuItem>
+          ) : (
+            <AssigneeSub
+              boardId={boardId}
+              assigneeId={card.assigneeId}
+              onPick={(userId) => setCardAssign(cardId, userId)}
+            />
+          )}
           <ContextMenuSub>
             <ContextMenuSubTrigger
               className="max-lg:min-h-11"
@@ -583,6 +600,17 @@ function CardContextMenuBody({
       ) : null}
 
       <ContextMenuSeparator />
+      {localTransport && card.issueKey && (
+        <ContextMenuItem
+          data-testid="ctx-copy-key"
+          onClick={() => {
+            if (card.issueKey) copy(card.issueKey, true);
+          }}
+        >
+          <Copy />
+          {t("desktop.copyKey")}
+        </ContextMenuItem>
+      )}
       <ContextMenuItem
         onClick={() =>
           copy(appShareUrl(cardPath(boardId, card.id, card.issueKey)))
@@ -591,7 +619,7 @@ function CardContextMenuBody({
       >
         {/* Jira-style: the chain link is tilted, not horizontal. */}
         <Link2 className="-rotate-45" />
-        {t("card.copyLink")}
+        {t(localTransport ? "desktop.copyInternalLink" : "card.copyLink")}
       </ContextMenuItem>
       {!localTransport && (
         <ContextMenuItem

@@ -4,6 +4,7 @@ import type { Column, WorkflowTransition } from "@janosik/shared";
 
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { isTeamOnlyRule } from "@/utils/workflow";
 import { Switch } from "@/components/ui/switch";
 import {
   ColumnDot,
@@ -79,7 +80,7 @@ export function TransitionList({
       );
       if (!column || !transition) return;
       event.preventDefault();
-      if (event.key === " ") {
+      if (event.key === " " && !isTeamOnlyRule(transition)) {
         onToggle(transition.id, transition.enabled === false);
       } else {
         onSelect(transition.id);
@@ -138,7 +139,8 @@ export function TransitionList({
           );
           const conditions = formatConditions(transition?.conditions ?? [], t);
           const summary = transition
-            ? `${roles}${conditions ? ` · ${conditions}` : ""}`
+            ? [roles, conditions].filter(Boolean).join(" · ") ||
+              (enabled ? t("workflow.allowed") : "")
             : t("workflow.forbidden");
           return (
             <div
@@ -195,7 +197,8 @@ export function TransitionList({
                       {summary}
                       {transition.enabled === false ? (
                         <span className="ml-1 text-(--chip-warning)">
-                          · {t("workflow.ruleDisabled")}
+                          {summary && "· "}
+                          {t("workflow.ruleDisabled")}
                         </span>
                       ) : null}
                     </>
@@ -211,7 +214,9 @@ export function TransitionList({
               {transition ? (
                 <Switch
                   checked={enabled}
-                  disabled={!canEdit}
+                  disabled={
+                    !canEdit || (isTeamOnlyRule(transition) && !enabled)
+                  }
                   aria-label={t("workflow.toggleRule", {
                     column: column.title,
                   })}
