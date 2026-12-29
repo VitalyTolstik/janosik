@@ -15,6 +15,28 @@ mod window;
 
 use tauri::Manager;
 
+fn profile_open_error(error: &profile::ProfileError, lang: &str) -> String {
+    use profile::ProfileError;
+
+    let startup = |en, ru| locale::startup_in_language(lang, en, ru);
+    let message = match error {
+        ProfileError::Incomplete => startup(
+            "The local profile is incomplete. Keep a copy of the original profile, then restore it from a complete backup.",
+            "Локальный профиль неполный. Сохраните копию исходного профиля, затем восстановите его из полной резервной копии.",
+        ),
+        ProfileError::MissingOriginal => startup(
+            "An original attachment is missing. Recover the missing file in your profile or restore from an intact backup before retrying.",
+            "Отсутствует исходный файл вложения. Верните файл в профиль или восстановите данные из полной резервной копии и повторите попытку.",
+        ),
+        ProfileError::DraftUnavailable => startup(
+            "Could not safely transfer editor-drafts.json. Check that the previous profile and its regular draft file are accessible. The previous profile was kept.",
+            "Не удалось безопасно перенести editor-drafts.json. Проверьте доступ к прежнему профилю и файлу черновиков. Прежний профиль сохранён.",
+        ),
+        _ => startup("Could not open the local profile.", "Не удалось открыть локальный профиль."),
+    };
+    format!("{message} ({error})")
+}
+
 async fn start<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     root: &std::path::Path,
@@ -34,20 +56,7 @@ async fn start<R: tauri::Runtime>(
     };
     let profile = profile::Profile::open(root)
         .await
-        .map_err(|e| {
-            let message = match e {
-                profile::ProfileError::MissingOriginal => startup(
-                    "An original attachment is missing. Recover the missing file in your profile or restore from an intact backup before retrying.",
-                    "Отсутствует исходный файл вложения. Верните файл в профиль или восстановите данные из полной резервной копии и повторите попытку.",
-                ),
-                profile::ProfileError::DraftUnavailable => startup(
-                    "Could not safely transfer editor-drafts.json. Check that the previous profile and its regular draft file are accessible. The previous profile was kept.",
-                    "Не удалось безопасно перенести editor-drafts.json. Проверьте доступ к прежнему профилю и файлу черновиков. Прежний профиль сохранён.",
-                ),
-                _ => startup("Could not open the local profile.", "Не удалось открыть локальный профиль."),
-            };
-            format!("{message} ({e})")
-        })?;
+        .map_err(|error| profile_open_error(&error, locale::system_language()))?;
     let profile = std::sync::Arc::new(profile);
     let server = api::serve_profile(listener, profile.clone())
         .await

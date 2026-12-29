@@ -30,6 +30,7 @@ import {
   useState,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { AddColumnControl } from "@/components/board/AddColumnControl";
 import { CardItem } from "@/components/board/CardItem";
@@ -87,6 +88,48 @@ type ColumnDraft = {
 };
 
 type Draft = CardDraft | ColumnDraft;
+
+type CollisionFrame = Parameters<CollisionDetection>[0];
+
+// A fast drag can cross the activation threshold on its only mousemove.
+// Commit activation once so dnd-kit has an active sensor on mouseup. Keep
+// subsequent pointer moves batched, including long drags on large boards.
+class BoardMouseSensor extends MouseSensor {
+  constructor(props: ConstructorParameters<typeof MouseSensor>[0]) {
+    super({
+      ...props,
+      onStart: (coordinates) => flushSync(() => props.onStart(coordinates)),
+    });
+  }
+}
+
+// A mouse move and release can share a frame. In that case dnd-kit still
+// reports the previous card in `over`. Reuse the board's collision rules
+// with the final pointer, including the translated overlay for closestCenter.
+function mouseDrop(
+  frame: CollisionFrame | null,
+  release: CollisionFrame["pointerCoordinates"],
+  detect: CollisionDetection,
+) {
+  if (!frame?.pointerCoordinates || !release) return;
+  const dx = release.x - frame.pointerCoordinates.x;
+  const dy = release.y - frame.pointerCoordinates.y;
+  if (dx === 0 && dy === 0) return;
+  const rect = frame.collisionRect;
+  const collisionRect = {
+    width: rect.width,
+    height: rect.height,
+    left: rect.left + dx,
+    right: rect.right + dx,
+    top: rect.top + dy,
+    bottom: rect.bottom + dy,
+  };
+  const args = { ...frame, pointerCoordinates: release, collisionRect };
+  if (!pointerWithin(args).length) return;
+  const id = getFirstCollision(detect(args), "id");
+  if (id == null) return;
+  return { id, rect: frame.droppableRects.get(id), top: collisionRect.top };
+}
 
 /**
  * Keyboard drag starts on Space only: dnd-kit's default also starts it on
@@ -247,7 +290,13 @@ export function DndBoard({
   // Ref mirror so event handlers always read the latest draft (state updates
   // are async across events).
   const draftRef = useRef<Draft | null>(null);
+  const mouseFrame = useRef<CollisionFrame | null>(null);
+  const mouseRelease = useRef<CollisionFrame["pointerCoordinates"]>(null);
   const updateDraft = useCallback((next: Draft | null) => {
+    if (!next) {
+      mouseFrame.current = null;
+      mouseRelease.current = null;
+    }
     draftRef.current = next;
     setDraftState(next);
   }, []);
@@ -309,6 +358,7 @@ export function DndBoard({
       }
 
       const pointer = args.pointerCoordinates;
+      if (current?.mode === "card" && pointer) mouseFrame.current = args;
       const visiblePointerHits = pointerWithin(args).filter(({ id }) => {
         if (typeof id !== "number" || !pointer) return true;
         const data = args.droppableContainers.find((c) => c.id === id)?.data
@@ -402,7 +452,7 @@ export function DndBoard({
   // the PointerSensor handles both but lets a scroll gesture and a drag
   // fight over the same pointer on phones, which is what broke touch drag.
   const sensors = useSensors(
-    useSensor(MouseSensor, MOUSE_SENSOR_OPTIONS),
+    useSensor(BoardMouseSensor, MOUSE_SENSOR_OPTIONS),
     useSensor(TouchSensor, TOUCH_SENSOR_OPTIONS),
     useSensor(KeyboardSensor, KEYBOARD_SENSOR_OPTIONS),
   );
@@ -559,6 +609,11 @@ export function DndBoard({
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
       const current = draftRef.current;
+      const release = mouseDrop(
+        mouseFrame.current,
+        mouseRelease.current,
+        collisionDetectionStrategy,
+      );
       updateDraft(null);
       if (!current || !board) return;
 
@@ -582,10 +637,9 @@ export function DndBoard({
       // firing while `over` stays the same card, so the draft alone can be
       // one slot stale — dragEnd's arrayMove fixes exactly that.
       const cols = current.columns;
+      const targetId = release?.id ?? event.over?.id;
       const overId =
-        event.over?.id === BACKLOG_BODY_DROP_ID
-          ? backlogColumnId
-          : event.over?.id;
+        targetId === BACKLOG_BODY_DROP_ID ? backlogColumnId : targetId;
       if (overId === undefined) return; // No valid target; discard the draft.
       const epicTarget =
         typeof overId === "number" ? epicDrops.get(overId) : undefined;
@@ -770,12 +824,10 @@ export function DndBoard({
 
       // The pointer crossed into another column without dragOver committing
       // it (very fast flick). Insert with the canonical below-modifier.
-      const translated = event.active.rect.current.translated;
-      const overRect = event.over?.rect;
+      const top = release?.top ?? event.active.rect.current.translated?.top;
+      const overRect = release ? release.rect : event.over?.rect;
       const insertAfter =
-        translated != null &&
-        overRect != null &&
-        translated.top > overRect.top + overRect.height;
+        top != null && overRect != null && top > overRect.top + overRect.height;
       const overItems = cols[overContainer];
       const targetIndex = Object.hasOwn(cols, overId)
         ? overItems.length
@@ -796,6 +848,7 @@ export function DndBoard({
       board,
       moveCard,
       moveColumn,
+      collisionDetectionStrategy,
       updateDraft,
       toast,
       t,
@@ -1001,6 +1054,11 @@ export function DndBoard({
     >
       <div
         data-workspace-scroll="columns"
+        onMouseUpCapture={(event) => {
+          if (event.button === 0 && mouseFrame.current) {
+            mouseRelease.current = { x: event.clientX, y: event.clientY };
+          }
+        }}
         onPointerDownCapture={() => {
           draggedPointer.current = false;
         }}

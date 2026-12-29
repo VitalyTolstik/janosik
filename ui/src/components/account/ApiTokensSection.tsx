@@ -65,9 +65,13 @@ const SCOPE_PRESET_LABELS: Record<ScopePreset, MessageKey> = {
 export function ApiTokensSection({
   onOpenCreate,
   onOpenEdit,
+  returnFocusTokenId,
+  onReturnFocus,
 }: {
   onOpenCreate: () => void;
   onOpenEdit: (tokenId: string) => void;
+  returnFocusTokenId?: string | null;
+  onReturnFocus?: () => void;
 }) {
   const { t, lang } = useI18n();
   const toast = useToast();
@@ -85,6 +89,9 @@ export function ApiTokensSection({
   const [replacement, setReplacement] = useState<Replacement | null>(null);
   const [resumeRefusal, setResumeRefusal] = useState<string | null>(null);
   const replaceOpener = useRef<HTMLButtonElement | null>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const pauseKeyId = useRef<string | null>(null);
+  const groupPauseButton = useRef<HTMLButtonElement>(null);
   // JC-088 focus handling: the Delete opener disappears with the row, so the
   // section heading (or the restored opener on cancel) receives focus instead.
   const tokensHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -115,6 +122,31 @@ export function ApiTokensSection({
     (opener.isConnected ? opener : tokensHeadingRef.current)?.focus();
     replaceOpener.current = null;
   }, [replacement]);
+
+  const findTokenRow = useCallback(
+    (tokenId: string | null) =>
+      Array.from(
+        sectionRef.current?.querySelectorAll<HTMLElement>("[data-token-id]") ??
+          [],
+      ).find((element) => element.dataset.tokenId === tokenId),
+    [],
+  );
+  const focusPauseKey = () => {
+    const row = findTokenRow(pauseKeyId.current);
+    const button = row?.querySelector<HTMLButtonElement>(
+      '[data-testid="token-pause"]:enabled, [data-testid="token-resume"]:enabled',
+    );
+    (button ?? tokensHeadingRef.current)?.focus({ preventScroll: true });
+    pauseKeyId.current = null;
+  };
+  useLayoutEffect(() => {
+    if (!returnFocusTokenId || (tokens === null && !loadError)) return;
+    const button = findTokenRow(
+      returnFocusTokenId,
+    )?.querySelector<HTMLButtonElement>('[data-testid="token-edit"]');
+    (button ?? tokensHeadingRef.current)?.focus({ preventScroll: true });
+    onReturnFocus?.();
+  }, [findTokenRow, loadError, onReturnFocus, returnFocusTokenId, tokens]);
 
   const replace = async () => {
     if (replacement?.stage !== "confirm") return;
@@ -191,8 +223,8 @@ export function ApiTokensSection({
     try {
       await api.pauseToken(token.id, reason === "" ? undefined : reason);
       toast.success(t("account.tokens.pausedToast"));
+      await load();
       setPauseTarget(null);
-      void load();
     } catch {
       toast.error(t("account.tokens.pauseError"));
     } finally {
@@ -225,8 +257,8 @@ export function ApiTokensSection({
       toast.success(
         t("account.tokens.stopAllDone", { count: result.affected }),
       );
+      await load();
       setStopAllOpen(false);
-      void load();
     } catch {
       toast.error(t("account.tokens.stopAllError"));
     } finally {
@@ -272,6 +304,7 @@ export function ApiTokensSection({
     <section
       className="space-y-5"
       data-testid="account-tokens"
+      ref={sectionRef}
       aria-busy={tokens === null && !loadError}
     >
       <header className="flex flex-wrap items-start justify-between gap-3">
@@ -364,6 +397,7 @@ export function ApiTokensSection({
               size="sm"
               variant="outline"
               data-testid="token-stop-all-resume"
+              ref={groupPauseButton}
               disabled={busy}
               onClick={() => void resumeAll()}
             >
@@ -376,6 +410,7 @@ export function ApiTokensSection({
               size="sm"
               variant="outline"
               data-testid="token-stop-all"
+              ref={groupPauseButton}
               disabled={busy}
               onClick={() => setStopAllOpen(true)}
             >
@@ -441,7 +476,10 @@ export function ApiTokensSection({
                   />
                 ) : null
               }
-              onPause={() => setPauseTarget(token)}
+              onPause={() => {
+                pauseKeyId.current = token.id;
+                setPauseTarget(token);
+              }}
               onResume={() => void resumeToken(token)}
               onRevoke={() => setRevokeTarget(token)}
               onDelete={() => {
@@ -508,7 +546,14 @@ export function ApiTokensSection({
           if (!open) setPauseTarget(null);
         }}
       >
-        <DialogContent className="sm:max-w-md" data-testid="token-pause-dialog">
+        <DialogContent
+          className="sm:max-w-md"
+          data-testid="token-pause-dialog"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            focusPauseKey();
+          }}
+        >
           {pauseTarget !== null ? (
             <PauseReasonDialogBody
               title={t("account.tokens.pauseTitle", {
@@ -531,7 +576,16 @@ export function ApiTokensSection({
           if (!open) setStopAllOpen(false);
         }}
       >
-        <DialogContent className="sm:max-w-md" data-testid="stop-all-dialog">
+        <DialogContent
+          className="sm:max-w-md"
+          data-testid="stop-all-dialog"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            (groupPauseButton.current ?? tokensHeadingRef.current)?.focus({
+              preventScroll: true,
+            });
+          }}
+        >
           <PauseReasonDialogBody
             title={t("account.tokens.stopAllConfirmTitle")}
             description={t("account.tokens.stopAllConfirmDescription")}

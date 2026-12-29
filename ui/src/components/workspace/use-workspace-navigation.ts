@@ -8,7 +8,11 @@ import {
 
 import { EPIC_CREATE_PARAM, EPIC_DETAIL_PARAM, routes } from "@/routes";
 
-import { ACCOUNT_TOKEN_PARAM, ACCOUNT_VIEW_PARAM } from "@/utils/account-nav";
+import {
+  ACCOUNT_QUERY_PARAM,
+  ACCOUNT_TOKEN_PARAM,
+  ACCOUNT_VIEW_PARAM,
+} from "@/utils/account-nav";
 import { copySearchParamsWithoutLanguageHandoff } from "@/utils/search-params";
 
 import {
@@ -21,6 +25,7 @@ import {
   readWorkspaceRoute,
   WORKSPACE_BOARD,
   WORKSPACE_SEARCH,
+  workspaceScreenKey,
 } from "./workspace-route";
 import {
   findWorkspaceFocusTarget,
@@ -258,6 +263,36 @@ export function useWorkspaceNavigation(
     const before = predecessor
       ? readWorkspaceRoute(predecessor, boardPanelKey)
       : null;
+    if (screen?.kind === "account" && screen.view === null) {
+      // The account overlay retains the underlying route, including an open approval.
+      const next = copySearchParamsWithoutLanguageHandoff(params);
+      next.delete(ACCOUNT_QUERY_PARAM);
+      const underlying = {
+        pathname: location.pathname,
+        search: next.toString(),
+        hash: location.hash,
+      };
+      const underlyingScreen = readWorkspaceRoute(
+        underlying,
+        boardPanelKey,
+      ).screen;
+      if (
+        next.has("approval") &&
+        (underlyingScreen?.kind === "agents" ||
+          underlyingScreen?.kind === "board-agents")
+      ) {
+        const underlyingKey = workspaceScreenKey(underlying, boardPanelKey);
+        if (
+          predecessor?.pathname === location.pathname &&
+          workspaceScreenKey(predecessor, boardPanelKey) === underlyingKey
+        ) {
+          navigate(-1);
+        } else {
+          navigate(underlying, { replace: true });
+        }
+        return;
+      }
+    }
     if (
       predecessor &&
       predecessor.pathname === cleanPath &&

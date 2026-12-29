@@ -455,6 +455,10 @@ test("restores scroll and row focus for each historical visit to an epic", async
   const group = epic.getByRole("button", { name: /^History 30/ });
   const child = (index: number) =>
     epic.getByRole("link", { name: new RegExp(`History child ${index}$`) });
+  const position = async (index: number) => ({
+    offset: await scroll.evaluate((element) => element.scrollTop),
+    rowTop: Math.round((await child(index).boundingBox())!.y),
+  });
 
   const openVisit = async (index: number) => {
     if ((await group.getAttribute("aria-expanded")) === "false")
@@ -462,10 +466,10 @@ test("restores scroll and row focus for each historical visit to an epic", async
     const row = child(index);
     await row.scrollIntoViewIfNeeded();
     await row.focus();
-    const offset = await scroll.evaluate((element) => element.scrollTop);
+    const savedPosition = await position(index);
     await page.keyboard.press("Enter");
     await expect(card).toBeVisible();
-    return offset;
+    return savedPosition;
   };
   const earlier = await openVisit(28);
   await page.keyboard.press("Control+k");
@@ -474,21 +478,17 @@ test("restores scroll and row focus for each historical visit to an epic", async
   await page.getByRole("option", { name: new RegExp(title) }).click();
   await expect(epic).toBeVisible();
   const later = await openVisit(1);
-  expect(earlier).toBeGreaterThan(later + 200);
+  expect(earlier.offset).toBeGreaterThan(later.offset + 200);
   await page.goBack();
   await expect(child(1)).toBeFocused();
-  await expect
-    .poll(() => scroll.evaluate((element) => element.scrollTop))
-    .toBe(later);
+  await expect.poll(() => position(1)).toEqual(later);
   await page.goBack();
   await expect(search).toBeVisible();
   await page.goBack();
   await expect(card).toBeVisible();
   await page.goBack();
   await expect(child(28)).toBeFocused();
-  await expect
-    .poll(() => scroll.evaluate((element) => element.scrollTop))
-    .toBe(earlier);
+  await expect.poll(() => position(28)).toEqual(earlier);
   await page.screenshot({
     path: test.info().outputPath("epic-first-history-390.png"),
     animations: "disabled",

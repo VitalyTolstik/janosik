@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSessionDto, BoardSummary } from "@janosik/shared";
 
 import { I18nProvider } from "@/i18n";
+import { SessionDetail } from "./session-ui";
+import { defaultI18n, ensureLocale } from "@/i18n/i18n";
 import { ToastProvider } from "@/components/Toast";
 
 const hoisted = vi.hoisted(() => ({
@@ -173,6 +175,48 @@ beforeEach(() => {
   );
 });
 
+it("keeps focus in the session details when refreshed controls are removed", () => {
+  const active = {
+    ...session(),
+    boardTitle: "Launch",
+    boardRole: "ADMIN" as const,
+    cardTitle: null,
+    tokenName: "QA agent",
+    isOwnToken: true,
+  };
+  const display = (row: typeof active) => (
+    <I18nProvider>
+      <MemoryRouter>
+        <SessionDetail
+          row={row}
+          missingId={null}
+          now={Date.now()}
+          isAgentToken={false}
+          staleBoardIds={[]}
+          onClose={() => {}}
+          onSaved={() => {}}
+          onOpenTokens={() => {}}
+        />
+      </MemoryRouter>
+    </I18nProvider>
+  );
+  const { rerender } = render(display(active));
+  screen.getByTestId("agents-session-pause").focus();
+  rerender(
+    display({
+      ...active,
+      paused: true,
+      pauseScope: "session",
+      pausedAt: Date.now(),
+    }),
+  );
+  expect(screen.getByTestId("agents-session-resume")).toHaveFocus();
+  rerender(display(active));
+  expect(screen.getByTestId("agents-session-pause")).toHaveFocus();
+  rerender(display({ ...active, status: "completed" }));
+  expect(screen.getByRole("heading", { name: "QA agent" })).toHaveFocus();
+});
+
 describe("AgentDetailPage", () => {
   it("renders the agent identity and every session with its heartbeat", async () => {
     renderDetail();
@@ -338,6 +382,33 @@ describe("AgentDetailPage", () => {
     await waitFor(() =>
       expect(hoisted.pauseToken).toHaveBeenCalledWith("token-1"),
     );
+  });
+
+  it("reports a refused pause as a key action while retaining the sessions", async () => {
+    hoisted.pauseToken.mockRejectedValue(new Error("Service unavailable"));
+    renderEmbedded();
+    await screen.findByTestId("agent-detail-info");
+    await userEvent.click(screen.getByTestId("agent-detail-pause"));
+    await userEvent.click(screen.getByTestId("agent-detail-pause-confirm"));
+    expect(
+      await screen.findByText("Could not pause the agent key."),
+    ).toBeVisible();
+    expect(screen.getByTestId("agent-detail-info")).toBeInTheDocument();
+  });
+
+  it("uses Russian board count forms in the agent profile", async () => {
+    await ensureLocale("ru");
+    await defaultI18n.changeLanguage("ru");
+    try {
+      hoisted.listAgentSessions.mockImplementation(async (boardId: string) => [
+        session({ id: "session-" + boardId, boardId }),
+      ]);
+      renderEmbedded();
+      expect(await screen.findByText("2 доски")).toBeVisible();
+      expect(screen.queryByText("2 boards")).not.toBeInTheDocument();
+    } finally {
+      await defaultI18n.changeLanguage("en");
+    }
   });
 
   it("keeps another user's token read-only in the panel", async () => {

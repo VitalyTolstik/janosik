@@ -1,4 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { MemoryRouter } from "react-router-dom";
@@ -41,8 +47,14 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
 
 type Descriptor = { sensor: unknown; options: unknown };
 
-function descriptorFor(sensor: unknown): Descriptor | undefined {
-  return (dnd.sensors as Descriptor[]).find((d) => d.sensor === sensor);
+function descriptorFor(
+  sensor: typeof KeyboardSensor | typeof MouseSensor | typeof TouchSensor,
+): Descriptor | undefined {
+  return (dnd.sensors as Descriptor[]).find(
+    (d) =>
+      d.sensor === sensor ||
+      (typeof d.sensor === "function" && d.sensor.prototype instanceof sensor),
+  );
 }
 
 function seedBoard() {
@@ -136,6 +148,20 @@ describe("DndBoard sensor configuration (TASK-21.10)", () => {
       activationConstraint: { distance: number };
     };
     expect(activationConstraint.distance).toBe(5);
+  });
+
+  it("activates before a release in the same frame as the only move", async () => {
+    render(boardTree());
+    const tile = screen.getByRole("group", { name: "Card" });
+    fireEvent.mouseDown(tile, { clientX: 35, clientY: 15, buttons: 1 });
+    act(() => {
+      fireEvent.mouseMove(tile, { clientX: 350, clientY: 15, buttons: 1 });
+      expect(screen.getByTestId("card-drag-overlay")).toBeInTheDocument();
+      fireEvent.mouseUp(tile, { clientX: 350, clientY: 15 });
+    });
+    await waitFor(() =>
+      expect(screen.queryByTestId("card-drag-overlay")).not.toBeInTheDocument(),
+    );
   });
 
   it("keeps the sensor descriptors stable across re-renders", () => {

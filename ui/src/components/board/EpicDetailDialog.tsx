@@ -910,6 +910,9 @@ export function EpicDetailDialog({
         actions={actionsMenu}
         viewKey={epic.id}
         onScrollRef={scrollRef}
+        // History restores an explicit offset. Late epic hydration can remove
+        // rows above the focused child and would otherwise re-anchor it.
+        scrollClassName="[overflow-anchor:none]"
         onBack={backFromLayer}
         onEscape={() => {
           if (confirm !== null) {

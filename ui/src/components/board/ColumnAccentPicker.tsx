@@ -188,7 +188,7 @@ export function ColumnAccentPicker({
           onClick={stop}
           className={cn(
             "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-hover hover:text-foreground max-lg:h-11 max-lg:w-11",
-            accent ? "text-primary" : "text-muted-foreground/60",
+            accent ? "text-primary" : "text-muted-foreground",
           )}
         >
           <Paintbrush className="h-3.5 w-3.5" />

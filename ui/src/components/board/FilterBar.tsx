@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -340,6 +341,39 @@ export function FilterBar({
 
   const facetCount = activeFacetCount(filter);
   const query = filter.query;
+  const composingQuery = useRef(false);
+  const [queryInput, setQueryInput] = useState({
+    value: query,
+    urlValue: query,
+    pending: [] as string[],
+  });
+  if (queryInput.urlValue !== query) {
+    const acknowledged = queryInput.pending.lastIndexOf(query);
+    setQueryInput({
+      value: acknowledged < 0 ? query : queryInput.value,
+      urlValue: query,
+      pending:
+        acknowledged < 0 ? [] : queryInput.pending.slice(acknowledged + 1),
+    });
+  }
+  const queryDraft = queryInput.value;
+  const updateQuery = useCallback(
+    (value: string) => {
+      // Keep the text field under urgent React state. URL navigations can
+      // complete later, after the next key or composition update has arrived.
+      const committed = value.trim() === "" ? "" : value;
+      const publish =
+        !composingQuery.current &&
+        committed !== (queryInput.pending.at(-1) ?? query);
+      setQueryInput((input) => ({
+        ...input,
+        value,
+        pending: publish ? [...input.pending, committed] : input.pending,
+      }));
+      if (publish) onChange((current) => ({ ...current, query: committed }));
+    },
+    [onChange, query, queryInput.pending],
+  );
   const selectableEpics = (epics ?? []).filter(
     (epic) => epic.status === "active",
   );
@@ -348,7 +382,7 @@ export function FilterBar({
   );
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing) return;
+      if (e.defaultPrevented || e.isComposing || composingQuery.current) return;
       // `/` is a character shortcut: RU, QWERTZ and AZERTY layouts put `.`,
       // `-` or `:` on the physical Slash key, and those keys must stay inert.
       // Letter shortcuts keep their physical-code fallback (see M38).
@@ -366,16 +400,16 @@ export function FilterBar({
           // Expanded mobile search: Esc folds it back and keeps the query —
           // the icon dot and the chip row still show a filter is running.
           setSearchOpen(false);
-        } else if (query === "") {
+        } else if (queryDraft === "") {
           inputRef.current?.blur();
         } else {
-          onChange((current) => ({ ...current, query: "" }));
+          updateQuery("");
         }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onChange, query, compactSearch, searchOpen]);
+  }, [updateQuery, queryDraft, compactSearch, searchOpen]);
 
   // Expanding the compact search focuses the field in the same row.
   useEffect(() => {
@@ -816,29 +850,34 @@ export function FilterBar({
             ref={inputRef}
             name="filter-search"
             data-testid="filter-search-input"
-            value={query}
+            value={queryDraft}
             maxLength={LIMITS.query}
             aria-describedby={
-              showRemaining(query.length, LIMITS.query)
+              showRemaining(queryDraft.length, LIMITS.query)
                 ? "filter-query-limit"
                 : undefined
             }
-            onChange={(e) =>
-              onChange((current) => ({ ...current, query: e.target.value }))
-            }
+            onChange={(e) => updateQuery(e.currentTarget.value)}
+            onCompositionStart={() => {
+              composingQuery.current = true;
+            }}
+            onCompositionEnd={(e) => {
+              composingQuery.current = false;
+              updateQuery(e.currentTarget.value);
+            }}
             placeholder={t("filter.searchPlaceholder")}
             aria-label={t("filter.searchAria")}
             className="rounded-lg pl-9 pr-8 lg:h-8"
           />
           <LimitCounter
             id="filter-query-limit"
-            length={query.length}
+            length={queryDraft.length}
             limit={LIMITS.query}
             position="below"
             className="left-7"
             testId="filter-query-limit"
           />
-          {(query !== "" || (compactSearch && searchOpen)) && (
+          {(queryDraft !== "" || (compactSearch && searchOpen)) && (
             <button
               type="button"
               aria-label={
@@ -852,7 +891,7 @@ export function FilterBar({
                   setSearchOpen(false);
                   return;
                 }
-                onChange((current) => ({ ...current, query: "" }));
+                updateQuery("");
               }}
               className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
             >

@@ -530,7 +530,7 @@ export function TableView({
             <Button
               variant="ghost"
               size="sm"
-              className="ml-auto h-7 gap-1 px-2 text-ui-label max-lg:h-11 max-lg:min-w-11 sm:hidden lg:inline-flex"
+              className="ml-auto h-7 gap-1 px-2 text-ui-label max-lg:h-11 max-lg:min-w-11 sm:hidden md:inline-flex"
               aria-label={t("view.table.columnsSettings")}
               data-testid="table-columns-settings"
             >
@@ -549,7 +549,10 @@ export function TableView({
                 key={column}
                 className={cn(
                   "max-lg:min-h-11",
-                  column !== "epic" && "hidden lg:flex",
+                  column === "priority" && "hidden md:flex",
+                  column !== "epic" &&
+                    column !== "priority" &&
+                    "hidden lg:flex",
                 )}
                 checked={visibleColumns.includes(column)}
                 onCheckedChange={() =>
@@ -619,7 +622,7 @@ export function TableView({
                   sortKey="priority"
                   sort={sort}
                   onCycle={cycleSort}
-                  className="hidden w-28 lg:table-cell"
+                  className="hidden w-28 md:table-cell"
                 />
               ) : null}
               {visibleColumns.includes("assignee") ? (
@@ -1306,7 +1309,7 @@ function TableRowBody({
           </td>
           {visibleColumns.includes("priority") ? (
             <td
-              className="hidden px-3 py-2 lg:table-cell"
+              className="hidden px-3 py-2 md:table-cell"
               data-testid="table-priority"
             >
               <PriorityBadge priority={card.priority ?? "medium"} showLabel />

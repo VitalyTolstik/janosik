@@ -661,7 +661,13 @@ describe("ApiTokensSection (TASK-36.1)", () => {
     const row = await screen.findByTestId("token-row");
     expect(row).toHaveAttribute("data-paused", "false");
 
-    await userEvent.click(within(row).getByTestId("token-pause"));
+    const pause = within(row).getByTestId("token-pause");
+    await userEvent.click(pause);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(pause).toHaveFocus());
+    expect(server.requests.some(({ method }) => method === "POST")).toBe(false);
+
+    await userEvent.click(pause);
     await userEvent.type(
       await screen.findByTestId("token-pause-reason"),
       "Release freeze",
@@ -683,6 +689,9 @@ describe("ApiTokensSection (TASK-36.1)", () => {
       "true",
     );
 
+    await waitFor(() =>
+      expect(screen.getByTestId("token-resume")).toHaveFocus(),
+    );
     await userEvent.click(screen.getByTestId("token-resume"));
     await waitFor(() =>
       expect(server.requests).toContainEqual({
@@ -696,6 +705,23 @@ describe("ApiTokensSection (TASK-36.1)", () => {
         "data-paused",
         "false",
       ),
+    );
+  });
+
+  it("uses the singular group-pause count and restores focus on Escape", async () => {
+    const server = new FakeServer();
+    server.apiTokens.push(token());
+    renderTokens(server);
+
+    const pauseAll = await screen.findByTestId("token-stop-all");
+    await userEvent.click(pauseAll);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(pauseAll).toHaveFocus());
+    await userEvent.click(pauseAll);
+    await userEvent.click(await screen.findByTestId("stop-all-confirm"));
+    expect(await screen.findByText("1 agent key paused")).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByTestId("token-stop-all-resume")).toHaveFocus(),
     );
   });
 
@@ -735,6 +761,7 @@ describe("ApiTokensSection (TASK-36.1)", () => {
         "true",
       ),
     );
+    expect(await screen.findByText("2 agent keys paused")).toBeVisible();
     expect(server.apiTokens[0].paused).toBe(true);
     expect(server.apiTokens[1].individualPausedAt).not.toBeNull();
     // The individually paused key keeps its own resume button.
@@ -757,5 +784,10 @@ describe("ApiTokensSection (TASK-36.1)", () => {
     );
     expect(server.apiTokens[0].paused).toBe(false);
     expect(server.apiTokens[1].paused).toBe(true);
+    expect(
+      await screen.findByText(
+        "Group pause lifted. Individually paused keys stay paused.",
+      ),
+    ).toBeVisible();
   });
 });

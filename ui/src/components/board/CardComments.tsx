@@ -198,6 +198,8 @@ export function CardComments({
   // Search deep link (TASK-177.13) scrolls/highlights a comment; the kind
   // filter above owns the first page, so both features share the same list.
   const listRef = useRef<HTMLOListElement>(null);
+  const olderButton = useRef<HTMLButtonElement>(null);
+  const focusAfterOlderPage = useRef<string | null>(null);
   const composerRef = useRef<HTMLDivElement>(null);
   const settlingFocusRef = useRef<string | null>(null);
   const focusScrollTokenRef = useRef(0);
@@ -451,6 +453,12 @@ export function CardComments({
       ).find((element) => element.dataset.commentId === id) ?? null,
     [],
   );
+  useLayoutEffect(() => {
+    if (nextCursor !== null || !focusAfterOlderPage.current) return;
+    const id = focusAfterOlderPage.current;
+    focusAfterOlderPage.current = null;
+    if (document.activeElement === document.body) findFocusRow(id)?.focus();
+  }, [findFocusRow, nextCursor]);
   /**
    * Center the row after the current layout and again while lazy content
    * settles. Center on the real scroll container (the dialog body), not the
@@ -1069,6 +1077,14 @@ export function CardComments({
         )
           return;
         const cleanPage = scrubPage(page, generation);
+        if (
+          !target &&
+          cleanPage.nextCursor === null &&
+          olderButton.current === document.activeElement
+        ) {
+          focusAfterOlderPage.current =
+            cleanPage.items[0]?.id ?? itemsRef.current.at(-1)?.id ?? null;
+        }
         setThread((current) => {
           const merged = appendOlderActivity(current, cleanPage, nextCursor);
           const { items, removed } = scrubItems(merged.items, generation);
@@ -1333,12 +1349,16 @@ export function CardComments({
       {nextCursor !== null ? (
         <div className="pl-[36px]">
           <Button
+            ref={olderButton}
             variant="ghost"
             size="sm"
-            className="text-muted-foreground"
-            disabled={loadingOlder || refreshingPage !== null}
+            className="text-muted-foreground aria-disabled:opacity-50"
+            aria-disabled={loadingOlder || refreshingPage !== null}
             data-testid="comments-show-older"
-            onClick={() => void handleShowOlder()}
+            onClick={() => {
+              if (!loadingOlder && refreshingPage === null)
+                void handleShowOlder();
+            }}
           >
             {loadingOlder ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1920,7 +1940,7 @@ function CommentRow({
       data-comment-id={comment.id}
       data-search-highlight={highlighted ? "true" : undefined}
       data-pending={pending ? "true" : undefined}
-      tabIndex={highlighted ? -1 : undefined}
+      tabIndex={-1}
     >
       {localTransport ? null : (
         <button
@@ -2026,7 +2046,7 @@ function CommentRow({
                 type="button"
                 aria-label={t("comment.edit")}
                 data-testid="comment-edit"
-                className="inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground/60 transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:w-11 no-hover:h-11 no-hover:w-11"
+                className="inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:w-11 no-hover:h-11 no-hover:w-11"
                 onClick={startEdit}
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -2035,7 +2055,7 @@ function CommentRow({
                 type="button"
                 aria-label={t("comment.delete")}
                 data-testid="comment-delete"
-                className="inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground/60 transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:w-11 no-hover:h-11 no-hover:w-11"
+                className="inline-flex shrink-0 items-center justify-center rounded-sm p-1 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:h-11 max-md:w-11 no-hover:h-11 no-hover:w-11"
                 onClick={onDelete}
               >
                 <Trash2 className="h-3.5 w-3.5" />

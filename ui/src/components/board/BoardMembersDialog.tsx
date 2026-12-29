@@ -276,7 +276,7 @@ function ExpiryPicker({
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="relative w-auto p-3"
+        className="relative w-auto p-3 max-sm:max-h-(--radix-popover-content-available-height) max-sm:overflow-y-auto"
         // Escape closes the calendar only, not the member dialog around it.
         onEscapeKeyDown={(event) => event.stopPropagation()}
       >
@@ -314,21 +314,10 @@ function ExpiryCalendarBody({
 
   return (
     <div data-testid="expiry-calendar">
-      {timeOpen ? (
-        <div
-          data-testid="expiry-time-panel"
-          className="absolute -bottom-px right-full mr-2 rounded-md border border-border bg-popover p-2 shadow-md animate-in fade-in slide-in-from-right-1"
-        >
-          <TimePickerPanel
-            value={time}
-            onChange={applyTime}
-            onConfirm={() => setTimeOpen(false)}
-          />
-        </div>
-      ) : null}
       <Calendar
         mode="single"
         localeTag={lang}
+        className={timeOpen ? "max-sm:hidden" : undefined}
         selected={due}
         disabled={{ before: today }}
         onSelect={(date) => {
@@ -354,6 +343,18 @@ function ExpiryCalendarBody({
           </Button>
         )}
       </div>
+      {timeOpen ? (
+        <div
+          data-testid="expiry-time-panel"
+          className="mt-2 w-fit rounded-md border border-border bg-popover p-2 shadow-md animate-in fade-in sm:absolute sm:-bottom-px sm:right-full sm:mr-2 sm:mt-0 sm:slide-in-from-right-1"
+        >
+          <TimePickerPanel
+            value={time}
+            onChange={applyTime}
+            onConfirm={() => setTimeOpen(false)}
+          />
+        </div>
+      ) : null}
     </div>
   );
 }

@@ -103,6 +103,12 @@ export function CardComposer({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
+      // The IME owns candidate selection. Do not insert a textarea line break
+      // when the browser also delivers the confirming Enter to this handler.
+      if (event.key === "Enter") event.preventDefault();
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       commit();
@@ -210,9 +216,7 @@ export function CardComposer({
           {t("common.cancel")}
         </Button>
       </div>
-      <p className="text-ui-meta text-muted-foreground/80">
-        {t("composer.hint")}
-      </p>
+      <p className="text-ui-meta text-muted-foreground">{t("composer.hint")}</p>
     </div>
   );
 }

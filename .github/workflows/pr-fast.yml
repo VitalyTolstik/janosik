@@ -274,7 +274,7 @@ jobs:
     timeout-minutes: 12
     services:
       postgres:
-        image: public.ecr.aws/docker/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
+        image: docker.io/library/postgres:16-alpine@sha256:32d89e53fae4fdd5b1dfc4d5b3bab30ddc63bc11828467ac89f80e4fcb9ae585
         env:
           POSTGRES_USER: janosik
           POSTGRES_PASSWORD: janosik
@@ -287,7 +287,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
       redis:
-        image: public.ecr.aws/docker/library/redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        image: docker.io/library/redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
@@ -350,8 +350,11 @@ jobs:
           docker compose --profile mcp config > /dev/null
           # Keep the local tags expected by the isolated proxy probes.
           pull_probe_image() {
-            local source="public.ecr.aws/docker/library/$1@sha256:$2"
-            docker pull "$source"
+            local source="docker.io/library/$1@sha256:$2"
+            if ! docker pull "$source"; then
+              source="public.ecr.aws/docker/library/$1@sha256:$2"
+              docker pull "$source"
+            fi
             docker tag "$source" "$1"
           }
           pull_probe_image nginx:1.27-alpine 65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10

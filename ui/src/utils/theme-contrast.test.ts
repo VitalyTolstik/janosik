@@ -337,6 +337,29 @@ describe.each(themes)("$name theme contrast pairs", ({ name, css, ui }) => {
     }
   });
 
+  it("keeps board status and hover indicators readable on their actual fills", () => {
+    for (const surface of surfaces) {
+      expect(
+        contrast(
+          ui["--chip-warning"],
+          tint(css["--warning"], surface.value, 0.25),
+        ),
+        `saved views bookmark on ${surface.token}`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        contrast(css["--foreground"], tint(css["--hover"], surface.value, 0.5)),
+        `link count on ${surface.token}`,
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrast(
+          css["--muted-foreground"],
+          tint(css["--card"], surface.value, 0.2),
+        ),
+        `empty transition dot on ${surface.token}`,
+      ).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   it.each(LABEL_PAIRS)(
     "%s label chips clear AA on the 15%% tint",
     (name, baseToken) => {

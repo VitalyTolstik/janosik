@@ -355,4 +355,50 @@ describe("BoardAgentsPanel (RP-05)", () => {
     expect(screen.getByTestId("board-pause-reason")).toBeVisible();
     expect(screen.getByTestId("board-pause-confirm")).toBeVisible();
   });
+
+  it("focuses the paired board action and a neighboring session after confirmation", async () => {
+    const user = userEvent.setup();
+    const other = { ...session(), id: "session-2", name: "Other session" };
+    vi.spyOn(api, "listAgentSessions").mockResolvedValue([session(), other]);
+    vi.spyOn(api, "pauseBoardAgents").mockResolvedValue({
+      scope: "board",
+      boardId: "board-1",
+      paused: true,
+      pausedAt: Date.now(),
+      pausedBy: "user-1",
+      reason: null,
+    });
+    vi.spyOn(api, "resumeBoardAgents").mockResolvedValue({
+      scope: "board",
+      boardId: "board-1",
+      paused: false,
+      pausedAt: null,
+      pausedBy: null,
+      reason: null,
+    });
+    vi.spyOn(api, "endAgentSession").mockResolvedValue({
+      ...session(),
+      status: "completed",
+    });
+    renderPanel("/board/board-1?agents=live");
+
+    await user.click(await screen.findByTestId("live-status-pause"));
+    await user.click(screen.getByTestId("board-pause-confirm"));
+    await waitFor(() =>
+      expect(screen.getByTestId("live-status-resume")).toHaveFocus(),
+    );
+
+    await user.click(screen.getByTestId("live-status-resume"));
+    await user.click(screen.getByTestId("board-resume-confirm"));
+    await waitFor(() =>
+      expect(screen.getByTestId("live-status-pause")).toHaveFocus(),
+    );
+
+    const rows = screen.getAllByTestId("agent-session-end");
+    await user.click(rows[0]);
+    await user.click(screen.getByTestId("agent-action-confirm"));
+    await waitFor(() =>
+      expect(screen.getByTestId("agent-session-row-session-2")).toHaveFocus(),
+    );
+  });
 });

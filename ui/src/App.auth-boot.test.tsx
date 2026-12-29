@@ -1,4 +1,5 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Board } from "@janosik/shared";
@@ -203,4 +204,39 @@ describe("App boot gate", () => {
     );
     expect(hasSessionHint()).toBe(true);
   });
+});
+
+it("keeps the restored Inbox open when the bell is clicked after Back and search", async () => {
+  const server = new FakeServer([seedBoard()]);
+  vi.stubGlobal("fetch", server.handle);
+  window.history.replaceState({}, "", "/inbox?workspaceBoard=b-1");
+  const user = userEvent.setup();
+
+  render(<App router={createAppRouter()} />);
+
+  const inbox = await screen.findByTestId("inbox-workspace-panel");
+  expect(inbox).toBeVisible();
+  await user.click(await screen.findByTestId("card-title"));
+  expect(
+    await screen.findByRole("dialog", { name: "Card details" }),
+  ).toBeVisible();
+  act(() => window.history.back());
+  expect(await screen.findByTestId("inbox-workspace-panel")).toBeVisible();
+
+  await user.click(screen.getByTestId("global-search-trigger"));
+  await user.click(await screen.findByTestId("global-search-input"));
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(screen.queryByTestId("global-search-input")).not.toBeInTheDocument(),
+  );
+  const restoredInbox = await screen.findByTestId("inbox-workspace-panel");
+  expect(restoredInbox).toBeVisible();
+
+  await user.click(screen.getByTestId("notifications-bell"));
+
+  expect(window.location.pathname).toBe("/inbox");
+  expect(restoredInbox).toBeVisible();
+  expect(
+    within(restoredInbox).getByRole("heading", { name: "Inbox" }),
+  ).toHaveFocus();
 });

@@ -6,6 +6,7 @@ import {
   useImperativeHandle,
   useMemo,
   useRef,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import {
@@ -167,6 +168,33 @@ export const DescriptionEditor = forwardRef<
     if (authenticatedAttachments && !readOnly) handleAttachmentImageOpen(event);
   };
 
+  const onEditorKeyDownCapture = (
+    event: ReactKeyboardEvent<HTMLDivElement>,
+  ) => {
+    if (
+      event.key !== "Tab" ||
+      event.nativeEvent.isComposing ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return;
+    const target = event.target;
+    if (
+      !(target instanceof HTMLElement) ||
+      !target.matches(".janosik-md-content[contenteditable=true]")
+    )
+      return;
+    const anchor = target.ownerDocument.getSelection()?.anchorNode;
+    const element = anchor instanceof Element ? anchor : anchor?.parentElement;
+    const structuredBlock = element?.closest("li, td, th");
+    // Keep list indentation and table navigation in their own blocks. For
+    // ordinary text, let the browser advance focus without Lexical's list
+    // plugin consuming Tab on the root editor.
+    if (!structuredBlock || !target.contains(structuredBlock))
+      event.stopPropagation();
+  };
+
   // JC-128 review nit: the nowrap toolbar scrolls sideways on narrow
   // surfaces; the shared hook fades the clipped edge as a scroll hint.
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -182,6 +210,7 @@ export const DescriptionEditor = forwardRef<
       onClickCapture={onLinkClickCapture}
       onAuxClickCapture={handleMentionLinkAuxClick}
       onDoubleClickCapture={onImageDoubleClickCapture}
+      onKeyDownCapture={onEditorKeyDownCapture}
     >
       <MediaDirectiveProvider authenticated={authenticatedAttachments}>
         <JanosikLinkEditorContext.Provider value={readOnly ? null : methodsRef}>

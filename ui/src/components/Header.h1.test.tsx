@@ -644,11 +644,34 @@ describe("H1 header: People + Board menu", () => {
       name: /Card archive/,
     });
     expect(archive).toBeVisible();
-    await closeDialog(archive);
+    expect(archive.contains(document.activeElement)).toBe(true);
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(archive).not.toBeInTheDocument());
     await waitFor(() =>
       expect(screen.getByTestId("board-menu-trigger")).toHaveFocus(),
     );
   });
+
+  it.each([
+    ["data-deleted", /Recently deleted/],
+    ["data-workflow-rules", /Workflow rules/],
+  ] as const)(
+    "closes %s with one Escape after opening it from the Data submenu",
+    async (item, name) => {
+      renderHeader(new FakeServer([board]));
+      await openBoardMenu();
+      await userEvent.click(screen.getByTestId("board-menu-data"));
+      await userEvent.click(await screen.findByTestId(item));
+      const panel = await screen.findByRole("dialog", { name });
+      expect(panel.contains(document.activeElement)).toBe(true);
+
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(panel).not.toBeInTheDocument());
+      await waitFor(() =>
+        expect(screen.getByTestId("board-menu-trigger")).toHaveFocus(),
+      );
+    },
+  );
 
   it("keeps Members for a VIEWER but hides Share and Settings", async () => {
     const server = new FakeServer([board]);

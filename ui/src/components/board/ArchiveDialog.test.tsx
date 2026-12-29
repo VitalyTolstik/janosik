@@ -176,6 +176,20 @@ describe("ArchiveDialog", () => {
     );
   });
 
+  it("returns focus to the search after deleting its last result", async () => {
+    renderArchive();
+    const search = screen.getByTestId("archive-search");
+    await userEvent.type(search, "Archived thing");
+    await userEvent.click(screen.getByTestId("archive-delete"));
+    expect(screen.getByTestId("archive-row-title")).toHaveTextContent(
+      "Archived thing",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Yes, delete" }));
+    await waitFor(() => expect(screen.queryByTestId("archive-row")).toBeNull());
+    expect(search).toHaveFocus();
+    expect(search).toHaveValue("Archived thing");
+  });
+
   it("paginates and selects matching cards across all pages", async () => {
     addArchivedCards(12);
     renderArchive();

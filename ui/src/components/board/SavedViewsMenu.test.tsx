@@ -838,6 +838,27 @@ describe("SavedViewsMenu", () => {
     );
   });
 
+  it("announces a newer storage format only once while preserving a populated draft", async () => {
+    saveSavedViews(USER, BOARD, [savedView()]);
+    renderMenu();
+    await openMenu();
+    await userEvent.click(screen.getByTestId("saved-views-save-current"));
+    const name = screen.getByLabelText("View name");
+    await userEvent.type(name, "Race draft");
+    const raw = `{"version":${SAVED_VIEWS_VERSION + 1},"views":[]}`;
+    localStorage.setItem(savedViewsKey(USER, BOARD), raw);
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(
+      screen.getAllByText(/Saved views were created by a newer version\./),
+    ).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Saved views were created by a newer version.",
+    );
+    expect(name).toHaveValue("Race draft");
+    expect(localStorage.getItem(savedViewsKey(USER, BOARD))).toBe(raw);
+  });
+
   it("handles unavailable storage with a notice and locked controls", async () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("storage disabled");

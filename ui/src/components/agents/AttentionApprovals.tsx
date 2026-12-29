@@ -1,4 +1,6 @@
 import { cardPath } from "@/utils/card-nav";
+import { copyText } from "@/utils/clipboard";
+import { ManualCopyValue } from "@/components/agents/ManualCopyValue";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
@@ -89,6 +91,18 @@ function titleForApproval(
     return t("agents.approvals.deleteCardTitle", { card: cardTitle });
   }
   return approval.summary;
+}
+
+function planMoveDestination(
+  action: Record<string, unknown> & { type: string },
+  board: Board | null,
+): string | null {
+  if (action.type !== "MOVE_CARD" || typeof action.toColumnId !== "string")
+    return null;
+  return (
+    board?.columns.find((column) => column.id === action.toColumnId)?.title ??
+    action.toColumnId
+  );
 }
 
 /** The human target of one plan command: the card/column the plan names. */
@@ -236,13 +250,21 @@ function decisionError(error: unknown, t: Translate): string {
   return t("agentControl.error.generic");
 }
 
-function useNow(intervalMs = 10_000): number {
+function useApprovalDetailClock(expiresAt: number | undefined) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), intervalMs);
+    const timer = window.setInterval(() => setNow(Date.now()), 10_000);
     return () => window.clearInterval(timer);
-  }, [intervalMs]);
-  return now;
+  }, []);
+  useEffect(() => {
+    if (expiresAt === undefined) return;
+    const timer = window.setTimeout(
+      () => setNow(Date.now()),
+      Math.max(0, expiresAt - Date.now()),
+    );
+    return () => window.clearTimeout(timer);
+  }, [expiresAt]);
+  return [now, setNow] as const;
 }
 
 export function AttentionApprovalList({
@@ -619,6 +641,7 @@ function ApprovalDetail({
     if (focusBack) backButton.current?.focus();
   }, [focusBack]);
   const [hashCopied, setHashCopied] = useState(false);
+  const [manualHash, setManualHash] = useState<string | null>(null);
   const [board, setBoard] = useState<Board | null>(null);
   const [members, setMembers] = useState<BoardMemberDto[]>([]);
   const [sessions, setSessions] = useState<AgentSessionDto[]>([]);
@@ -629,7 +652,7 @@ function ApprovalDetail({
   // boundary: an id missing from it belongs to another member, so the token
   // stays read-only. A failed read is unknown and also fails closed.
   const [ownTokensKnown, setOwnTokensKnown] = useState(false);
-  const now = useNow();
+  const [now, setNow] = useApprovalDetailClock(detail?.expiresAt);
 
   // An external approve/reject/consume must re-read the detail. The board
   // shell's stream is authoritative when it covers this board; the timer is
@@ -715,6 +738,13 @@ function ApprovalDetail({
     detail !== null && detail.status === "approved" && detail.expiresAt <= now;
   const canDecide = effectiveStatus === "pending";
   const commandCount = detail === null ? 0 : lengthOfPlan(detail);
+  const moveDestinations = [
+    ...new Set(
+      (detail?.plan?.commands ?? [])
+        .map((command) => planMoveDestination(command.action, board))
+        .filter((name) => name !== null),
+    ),
+  ];
 
   const memberName = (userId: string | null): string | null => {
     if (userId === null) return null;
@@ -771,27 +801,25 @@ function ApprovalDetail({
 
   const copyHash = async () => {
     if (detail === null) return;
-    try {
-      await navigator.clipboard.writeText(detail.planHash);
-    } catch {
-      const area = document.createElement("textarea");
-      area.value = detail.planHash;
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      document.body.appendChild(area);
-      area.select();
-      document.execCommand("copy");
-      area.remove();
-    }
-    setHashCopied(true);
-    toast.success(t("agents.approvals.copiedToast"));
+    const copied = await copyText(detail.planHash);
+    setHashCopied(copied);
+    setManualHash(copied ? null : detail.planHash);
+    if (copied) toast.success(t("agents.approvals.copiedToast"));
   };
 
   const decide = async (
     decision: "approve" | "reject",
     comment: string,
   ): Promise<boolean> => {
-    if (detail === null) return false;
+    if (detail === null || busy) return false;
+    const submittedAt = Date.now();
+    if (
+      effectiveApprovalStatus(detail.status, detail.expiresAt, submittedAt) !==
+      "pending"
+    ) {
+      setNow(submittedAt);
+      return false;
+    }
     setBusy(true);
     try {
       const updated = await api.decideApproval(boardId, detail.id, {
@@ -888,7 +916,15 @@ function ApprovalDetail({
             impactTitle={
               t("agents.runs.commandCount", { count: commandCount }) + "."
             }
-            impactText={`${detail.summary.replace(/[.\s]+$/, "")}.${cardTitle === null ? "" : ` ${t("agents.approvals.targetLabel", { target: cardTitle })}`}`}
+            impactText={[
+              detail.summary.replace(/[.\s]+$/, "") + ".",
+              ...(cardTitle === null
+                ? []
+                : [t("agents.approvals.targetLabel", { target: cardTitle })]),
+              ...moveDestinations.map((column) =>
+                t("agents.approvals.moveDestination", { column }),
+              ),
+            ].join(" ")}
             initialMode={initialMode}
             onDecide={decide}
           />
@@ -1135,40 +1171,35 @@ function ApprovalDetail({
                 className="flex flex-col gap-1.5"
                 data-testid="approval-plan"
               >
-                {(detail.plan?.commands ?? []).map((command) => (
-                  <div
-                    key={command.commandId}
-                    className="rounded-[6px] border border-border bg-[color-mix(in_oklab,var(--background)_28%,transparent)] px-2 py-[7px]"
-                    data-testid="approval-plan-command"
-                  >
-                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-ui-meta text-muted-foreground">
-                      <span className="inline-flex h-[21px] items-center rounded-[4px] border border-border bg-[color-mix(in_oklab,var(--surface)_65%,transparent)] px-[6px] text-ui-micro font-[600] text-foreground">
-                        {String(command.action.type)}
-                      </span>
-                      <span className="min-w-0 truncate text-ui-label text-foreground">
-                        {planCommandTarget(command.action, board)}
-                      </span>
-                      {command.action.type === "MOVE_CARD" && board !== null
-                        ? (() => {
-                            const action = command.action as Record<
-                              string,
-                              unknown
-                            >;
-                            const column = board.columns.find(
-                              (entry) => entry.id === action.toColumnId,
-                            );
-                            return column === undefined ? null : (
-                              <span>
-                                {t("agents.approvals.toColumn", {
-                                  column: column.title,
-                                })}
-                              </span>
-                            );
-                          })()
-                        : null}
+                {(detail.plan?.commands ?? []).map((command) => {
+                  const destination = planMoveDestination(
+                    command.action,
+                    board,
+                  );
+                  return (
+                    <div
+                      key={command.commandId}
+                      className="rounded-[6px] border border-border bg-[color-mix(in_oklab,var(--background)_28%,transparent)] px-2 py-[7px]"
+                      data-testid="approval-plan-command"
+                    >
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-ui-meta text-muted-foreground">
+                        <span className="inline-flex h-[21px] items-center rounded-[4px] border border-border bg-[color-mix(in_oklab,var(--surface)_65%,transparent)] px-[6px] text-ui-micro font-[600] text-foreground">
+                          {String(command.action.type)}
+                        </span>
+                        <span className="min-w-0 truncate text-ui-label text-foreground">
+                          {planCommandTarget(command.action, board)}
+                        </span>
+                        {destination !== null ? (
+                          <span>
+                            {t("agents.approvals.toColumn", {
+                              column: destination,
+                            })}
+                          </span>
+                        ) : null}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
                 {(detail.plan?.operations ?? []).map((operation, index) => (
                   <div
                     key={`${operation.op}-${index}`}
@@ -1223,6 +1254,9 @@ function ApprovalDetail({
                   )}
                 </button>
               </div>
+              {manualHash === detail.planHash && (
+                <ManualCopyValue value={manualHash} />
+              )}
               <p className="mt-1.5 text-ui-meta leading-[1.5] text-muted-foreground">
                 {t("agents.approvals.hashHint")}
               </p>

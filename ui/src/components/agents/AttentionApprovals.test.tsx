@@ -209,6 +209,44 @@ function renderDetail(
 }
 
 describe("AttentionApprovals", () => {
+  it("offers the full hash for manual copying when both clipboard paths refuse", async () => {
+    const user = userEvent.setup();
+    const write = vi
+      .spyOn(navigator.clipboard, "writeText")
+      .mockRejectedValue(new Error("Denied"));
+    const execCommand = vi.fn().mockReturnValue(false);
+    const previous = Object.getOwnPropertyDescriptor(document, "execCommand");
+    Object.defineProperty(document, "execCommand", {
+      configurable: true,
+      value: execCommand,
+    });
+    try {
+      const request = approval();
+      renderDetail(request);
+      const copy = await screen.findByTestId("approval-copy-hash");
+      await user.click(copy);
+      expect(
+        await screen.findByRole("textbox", { name: "Copy manually" }),
+      ).toHaveValue(request.planHash);
+      expect(copy.querySelector(".lucide-check")).toBeNull();
+      expect(write).toHaveBeenCalledWith(request.planHash);
+      expect(execCommand).toHaveBeenCalledWith("copy");
+
+      execCommand.mockReturnValue(true);
+      await user.click(copy);
+      await waitFor(() =>
+        expect(copy.querySelector(".lucide-check")).toBeInTheDocument(),
+      );
+      expect(
+        screen.queryByRole("textbox", { name: "Copy manually" }),
+      ).toBeNull();
+    } finally {
+      write.mockRestore();
+      if (previous) Object.defineProperty(document, "execCommand", previous);
+      else Reflect.deleteProperty(document, "execCommand");
+    }
+  });
+
   it("uses the mockup board-detail header spacing", async () => {
     renderDetail(approval(), AGENT, "board");
     const header = (
@@ -311,6 +349,65 @@ describe("AttentionApprovals", () => {
     const dialog = await screen.findByTestId("approval-approve-dialog");
     expect(dialog).toHaveTextContent(
       "1 command. Delete card 'Card claim visibility'. Target: card Card claim visibility.",
+    );
+  });
+
+  it("expires an open confirmation at the deadline and blocks stale submission", async () => {
+    vi.useFakeTimers();
+    try {
+      const expiresAt = Date.now() + 1_000;
+      await act(async () => {
+        renderDetail(approval({ expiresAt }));
+      });
+      fireEvent.click(screen.getByTestId("approval-approve"));
+      const confirm = screen.getByTestId("approval-confirm");
+      // A suspended tab can receive input before its queued timer runs.
+      vi.setSystemTime(expiresAt);
+      fireEvent.click(confirm);
+      expect(hoisted.decideApproval).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1_000);
+      });
+      expect(screen.queryByTestId("approval-approve")).not.toBeInTheDocument();
+      expect(screen.getByTestId("approval-status")).toHaveAttribute(
+        "data-status",
+        "expired",
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names the actual destination in a completion approval and its confirmation", async () => {
+    hoisted.getBoard.mockResolvedValue({
+      ...BOARD,
+      columns: [{ id: "complete", title: "Complete", cardIds: [] }],
+    });
+    renderDetail(
+      approval({
+        kind: "done",
+        actionType: "MOVE_CARD",
+        summary: "Apply MOVE_CARD (1 command)",
+        plan: {
+          schemaVersion: 1,
+          boardId: BOARD.id,
+          commands: [
+            {
+              commandId: "move",
+              action: {
+                type: "MOVE_CARD",
+                cardId: "card-1",
+                toColumnId: "complete",
+              },
+            },
+          ],
+        },
+      }),
+    );
+    expect(await screen.findByText("to Complete")).toBeVisible();
+    await userEvent.click(screen.getByTestId("approval-approve"));
+    expect(screen.getByTestId("approval-approve-dialog")).toHaveTextContent(
+      "Moves to “Complete”.",
     );
   });
 

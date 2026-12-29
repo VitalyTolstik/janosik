@@ -48,7 +48,7 @@ function Assert-JanosikReadyTwice([string] $Executable) {
         throw 'The shipped application did not create its local SQLite database'
       }
       $db = Join-Path $profile 'janosik.db'
-      $board = python -c "from pathlib import Path; import sqlite3,sys; p=Path(sys.argv[1]); db=sqlite3.connect(p.as_uri()+'?mode=ro',uri=True); assert db.execute('PRAGMA quick_check').fetchone()==('ok',); print(db.execute('SELECT id FROM Board ORDER BY id LIMIT 1').fetchone()[0])" $db
+      $board = node (Join-Path $PSScriptRoot 'check-packaged-profile.mjs') $db
       if ($LASTEXITCODE -ne 0 -or -not $board) { throw 'Unable to verify the installed profile' }
       if (-not $script:initialBoard) { $script:initialBoard = $board }
       if ($board -cne $script:initialBoard) { throw 'Changing or restarting the installer lost the profile' }

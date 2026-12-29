@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +7,8 @@ import { api } from "@/api/client";
 import { AuthProvider, useAuth } from "@/auth/AuthContext";
 import { EmailChangeSteps } from "@/components/account/EmailChangeSteps";
 import { ToastProvider } from "@/components/Toast";
-import { I18nProvider } from "@/i18n";
+import { I18nProvider, ensureLocale } from "@/i18n";
+import { defaultI18n } from "@/i18n/i18n";
 import { FakeServer } from "@/test/fake-server";
 
 /**
@@ -79,6 +80,23 @@ describe("EmailChangeSteps (TASK-51, RP-08)", () => {
       path: "/api/v1/auth/email/change/request",
       body: { newEmail: "new@example.com", currentPassword: "password123" },
     });
+  });
+
+  it("names all email-change digits in Russian", async () => {
+    const oldLanguage = defaultI18n.language;
+    await ensureLocale("ru");
+    await defaultI18n.changeLanguage("ru");
+    try {
+      await requestCode(new FakeServer());
+      for (let index = 1; index <= 6; index += 1) {
+        expect(
+          screen.getByRole("textbox", { name: `Цифра кода ${index} из 6` }),
+        ).toBeVisible();
+      }
+    } finally {
+      cleanup();
+      await defaultI18n.changeLanguage(oldLanguage);
+    }
   });
 
   it("wraps a long unbroken new address in the code hint", async () => {

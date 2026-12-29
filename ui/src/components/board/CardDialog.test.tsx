@@ -1541,6 +1541,63 @@ describe("CardDialog duplicate", () => {
 });
 
 describe("CardDialog checklists", () => {
+  it("renames checklist and item with named inputs and keeps Escape inside the card", async () => {
+    const user = userEvent.setup();
+    const dialog = await openCardDialog("Design the new onboarding flow");
+    await user.click(within(dialog).getByText("Add checklist"));
+    const addItem = await within(dialog).findByPlaceholderText("Add an item…");
+    await user.type(addItem, "Original item{Enter}");
+
+    const toggleItem = await within(dialog).findByRole("button", {
+      name: "Toggle Original item",
+    });
+    toggleItem.focus();
+    await user.tab();
+    expect(
+      within(dialog).getByRole("button", {
+        name: "Rename item: Original item",
+      }),
+    ).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const item = within(dialog).getByRole("textbox", {
+      name: "Checklist item name",
+    });
+    await user.clear(item);
+    expect(item).toHaveAccessibleName("Checklist item name");
+    await user.type(item, "Discarded{Escape}");
+    expect(dialog).toBeVisible();
+    const renameItem = within(dialog).getByRole("button", {
+      name: "Rename item: Original item",
+    });
+    expect(renameItem).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const itemEditor = within(dialog).getByRole("textbox", {
+      name: "Checklist item name",
+    });
+    await user.clear(itemEditor);
+    await user.type(itemEditor, "Updated item{Enter}");
+    expect(
+      within(dialog).getByRole("button", { name: "Rename item: Updated item" }),
+    ).toHaveFocus();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Checklist actions" }),
+    );
+    await user.click(
+      await screen.findByRole("menuitem", { name: "Rename checklist" }),
+    );
+    const title = await within(dialog).findByRole("textbox", {
+      name: "Checklist name",
+    });
+    await user.clear(title);
+    expect(title).toHaveAccessibleName("Checklist name");
+    await user.type(title, "Discarded{Escape}");
+    expect(dialog).toBeVisible();
+    expect(
+      within(dialog).getByRole("button", { name: "Checklist actions" }),
+    ).toHaveFocus();
+  });
+
   beforeEach(() => {
     localStorage.clear();
   });
@@ -1634,9 +1691,12 @@ describe("CardDialog checklists", () => {
       within(confirm).getByText(/1 item will be deleted/),
     ).toBeInTheDocument();
 
-    // …Cancel keeps the checklist…
-    await user.click(within(confirm).getByText("Cancel"));
+    // …Escape keeps the checklist and restores the menu trigger…
+    await user.keyboard("{Escape}");
     expect(within(dialog).getByText("Draft the copy")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText("Checklist actions")).toHaveFocus(),
+    );
 
     // …and confirming removes it.
     await user.click(within(dialog).getByLabelText("Checklist actions"));

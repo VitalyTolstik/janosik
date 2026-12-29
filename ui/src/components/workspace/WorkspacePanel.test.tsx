@@ -22,6 +22,8 @@ import { BoardWorkspace } from "./BoardWorkspace";
 import { WorkspacePanel } from "./WorkspacePanel";
 import { useWorkspacePanel, type PanelLeaveDecision } from "./workspace-panel";
 import { WorkspaceRouteGuard } from "./WorkspaceRouteGuard";
+import { useWorkspaceNavigation } from "./use-workspace-navigation";
+import { ToastProvider, useToast } from "@/components/Toast";
 
 function PanelHarness() {
   const { openPanel } = useWorkspacePanel();
@@ -41,6 +43,36 @@ function PanelHarness() {
         <p>Second view</p>
       </WorkspacePanel>
     </>
+  );
+}
+
+function ToastHarness() {
+  const toast = useToast();
+  const { openPanel } = useWorkspacePanel();
+  return (
+    <>
+      <button onClick={() => openPanel("agents")}>Open agents</button>
+      <WorkspacePanel id="agents" title="Agents" icon={Keyboard}>
+        <button onClick={() => toast.success("Hash copied")}>Copy hash</button>
+      </WorkspacePanel>
+    </>
+  );
+}
+
+function ApprovalRouteHarness() {
+  const { routePanel } = useWorkspaceNavigation();
+  return (
+    <BoardWorkspace routePanel={routePanel} chrome={null}>
+      <WorkspacePanel id="agents" title="Agents" icon={Keyboard}>
+        <Link to="?section=attention&board=fixture&approval=approval-1&account=tokens">
+          Open key settings
+        </Link>
+      </WorkspacePanel>
+      <WorkspacePanel id="account" title="Key settings" icon={Keyboard}>
+        <p>API keys</p>
+      </WorkspacePanel>
+      <BoardLocation />
+    </BoardWorkspace>
   );
 }
 
@@ -188,6 +220,53 @@ function renderWorkspace(chrome: ReactNode) {
     </I18nProvider>,
   );
 }
+
+it("dismisses a toast without closing the agent panel", async () => {
+  const user = userEvent.setup();
+  renderWorkspace(
+    <ToastProvider>
+      <ToastHarness />
+    </ToastProvider>,
+  );
+  await user.click(screen.getByRole("button", { name: "Open agents" }));
+  await user.click(screen.getByRole("button", { name: "Copy hash" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Dismiss notification" }),
+  );
+  expect(screen.queryByText("Hash copied")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy hash" })).toBeVisible();
+});
+
+it("returns from the key settings to the same approval URL on Escape", async () => {
+  const user = userEvent.setup();
+  const approvalUrl =
+    "/agents?section=attention&board=fixture&approval=approval-1";
+  const router = createMemoryRouter(
+    [{ path: "*", element: <ApprovalRouteHarness /> }],
+    {
+      initialEntries: [approvalUrl],
+    },
+  );
+  render(
+    <I18nProvider>
+      <RouterProvider router={router} />
+    </I18nProvider>,
+  );
+  await user.click(
+    await screen.findByRole("link", { name: "Open key settings" }),
+  );
+  const title = await screen.findByRole("heading", { name: "Key settings" });
+  title.focus();
+  await user.keyboard("{Escape}");
+  await waitFor(() =>
+    expect(router.state.location.pathname + router.state.location.search).toBe(
+      approvalUrl,
+    ),
+  );
+  expect(
+    await screen.findByRole("link", { name: "Open key settings" }),
+  ).toBeVisible();
+});
 
 it("replaces a panel in the same outlet and resets a draft on reopening", async () => {
   renderWorkspace(<PanelHarness />);

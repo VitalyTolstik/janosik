@@ -177,9 +177,13 @@ async fn seed_rolls_back_as_one_unit_and_releases_the_lock() -> Result {
 }
 
 #[tokio::test]
-async fn refuses_partial_or_disabled_profiles() -> Result {
+async fn refuses_incomplete_or_disabled_profiles() -> Result {
     let dir = tempdir()?;
     let profile = Profile::open(dir.path()).await?;
+    let owner = profile.owner_id().to_owned();
+    let board: (String, String) = sqlx::query_as("SELECT id, title FROM Board")
+        .fetch_one(&profile.pool)
+        .await?;
     sqlx::query("UPDATE User SET disabledAt=10")
         .execute(&profile.pool)
         .await?;
@@ -193,10 +197,34 @@ async fn refuses_partial_or_disabled_profiles() -> Result {
         .execute(&pool)
         .await?;
     pool.close().await;
-    assert!(matches!(
-        Profile::open(dir.path()).await,
-        Err(ProfileError::Incomplete)
-    ));
+    let error = Profile::open(dir.path())
+        .await
+        .err()
+        .expect("a profile without ownership must be refused");
+    assert!(matches!(&error, ProfileError::Incomplete));
+    assert_eq!(
+        crate::profile_open_error(&error, "en-US"),
+        "The local profile is incomplete. Keep a copy of the original profile, then restore it from a complete backup. (desktop_profile_incomplete)"
+    );
+    assert_eq!(
+        crate::profile_open_error(&error, "ru-RU"),
+        "Локальный профиль неполный. Сохраните копию исходного профиля, затем восстановите его из полной резервной копии. (desktop_profile_incomplete)"
+    );
+
+    let pool = db::open(&dir.path().join("janosik.db")).await?;
+    let owners: Vec<String> = sqlx::query_scalar("SELECT id FROM User")
+        .fetch_all(&pool)
+        .await?;
+    let boards: Vec<(String, String)> = sqlx::query_as("SELECT id, title FROM Board")
+        .fetch_all(&pool)
+        .await?;
+    let links: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM DesktopProfile")
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(owners, vec![owner]);
+    assert_eq!(boards, vec![board]);
+    assert_eq!(links, 0);
+    pool.close().await;
     Ok(())
 }
 

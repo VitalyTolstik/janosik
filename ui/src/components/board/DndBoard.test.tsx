@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
+  CollisionDetection,
   DragCancelEvent,
   DragEndEvent,
   DragOverEvent,
@@ -35,6 +36,7 @@ import { BoardProvider, useBoard } from "@/store/BoardContext";
 
 const dnd = vi.hoisted(() => ({
   handlers: {} as {
+    collisionDetection?: CollisionDetection;
     onDragStart?: (event: DragStartEvent) => void;
     onDragOver?: (event: DragOverEvent) => void;
     onDragCancel?: (event: DragCancelEvent) => void;
@@ -48,6 +50,7 @@ vi.mock("@dnd-kit/core", async (importOriginal) => {
     ...actual,
     DndContext: (props: ComponentProps<typeof actual.DndContext>) => {
       dnd.handlers = {
+        collisionDetection: props.collisionDetection,
         onDragStart: props.onDragStart,
         onDragOver: props.onDragOver,
         onDragCancel: props.onDragCancel,
@@ -229,6 +232,46 @@ describe("DndBoard drag orchestration (T-6)", () => {
     seedBoard();
     dnd.handlers = {};
   });
+
+  it.each([
+    ["card-1", "Empty", 465, "col-3", ["card-1"]],
+    ["card-2", "Empty", 465, "col-3", ["card-1"]],
+    ["card-1", "Doing", 265, "col-2", ["card-1", "card-3"]],
+  ] as const)(
+    "uses the final mouse position over %s → %s before the next frame",
+    (stale, title, x, columnId, expected) => {
+      renderBoard();
+      startDrag("card-1", "card");
+      const box = (left: number, top: number, height: number) => ({
+        left,
+        right: left + 180,
+        width: 180,
+        top,
+        bottom: top + height,
+        height,
+      });
+      const rectangles = new Map([
+        ["col-1", box(0, 0, 400)],
+        ["col-2", box(200, 0, 400)],
+        ["col-3", box(400, 0, 400)],
+        ["card-1", box(0, 20, 70)],
+        ["card-2", box(0, 100, 70)],
+        ["card-3", box(200, 20, 70)],
+      ]);
+      const rect = rectangles.get(stale)!;
+      dnd.handlers.collisionDetection?.({
+        active: { id: "card-1" },
+        collisionRect: rect,
+        droppableRects: rectangles,
+        droppableContainers: [...rectangles.keys()].map((id) => ({ id })),
+        pointerCoordinates: { x: 65, y: rect.top + 30 },
+      } as unknown as Parameters<CollisionDetection>[0]);
+      fireEvent.mouseUp(screen.getByText(title), { clientX: x, clientY: 50 });
+      drop("card-1", stale);
+      expect(snapshot().cardIds[columnId]).toEqual(expected);
+      expect(snapshot().cardIds["col-1"]).toEqual(["card-2"]);
+    },
+  );
 
   it("ignores a release on another row after Escape but accepts new gestures", () => {
     const open = vi.fn();

@@ -215,8 +215,10 @@ function ChecklistCard({
 }: ChecklistCardProps) {
   const { t } = useI18n();
   const newItem = useChecklistInput(onAddItem);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  const menuAction = useRef<"rename" | "delete" | null>(null);
+  const restoreItemFocus = useRef<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const renameAfterMenu = useRef(false);
   // One checklist folds on its own: with several lists (some already
   // finished) the section stays scannable without touching the others.
   const [expanded, setExpanded] = useState(true);
@@ -230,9 +232,16 @@ function ChecklistCard({
         {editingTitle ? (
           <TitleInput
             defaultValue={checklist.title}
+            label={t("checklist.titleInput")}
             maxLength={LIMITS.checklistTitle}
-            onCommit={onCommitTitle}
-            onCancel={onCancelTitle}
+            onCommit={(title, restoreFocus) => {
+              onCommitTitle(title);
+              if (restoreFocus) menuRef.current?.focus();
+            }}
+            onCancel={(restoreFocus) => {
+              onCancelTitle();
+              if (restoreFocus) menuRef.current?.focus();
+            }}
           />
         ) : (
           <button
@@ -263,6 +272,7 @@ function ChecklistCard({
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button
+                ref={menuRef}
                 variant="ghost"
                 size="icon"
                 className="h-7 w-7 shrink-0"
@@ -275,16 +285,18 @@ function ChecklistCard({
               align="end"
               className="w-48"
               onCloseAutoFocus={(event) => {
-                if (!renameAfterMenu.current) return;
-                renameAfterMenu.current = false;
+                const action = menuAction.current;
+                menuAction.current = null;
+                if (!action) return;
                 event.preventDefault();
-                onEditTitle();
+                if (action === "rename") onEditTitle();
+                else setConfirmDelete(true);
               }}
             >
               <DropdownMenuLabel>{t("checklist.menuLabel")}</DropdownMenuLabel>
               <DropdownMenuItem
                 onSelect={() => {
-                  renameAfterMenu.current = true;
+                  menuAction.current = "rename";
                 }}
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -292,7 +304,9 @@ function ChecklistCard({
               </DropdownMenuItem>
               <DropdownMenuItem
                 variant="destructive"
-                onClick={() => setConfirmDelete(true)}
+                onSelect={() => {
+                  menuAction.current = "delete";
+                }}
               >
                 <Trash2 className="h-3.5 w-3.5" />
                 {t("checklist.delete")}
@@ -358,9 +372,16 @@ function ChecklistCard({
               {editingItemId === item.id ? (
                 <TitleInput
                   defaultValue={item.text}
+                  label={t("checklist.itemTitleInput")}
                   maxLength={LIMITS.checklistItem}
-                  onCommit={(title) => onCommitItem(item.id, title)}
-                  onCancel={onCancelItem}
+                  onCommit={(title, restoreFocus) => {
+                    if (restoreFocus) restoreItemFocus.current = item.id;
+                    onCommitItem(item.id, title);
+                  }}
+                  onCancel={(restoreFocus) => {
+                    if (restoreFocus) restoreItemFocus.current = item.id;
+                    onCancelItem();
+                  }}
                 />
               ) : (
                 <span
@@ -375,6 +396,22 @@ function ChecklistCard({
                 >
                   {item.text}
                 </span>
+              )}
+              {!readOnly && editingItemId !== item.id && (
+                <button
+                  ref={(node) => {
+                    if (node && restoreItemFocus.current === item.id) {
+                      restoreItemFocus.current = null;
+                      node.focus({ preventScroll: true });
+                    }
+                  }}
+                  type="button"
+                  onClick={() => onEditItem(item.id)}
+                  aria-label={t("checklist.itemRename", { text: item.text })}
+                  className="no-hover:opacity-100 mt-px flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/item:opacity-100"
+                >
+                  <Pencil aria-hidden="true" className="h-3.5 w-3.5" />
+                </button>
               )}
               {readOnly ? null : (
                 <button
@@ -437,6 +474,7 @@ function ChecklistCard({
         confirmLabel={t("checklist.deleteConfirm")}
         destructive
         onConfirm={onDelete}
+        onClosed={() => menuRef.current?.focus({ preventScroll: true })}
       />
     </div>
   );
@@ -444,9 +482,10 @@ function ChecklistCard({
 
 interface TitleInputProps {
   defaultValue: string;
+  label: string;
   maxLength: number;
-  onCommit: (title: string) => void;
-  onCancel: () => void;
+  onCommit: (title: string, restoreFocus: boolean) => void;
+  onCancel: (restoreFocus: boolean) => void;
 }
 
 /**
@@ -455,6 +494,7 @@ interface TitleInputProps {
  */
 function TitleInput({
   defaultValue,
+  label,
   maxLength,
   onCommit,
   onCancel,
@@ -462,28 +502,38 @@ function TitleInput({
   // Uncontrolled input; only the length is mirrored for the limit counter.
   const [length, setLength] = useState(defaultValue.length);
   const original = useRef(defaultValue.trim());
-  const commit = (value: string) => {
+  const finished = useRef(false);
+  const commit = (value: string, restoreFocus: boolean) => {
+    if (finished.current) return;
+    finished.current = true;
     const title = value.trim();
-    if (title && title !== original.current) onCommit(title);
-    else onCancel();
+    if (title && title !== original.current) onCommit(title, restoreFocus);
+    else onCancel(restoreFocus);
   };
   return (
     <span className="relative min-w-0 flex-1">
       <Input
         autoFocus
+        data-checklist-editor
+        aria-label={label}
         name="checklist-item-edit"
         defaultValue={defaultValue}
         maxLength={maxLength}
         onChange={(e) => setLength(e.target.value.length)}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229)
+            return;
           if (e.key === "Enter") {
             e.preventDefault();
-            commit(e.currentTarget.value);
+            commit(e.currentTarget.value, true);
           } else if (e.key === "Escape") {
-            onCancel();
+            e.preventDefault();
+            e.stopPropagation();
+            finished.current = true;
+            onCancel(true);
           }
         }}
-        onBlur={(e) => commit(e.currentTarget.value)}
+        onBlur={(e) => commit(e.currentTarget.value, false)}
         className="h-7 text-ui-body"
       />
       <LimitCounter

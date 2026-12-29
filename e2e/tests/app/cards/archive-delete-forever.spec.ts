@@ -5,6 +5,7 @@ test("removes an archived card from the archive", async ({ page, board }) => {
   const column = await board.column("Archive");
   const cardId = await board.card(column, "Delete forever");
   await board.command({ type: "ARCHIVE_CARD", cardId });
+  await page.setViewportSize({ width: 1440, height: 900 });
   await board.open(page);
 
   await openCardArchive(page);
@@ -12,10 +13,20 @@ test("removes an archived card from the archive", async ({ page, board }) => {
     .getByTestId("archive-row")
     .filter({ hasText: "Delete forever" });
   await expect(row).toBeVisible();
+  const search = page.getByTestId("archive-search");
+  await search.fill("Delete forever");
   await row.getByTestId("archive-delete").click();
   await expect(row).toContainText("Delete?");
-  await row.getByRole("button", { name: "Yes, delete" }).click();
+  const confirm = row.getByRole("button", { name: "Yes, delete" });
+  const title = row.getByTestId("card-reference-title");
+  await expect(title).toHaveText("Delete forever");
+  await expect(title).toBeInViewport();
+  expect((await confirm.boundingBox())!.y).toBeGreaterThan(
+    (await title.boundingBox())!.y,
+  );
+  await confirm.click();
   await expect(row).toHaveCount(0);
+  await expect(search).toBeFocused();
   await expect
     .poll(async () => {
       const response = await board.api.get(`/api/v1/boards/${board.id}`);
