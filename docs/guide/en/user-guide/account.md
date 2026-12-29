@@ -11,21 +11,28 @@ at the bottom switches between the two modes.
 
 ![The sign-in screen.](../../screens/guide/login-en.png)
 
-If the operator has enabled external sign-in, buttons such as `Continue with
-<provider>` appear below the form. An operator can also close registration;
-when it is closed, only the sign-in form is shown. After a successful external
-sign-in from a board, card or agent link, the app returns to that link. If the
-provider sign-in fails, the app keeps the link so you can retry. Signing out
-after registration returns you to the sign-in form.
+When external sign-in is enabled, the sign-in screen shows **Continue with
+Google**, **Continue with Яндекс**, or both.
+
+- If you've already linked the provider, use its button to sign in.
+- If you already have a password and a confirmed email address, sign in with
+  your password first and [link the provider in Account → Security](#security).
+  A matching email address alone does not link the provider.
+- If you're new to Janosik and registration is open, continuing with a
+  provider creates an account without a Janosik password.
+
+After a successful external sign-in from a board, card or agent link, the app
+returns to that link. If sign-in fails, the app keeps the link so you can
+retry. Signing out after registration returns you to the sign-in form.
 
 After five wrong passwords for one address, sign-in pauses for that address:
 first for 30 seconds, then twice as long after each further miss, up to 15
 minutes. The message says how long to wait.
 
-An existing password account must first link the provider in Account → Security.
-If its email was never confirmed, the server removes the password, signs out
-every device and revokes all API keys before linking the provider. You then sign
-in through that provider.
+If an existing account's email was never confirmed, signing in with a provider
+using that email removes the account's password, signs out every device and
+revokes its API keys before linking the provider. You then sign in through
+that provider.
 
 Sign-in explains when an account is disabled or the service is temporarily
 unavailable. Registration explains when sign-up is closed or unavailable.
@@ -79,8 +86,12 @@ the code to confirm. Other devices are signed out after the change.
 twice. After a change, other devices are signed out and every API key is
 revoked, so create new keys for your scripts and agents.
 
-To link a provider to a password account, enter the current password and choose
-the provider in this section. Its verified email must match your account email.
+**To link a provider**, sign in with your password and open **Account →
+Security**. Enter your **Current password**, then select **Link Google** or
+**Link Яндекс**. Choose the address that matches your Janosik account and
+confirm access with the provider. Janosik signs you back into the same
+account. If you linked the provider after an unsuccessful sign-in from a
+board, card or agent link, reopen that link to continue.
 
 ### API keys
 

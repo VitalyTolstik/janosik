@@ -627,22 +627,29 @@ and returns the provider URL for the browser to open. `providers` lists
 only enabled providers; each entry is `{ id, label }` with `id` one of
 `google` or `yandex`.
 
-`start` generates a state value and sets an httpOnly `SameSite=Lax` state cookie scoped to
-`/api/v1/auth/oauth`, and redirects to the provider. `callback` validates the
-state, sets the refresh cookie, and redirects to the UI root. Any failure
-redirects to `?authError=oauth_failed` on the UI root.
+`start` sets an httpOnly `SameSite=Lax` state cookie scoped to
+`/api/v1/auth/oauth` and redirects to the provider. It accepts an optional
+`returnTo` for a supported route within the app, such as a board, card or agent
+link. `callback` validates the state, sets a refresh cookie on success, and
+redirects to the saved route or the app root. On failure it adds
+`authError=oauth_failed` to that destination. The explicit `link` flow returns
+to the app root.
 
-The provider's email is trimmed, lowercased and matched case-insensitively
-against existing accounts. A new address creates an OAuth-only account with no
-password. An existing account is linked, and its address becomes verified. If
-that account had never confirmed its email, the server removes its existing
-credentials before linking the provider: its password is removed, every refresh
-session and personal API token
-is revoked, and pending verification and email-change codes are deleted. This
-closes the pre-account-takeover path where someone registers a victim's address
-with a password before the victim ever signs in. The account is then
-OAuth-only: `POST /auth/password` sets a first password without checking
-`currentPassword`.
+The server normalizes the provider's email before matching an account.
+
+- A new address creates an account without a Janosik password if registration
+  is open and the instance allows it.
+- A provider already linked to an enabled account can sign in to that account.
+- For a confirmed account with a password, a matching email alone does not
+  link a new provider. Sign in with the password and open
+  [Account → Security](../user-guide/account.md#security) to start the
+  authenticated `POST /auth/oauth/:provider/link` flow.
+
+If a matching account had never confirmed its email, the server removes its
+password, revokes refresh sessions and personal API tokens, and deletes
+pending verification and email-change codes before linking the provider.
+The account then uses OAuth for sign-in. `POST /auth/password` can set its
+first password without `currentPassword`.
 
 ## Users and account
 
