@@ -208,6 +208,31 @@ afterEach(() => {
 });
 
 describe("ShareDialog", () => {
+  it("explains a denied refresh without discarding a link being edited", async () => {
+    denySnapshots = true;
+    shares = [share({ mode: "snapshot" })];
+    renderDialog();
+    fireEvent.click(await screen.findByTestId("share-trigger"));
+    fireEvent.click(await screen.findByTestId("share-mode-snapshot"));
+    fireEvent.click(await screen.findByRole("button", { name: /^Edit link/ }));
+    const title = screen.getByRole("textbox", {
+      name: "Label (optional, for your list)",
+    });
+    fireEvent.change(title, { target: { value: "Draft" } });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(
+      await screen.findByText(
+        /Your plan does not allow creating or refreshing snapshots/,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
+    expect(title).toHaveValue("Draft");
+    expect(screen.getByTestId("share-save")).toBeEnabled();
+    expect(screen.getByText(/Live links are still available/)).toBeVisible();
+    fireEvent.click(screen.getByTestId("share-save"));
+    await waitFor(() => expect(shares[0]?.title).toBe("Draft"));
+  });
+
   it.each(["create", "refresh"])(
     "keeps live sharing available after snapshots cannot %s",
     async (action) => {

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { compile } from "tailwindcss";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -91,6 +92,23 @@ const brandCss = readFileSync(
   ),
   "utf8",
 );
+
+it("keeps danger text readable in Tailwind hover and focus variants without recoloring fills", async () => {
+  const theme = uiCss.match(/@theme inline \{[\s\S]+?^\}/m)?.[0];
+  const compiler = await compile(theme + "\n@tailwind utilities;");
+  const css = compiler.build([
+    "text-danger",
+    "text-destructive",
+    "hover:text-danger",
+    "hover:text-destructive",
+    "focus:text-destructive",
+    "bg-destructive",
+    "text-destructive-foreground",
+  ]);
+  expect(css.match(/color: var\(--agent-tone-danger\)/g)).toHaveLength(5);
+  expect(css).toContain("background-color: var(--destructive)");
+  expect(css).toContain("color: var(--destructive-foreground)");
+});
 
 const themes = [
   {

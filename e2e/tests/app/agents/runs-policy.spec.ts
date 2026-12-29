@@ -314,6 +314,128 @@ test("a run deep link includes the board and survives reload and history back", 
   await expect(page.getByTestId("agents-missing-scope")).toBeVisible();
 });
 
+test("restores the filtered runs list, scroll and row focus on mobile", async ({
+  board,
+  page,
+  playwright,
+  testIp,
+}) => {
+  const todo = await board.column("Todo");
+  const agent = await createAgentToken(board, playwright, testIp);
+  const runsPath = `/api/v1/boards/${board.id}/runs`;
+  const created = await agent.pat.post(
+    `/api/v1/boards/${board.id}/commands/batch`,
+    {
+      data: {
+        commands: [addCardCommand(board.id, todo, "Run before rollback")],
+      },
+    },
+  );
+  expect(created.status(), await created.text()).toBe(200);
+  const { runId } = (await created.json()) as { runId: string };
+  const reverted = await board.api.post(`${runsPath}/${runId}/revert`, {
+    data: { commandId: randomUUID() },
+  });
+  expect(reverted.status(), await reverted.text()).toBe(200);
+  const response = await board.api.get(runsPath);
+  expect(response.status(), await response.text()).toBe(200);
+  const runs = (await response.json()) as Array<{
+    id: string;
+    kind: string;
+    createdAt: number;
+    appliedAt: number;
+    revertedAt: number | null;
+  }>;
+  const target = runs.find((run) => run.id === runId);
+  if (!target || target.revertedAt === null)
+    throw new Error("Missing the reverted batch in run history");
+
+  // Extend only the summary list, keeping actual detail and rollback reads.
+  const history = [
+    ...runs,
+    ...Array.from({ length: 17 }, (_, index) => {
+      const offset = index < 12 ? index + 1 : 11 - index;
+      return {
+        ...target,
+        id: randomUUID(),
+        createdAt: target.createdAt + offset,
+        appliedAt: target.appliedAt + offset,
+      };
+    }),
+  ].sort((a, b) => b.appliedAt - a.appliedAt);
+  await page.route(
+    (url) => url.pathname === runsPath,
+    async (route) => {
+      const request = route.request();
+      if (request.method() !== "GET") return route.fallback();
+      const params = new URL(request.url()).searchParams;
+      const kind = params.get("kind");
+      const cursor = params.get("cursor");
+      const rows = kind ? history.filter((run) => run.kind === kind) : history;
+      const start = cursor ? rows.findIndex((run) => run.id === cursor) + 1 : 0;
+      const limit = Number(params.get("limit") ?? 10);
+      await route.fulfill({ json: rows.slice(start, start + limit) });
+    },
+  );
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await board.open(page);
+  await page.goto(new URL("agents?section=runs", appUrl).href);
+  const panel = page.getByRole("complementary", { name: "All agents" });
+  const list = panel.getByTestId("agents-runs-list");
+  const filter = panel.getByTestId("agents-run-filter-kind");
+  const total = panel.getByTestId("agents-runs-total");
+  await expect(list.getByRole("button")).toHaveCount(10);
+  await filter.click();
+  await page.getByTestId("agents-run-filter-kind-option-batch").click();
+  await expect(filter).toContainText("Batch");
+  await expect(total).toHaveAttribute("data-state", "ready");
+  await panel.getByTestId("agents-runs-more").click();
+  await expect(list.getByRole("button")).toHaveCount(18);
+
+  const row = list.getByTestId(`agents-run-row-${runId}`);
+  const readPosition = () =>
+    row.evaluate((element) => {
+      const scroller = element.closest(".workspace-panel-scroll");
+      if (!scroller) throw new Error("Missing the workspace scroll container");
+      return {
+        scrollTop: scroller.scrollTop,
+        offset:
+          element.getBoundingClientRect().top -
+          scroller.getBoundingClientRect().top,
+      };
+    });
+  await row.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  await row.focus();
+  await expect(row).toBeInViewport({ ratio: 1 });
+  const before = await readPosition();
+  expect(before.scrollTop).toBeGreaterThan(0);
+  await page.keyboard.press("Enter");
+  await expect(panel.getByTestId("agent-run-detail")).toHaveAttribute(
+    "data-run-id",
+    runId,
+  );
+  await expect(list).toBeHidden();
+  await panel.getByRole("button", { name: "Back to runs" }).press("Enter");
+
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport({ ratio: 1 });
+  await expect(filter).toContainText("Batch");
+  await expect(page).toHaveURL(
+    (url) =>
+      url.searchParams.get("kind") === "batch" && !url.searchParams.has("run"),
+  );
+  await expect
+    .poll(async () => {
+      const after = await readPosition();
+      return Math.max(
+        Math.abs(after.scrollTop - before.scrollTop),
+        Math.abs(after.offset - before.offset),
+      );
+    })
+    .toBeLessThanOrEqual(1);
+});
+
 test("an empty board explains that there are no runs yet", async ({
   board,
   page,

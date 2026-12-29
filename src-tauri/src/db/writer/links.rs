@@ -105,6 +105,11 @@ pub(super) async fn apply(
             Some((true, true)) => return Ok(Mutation::noop()),
             _ => {}
         }
+        // The inverse of a blocking edge is both a duplicate pair and a
+        // cycle. Reject it before the pair check so it never consumes a seq.
+        if kind == "blocks" && closes_cycle(db, board, source, target).await? {
+            return Err(WriteError::LinkCycle);
+        }
         let linked: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM CardLink WHERE boardId=?1 AND deletedAt IS NULL
                AND ((fromCardId=?2 AND toCardId=?3) OR (fromCardId=?3 AND toCardId=?2)))",
@@ -114,7 +119,7 @@ pub(super) async fn apply(
         .bind(target)
         .fetch_one(&mut *db)
         .await?;
-        if linked || (kind == "blocks" && closes_cycle(db, board, source, target).await?) {
+        if linked {
             return Ok(Mutation::noop());
         }
         let count: i64 = sqlx::query_scalar(

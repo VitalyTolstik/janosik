@@ -2,11 +2,14 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
+import { useBoardState } from "@/store/BoardContext";
 import { DesktopKeys } from "../keys/DesktopKeys";
 import { AgentActivity } from "./AgentActivity";
 
 export function DesktopAgents({ boardId }: { boardId?: string }) {
   const { t } = useI18n();
+  const { boards } = useBoardState();
+  const board = boards.find((entry) => entry.id === boardId);
   const [search] = useSearchParams();
   const attention = search.get("section") === "attention";
   const approval = attention ? search.get("approval") : null;
@@ -40,6 +43,7 @@ export function DesktopAgents({ boardId }: { boardId?: string }) {
         <AgentActivity
           key={boardId}
           boardId={boardId}
+          board={board}
           initialApproval={approval}
         />
       ) : (

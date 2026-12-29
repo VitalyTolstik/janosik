@@ -35,6 +35,16 @@ fn block(id: &str, source: &str, target: &str) -> Value {
     json!({"type":"ADD_CARD_LINK","cardId":source,"linkId":id,"targetCardId":target,"linkType":"blocks"})
 }
 
+async fn graph_state(s: &Site) -> Result<(i64, i64, i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT commandSeq, (SELECT count(*) FROM Command),
+           (SELECT count(*) FROM CardLink WHERE deletedAt IS NULL),
+           (SELECT count(*) FROM AgentRun) FROM DesktopProfile",
+    )
+    .fetch_one(&s.profile.pool)
+    .await
+}
+
 #[tokio::test]
 async fn block_graph_is_acyclic_idempotent_and_resolves_unloaded_keys() -> Test {
     let dir = tempdir()?;
@@ -59,10 +69,23 @@ async fn block_graph_is_acyclic_idempotent_and_resolves_unloaded_keys() -> Test 
     assert!(first["versions"].get("card:b").is_none());
     assert_eq!(post(&s, false, "first", edge.clone(), 200).await, first);
     post(&s, false, "next", block("bc", "b", "c"), 200).await;
+    sqlx::query("UPDATE ApiToken SET scopePreset='worker'")
+        .execute(&s.profile.pool)
+        .await?;
+    let before = graph_state(&s).await?;
+    for (name, agent, cmd) in [
+        ("back", true, block("ba", "b", "a")),
+        ("cycle", false, block("ca", "c", "a")),
+    ] {
+        for _ in 0..2 {
+            let err = post(&s, agent, name, cmd.clone(), 409).await;
+            assert_eq!(err["code"], "link_cycle");
+            assert_eq!(err["field"], "action.targetCardId");
+            assert_eq!(graph_state(&s).await?, before);
+        }
+    }
     for (name, cmd) in [
         ("self", block("aa", "a", "a")),
-        ("back", block("ba", "b", "a")),
-        ("cycle", block("ca", "c", "a")),
         (
             "other-kind",
             json!({"linkType":"duplicates","linkId":"dup","cardId":"a","targetCardId":"b","type":"ADD_CARD_LINK"}),
@@ -87,10 +110,12 @@ async fn block_graph_is_acyclic_idempotent_and_resolves_unloaded_keys() -> Test 
     )
     .await;
     assert_eq!(get(&s, "cards/b", 200).await["blocked"], false);
+    let before = graph_state(&s).await?;
     assert_eq!(
-        post(&s, false, "cycle-archived", block("ca", "c", "a"), 200).await["versions"],
-        json!({})
+        post(&s, false, "cycle-archived", block("ca", "c", "a"), 409).await["code"],
+        "link_cycle"
     );
+    assert_eq!(graph_state(&s).await?, before);
     post(
         &s,
         false,

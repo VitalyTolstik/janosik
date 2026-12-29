@@ -253,15 +253,19 @@ function SharePanel({ boardId }: { boardId: string }) {
           } catch (error) {
             // The form stays open with the user's values, so the error is
             // shown inline as well as in the toast (TASK-177.1).
-            const message =
+            if (
               error instanceof ApiError &&
               error.code === "free_snapshot_disabled"
-                ? t("share.snapshotUnavailable")
-                : error instanceof ApiError && error.status === 409
-                  ? t("share.limitReached")
-                  : error instanceof ApiError && error.offline
-                    ? t("share.offline")
-                    : t("share.editError");
+            ) {
+              setSnapshotUnavailable(true);
+              return;
+            }
+            const message =
+              error instanceof ApiError && error.status === 409
+                ? t("share.limitReached")
+                : error instanceof ApiError && error.offline
+                  ? t("share.offline")
+                  : t("share.editError");
             setUpdateError(message);
             toast.error(message);
           } finally {
@@ -952,9 +956,11 @@ function ShareForm({
           {error}
         </p>
       ) : null}
-      {snapshotBlocked ? (
+      {snapshotUnavailable ? (
         <p role="alert" className="text-ui-label text-destructive">
-          {t("share.snapshotUnavailable")}
+          {snapshotBlocked
+            ? t("share.snapshotUnavailable")
+            : t("share.snapshotRefreshUnavailable")}
         </p>
       ) : null}
 

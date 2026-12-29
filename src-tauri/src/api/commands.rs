@@ -146,6 +146,11 @@ impl IntoResponse for WriteError {
                 Json(json!({"conflict":"version","code":"version_conflict","currentVersion":current})),
             )
                 .into_response(),
+            Self::LinkCycle => (
+                status,
+                Json(json!({"code":"link_cycle","field":"action.targetCardId"})),
+            )
+                .into_response(),
             Self::IdConflict(current) => (
                 status,
                 Json(json!({"conflict":"id","code":"id_conflict","currentVersion":current})),

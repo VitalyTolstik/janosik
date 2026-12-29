@@ -92,6 +92,7 @@ export function CommsPage() {
   } | null>(null);
   const previewTriggerRef = useRef<HTMLButtonElement | null>(null);
   const previewCloseRef = useRef<HTMLButtonElement | null>(null);
+  const previewFrameRef = useRef<HTMLIFrameElement | null>(null);
   // QA-A6: resetting a template throws away authored content, so it confirms
   // first (and stays single-flight while the DELETE is in flight).
   const [resetKey, setResetKey] = useState<string | null>(null);
@@ -123,6 +124,27 @@ export function CommsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  useEffect(() => {
+    if (preview === null) return;
+    let refocus: number | undefined;
+    const handleBlur = () => {
+      window.clearTimeout(refocus);
+      // The sandboxed document receives its own key events after a click.
+      // Wait until the browser has moved focus into it before taking focus
+      // back, leaving the pointer interaction and scrolling inside the frame.
+      refocus = window.setTimeout(() => {
+        const frame = previewFrameRef.current;
+        if (frame && document.activeElement === frame)
+          previewCloseRef.current?.focus({ preventScroll: true });
+      }, 0);
+    };
+    window.addEventListener("blur", handleBlur);
+    return () => {
+      window.removeEventListener("blur", handleBlur);
+      window.clearTimeout(refocus);
+    };
+  }, [preview]);
 
   const send = useCallback(async () => {
     setSending(true);
@@ -466,6 +488,7 @@ export function CommsPage() {
                 </p>
               </div>
               <iframe
+                ref={previewFrameRef}
                 title={t("admin.comms.templates.previewTitle")}
                 srcDoc={preview.html}
                 sandbox=""

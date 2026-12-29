@@ -1,4 +1,12 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import type { Board } from "@janosik/shared";
+import {
+  act,
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Bot } from "lucide-react";
 import { MemoryRouter } from "react-router-dom";
@@ -8,6 +16,7 @@ import { ToastProvider } from "@/components/Toast";
 import { BoardWorkspace } from "@/components/workspace/BoardWorkspace";
 import { WorkspacePanel } from "@/components/workspace/WorkspacePanel";
 import { I18nProvider } from "@/i18n";
+import { defaultI18n, ensureLocale } from "@/i18n/i18n";
 import { AgentActivity } from "./AgentActivity";
 import { api, ApiError } from "@/api/client";
 
@@ -58,7 +67,18 @@ afterEach(() => {
   decideApproval.mockReset();
 });
 
-function start() {
+const boardColumns = [
+  { id: "draft", title: "Draft", cardIds: ["card"], createdAt: 1 },
+  { id: "complete", title: "Complete", cardIds: [], createdAt: 1 },
+  { id: "delivered", title: "Delivered", cardIds: [], createdAt: 1 },
+  { id: "parked", title: "Parked", cardIds: [], createdAt: 1 },
+];
+
+function start(
+  board: Pick<Board, "columns" | "workflow"> = {
+    columns: boardColumns.slice(0, 2),
+  },
+) {
   render(
     <MemoryRouter>
       <I18nProvider>
@@ -76,7 +96,7 @@ function start() {
               flush
               fill
             >
-              <AgentActivity boardId="board" />
+              <AgentActivity boardId="board" board={board} />
             </WorkspacePanel>
           </BoardWorkspace>
         </ToastProvider>
@@ -86,10 +106,10 @@ function start() {
   return userEvent.setup();
 }
 
-it("switches the Done approval policy without a duplicate panel heading", async () => {
+it("uses the last column for the completion policy when no workflow is configured", async () => {
   const user = start();
   const control = await screen.findByRole("switch", {
-    name: "Require my approval before agents move cards to Done",
+    name: "Require my approval before agents move cards to Complete",
   });
   expect(screen.queryByRole("heading", { name: "Agent activity" })).toBeNull();
   expect(control).toHaveAttribute("aria-checked", "false");
@@ -101,6 +121,97 @@ it("switches the Done approval policy without a duplicate panel heading", async 
     version: 3,
     policy: { requireApprovalFor: ["move_to_done"] },
   });
+});
+
+it.each([
+  {
+    lang: "en" as const,
+    policy:
+      "Require my approval before agents move cards to Complete or Delivered",
+    inspect: "Review plan",
+    destination: "Moves to “Delivered”.",
+  },
+  {
+    lang: "ru" as const,
+    policy: "Запрашивать моё согласие на переход в «Complete» или «Delivered»",
+    inspect: "Проверить план",
+    destination: "Перемещение в колонку «Delivered».",
+  },
+])(
+  "names the configured columns and the exact move destination in $lang",
+  async ({ lang, policy, inspect, destination }) => {
+    const oldLanguage = defaultI18n.language;
+    await ensureLocale(lang);
+    await defaultI18n.changeLanguage(lang);
+    try {
+      const plan = {
+        schemaVersion: 1 as const,
+        boardId: "board",
+        commands: [
+          {
+            commandId: "move-known",
+            action: {
+              type: "MOVE_CARD",
+              cardId: "card",
+              fromColumnId: "draft",
+              toColumnId: "delivered",
+              fromIndex: 0,
+              toIndex: 0,
+            },
+          },
+          {
+            commandId: "move-unknown",
+            action: {
+              type: "MOVE_CARD",
+              cardId: "other-card",
+              fromColumnId: "draft",
+              toColumnId: "removed",
+              fromIndex: 0,
+              toIndex: 0,
+            },
+          },
+        ],
+      };
+      const approval = await api.getApproval("board", "request");
+      vi.spyOn(api, "getApproval").mockResolvedValue({
+        ...approval,
+        actionType: "MOVE_CARD",
+        plan,
+      });
+      const user = start({
+        columns: boardColumns,
+        workflow: {
+          schemaVersion: 1,
+          enabled: false,
+          doneColumnIds: ["complete", "delivered"],
+          transitions: [],
+        },
+      });
+      expect
+        .soft(await screen.findByRole("switch"))
+        .toHaveAccessibleName(policy);
+      await user.click(await screen.findByRole("button", { name: inspect }));
+      const review = await screen.findByRole("dialog");
+      expect(within(review).getByRole("listitem")).toHaveTextContent(
+        destination,
+      );
+      expect(review.querySelector("pre")?.textContent).toBe(
+        JSON.stringify(plan, null, 2),
+      );
+    } finally {
+      cleanup();
+      await defaultI18n.changeLanguage(oldLanguage);
+    }
+  },
+);
+
+it("uses a generic rule label when there is no completion column to name", async () => {
+  start({ columns: [] });
+  expect(
+    await screen.findByRole("switch", {
+      name: "Require my approval before agents move cards to a completion column",
+    }),
+  ).toBeVisible();
 });
 
 it.each([

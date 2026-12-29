@@ -116,6 +116,47 @@ async fn negotiate_once_then_exchange_json_and_single_event_replies() -> Test {
 }
 
 #[tokio::test]
+async fn reversing_a_blocker_via_mcp_keeps_the_graph_and_command_history_intact() -> Test {
+    use crate::api::create_tests::{add, with};
+    let dir = tempdir()?;
+    let site = Site::new(dir.path()).await;
+    sqlx::query("UPDATE ApiToken SET scopePreset='worker' WHERE id='token'")
+        .execute(&site.profile.pool)
+        .await?;
+    for id in ["a", "b"] {
+        let body = add(&site, 0, id).await;
+        assert_eq!(site.send(with(site.owner(), &body)).await.status(), 200);
+    }
+    let sid = ready(&site).await;
+    for (id, from, to) in [(1, "a", "b"), (2, "b", "a"), (3, "b", "a")] {
+        let data = json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{
+            "name":"janosik_add_card_link","arguments":{
+                "boardId":site.board,"cardId":from,"targetCardId":to,"linkType":"blocks"
+            }
+        }});
+        let reply = site.send(post(&site, Some(&sid), data)).await;
+        assert_eq!(reply.status(), 200);
+        let result = &value(reply).await["result"];
+        if id > 1 {
+            assert_eq!(result["isError"], true);
+            assert_eq!(result["structuredContent"]["status"], 409);
+            assert_eq!(result["structuredContent"]["code"], "link_cycle");
+        }
+        let state: (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT commandSeq, (SELECT count(*) FROM Command),
+              (SELECT count(*) FROM CardLink WHERE deletedAt IS NULL),
+              (SELECT count(*) FROM CardLink WHERE fromCardId='a' AND toCardId='b')
+             FROM DesktopProfile",
+        )
+        .fetch_one(&site.profile.pool)
+        .await?;
+        assert_eq!(state, (3, 3, 1, 1));
+    }
+    site.close().await;
+    Ok(())
+}
+
+#[tokio::test]
 async fn every_request_uses_the_same_valid_bearer_and_negotiated_version() -> Test {
     let dir = tempdir()?;
     let site = Site::new(dir.path()).await;

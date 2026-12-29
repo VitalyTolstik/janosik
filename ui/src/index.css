@@ -145,6 +145,10 @@ body.janosik-touch-dragging {
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  /* Use the accessible ink for every text variant, including hover/focus.
+     Borders, tinted surfaces and solid fills keep the brand colors. */
+  --text-color-danger: var(--agent-tone-danger);
+  --text-color-destructive: var(--agent-tone-danger);
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
@@ -231,14 +235,6 @@ html[lang="ru"] .font-agent-display {
   /* Prototype `--shadow-lg` for the 440 px agent dialogs. */
   --agent-shadow-lg:
     0 28px 80px -32px rgb(0 0 0 / 0.78), 0 2px 8px rgb(0 0 0 / 0.22);
-}
-
-/* Keep error text readable without changing solid destructive fills. */
-@layer utilities {
-  .text-danger,
-  .text-destructive {
-    color: var(--agent-tone-danger);
-  }
 }
 
 html.light {
