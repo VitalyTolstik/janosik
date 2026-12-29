@@ -2,11 +2,11 @@
 
 Use Lite for personal boards on one computer. The desktop app includes its own backend and SQLite database. You can start without Docker, a server account or an AI agent.
 
-Download [Janosik Lite 1.1.61](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.61) for your computer. The installed app is named **Janosik**. The window title is **Janosik Lite**.
+Download [Janosik Lite 1.1.62](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.62) for your computer. The installed app is named **Janosik**. The window title is **Janosik Lite**.
 
-- Windows x64 — [EXE](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.61/Janosik_1.1.61_x64-setup.exe) · [MSI](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.61/Janosik_1.1.61_x64_en-US.msi)
-- macOS Apple Silicon — [DMG](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.61/Janosik_1.1.61_aarch64.dmg)
-- Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.61/Janosik_1.1.61_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.61/Janosik_1.1.61_amd64.AppImage)
+- Windows x64 — [EXE](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.62/Janosik_1.1.62_x64-setup.exe) · [MSI](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.62/Janosik_1.1.62_x64_en-US.msi)
+- macOS Apple Silicon — [DMG](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.62/Janosik_1.1.62_aarch64.dmg)
+- Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.62/Janosik_1.1.62_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.62/Janosik_1.1.62_amd64.AppImage)
 
 Windows packages are unsigned. The Mac app has an ad hoc signature and is not notarized. Compare the SHA-256 checksum with the file for your platform on the release page.
 
@@ -14,7 +14,7 @@ Windows packages are unsigned. The Mac app has an ad hoc signature and is not no
 
 1. For each board, choose **Board files → Download a local copy**. Pick a location outside the app profile and make sure the `.janosik` file is there.
 2. Select **Save and quit** in the profile settings. Closing the window can leave Lite running in the tray.
-3. Install the [new version](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.61) for your platform. Reopen Lite and check the board switcher.
+3. Install the [new version](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.62) for your platform. Reopen Lite and check the board switcher.
 
 If Lite reports an incomplete profile, keep a copy of the original folder
 before restoring a complete backup. A `.janosik` file restores one board.
@@ -36,6 +36,22 @@ Keep the terminal open and use the desktop window. The development build uses a 
 ## Create your first board
 
 Open the arrow next to the board name and choose **Start with an example** or **Create empty board**. Create a board and add a card. You can read and edit it offline. Lite keeps the board in SQLite and attachments in your profile folder.
+
+## Personal assignments and AI
+
+Choose **Take for myself** on a card to keep it out of the agent's ready queue.
+Choose **Unassign myself** to make it eligible again if it meets the other
+conditions. Use **Mine** and **Unassigned** to filter the board. An agent's
+temporary reservation is separate from your assignment.
+
+Use the copy button next to a card or epic key to paste it into a chat.
+For a link inside Lite, open the menu and choose **Copy internal link**.
+To review a proposed change, open **Inbox → Approvals → Open approvals**.
+
+If a transition says **Unavailable in Lite**, open it in **Workflow**. Choose
+**Allow in Lite** to use it with your profile or **Disable transition** to
+keep it closed. If you disable the last active transition, enable another one
+before saving. Turning off enforcement would allow all moves.
 
 ## Connect an agent
 

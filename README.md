@@ -17,7 +17,7 @@
 | Janosik | Janosik Lite |
 | --- | --- |
 | Agents take tasks and your team reviews the results. Host shared boards with roles and admin tools on your own Docker server. | Work with AI on your own computer without Docker. Edit your boards offline and connect a local model for offline AI. |
-| **[Self-host Janosik](#self-hosting-with-docker-production)** | **[Download Janosik Lite](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.61)** |
+| **[Self-host Janosik](#self-hosting-with-docker-production)** | **[Download Janosik Lite](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.62)** |
 
 [MCP and skill](#working-with-ai-agents) · [Architecture](#architecture) · [About the author](#about-the-author) · [Documentation](#documentation) · [Lite guide](./docs/lite.md)
 
@@ -40,11 +40,11 @@ When an agent says a task is done, what did it actually check? In Janosik, the a
 
 The desktop app runs its own backend. It stores boards in SQLite and attachments in your local profile folder. You can work on your own or connect an agent through the app’s local HTTP MCP endpoint. Offline AI requires a separate local model.
 
-[Download Janosik Lite 1.1.61](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.61) or [run Lite from source](./docs/lite.md#run-from-source). The app is named **Janosik** after installation.
+[Download Janosik Lite 1.1.62](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.62) or [run Lite from source](./docs/lite.md#run-from-source). The app is named **Janosik** after installation.
 
-- Windows x64 — [EXE](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.61/Janosik_1.1.61_x64-setup.exe) · [MSI](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.61/Janosik_1.1.61_x64_en-US.msi)
-- macOS Apple Silicon — [DMG](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.61/Janosik_1.1.61_aarch64.dmg)
-- Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.61/Janosik_1.1.61_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.61/Janosik_1.1.61_amd64.AppImage)
+- Windows x64 — [EXE](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.62/Janosik_1.1.62_x64-setup.exe) · [MSI](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.62/Janosik_1.1.62_x64_en-US.msi)
+- macOS Apple Silicon — [DMG](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.62/Janosik_1.1.62_aarch64.dmg)
+- Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.62/Janosik_1.1.62_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.62/Janosik_1.1.62_amd64.AppImage)
 
 See the [Lite guide](./docs/lite.md) for signing information, offline use and agent setup.
 
