@@ -392,6 +392,69 @@ describe("RunsPanel (TASK-179.5)", () => {
     expect(screen.queryByTestId("agent-run-action-error")).toBeNull();
   });
 
+  it("keeps keyboard focus in the run after a rollback is refused", async () => {
+    const user = userEvent.setup();
+    const loaded = detail({
+      "cmd-1": { schemaVersion: 1, entities: [{ touch: "card:card-1" }] },
+    });
+    let resolveRefetch!: (value: RunDetailDto) => void;
+    const refetch = new Promise<RunDetailDto>((resolve) => {
+      resolveRefetch = resolve;
+    });
+    let refused = false;
+    mockHappyPath(loaded);
+    vi.mocked(api.getRun).mockImplementation(async () =>
+      refused ? refetch : loaded,
+    );
+    vi.mocked(api.previewRunRevert).mockImplementation(async () =>
+      refused
+        ? preview({
+            canRevert: false,
+            conflicts: [
+              {
+                touch: "card:card-1",
+                expectedVersion: 1,
+                currentVersion: 3,
+                reason: "version_changed",
+              },
+            ],
+          })
+        : preview(),
+    );
+    vi.spyOn(api, "revertRun").mockImplementationOnce(async () => {
+      refused = true;
+      throw new ApiError(409, { code: "run_conflict" });
+    });
+
+    renderPanel();
+    const apply = await screen.findByTestId("agent-run-revert-apply");
+    const rollback = within(screen.getByTestId("agent-run-revert")).getByRole(
+      "heading",
+    );
+    apply.focus();
+    await user.keyboard("{Enter}");
+    const confirm = await screen.findByTestId("run-revert-confirm");
+    confirm.focus();
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => expect(rollback).toHaveFocus());
+    resolveRefetch(loaded);
+    await waitFor(() =>
+      expect(screen.getByTestId("agent-run-can-revert")).toHaveAttribute(
+        "data-can-revert",
+        "false",
+      ),
+    );
+    expect(rollback).toHaveFocus();
+
+    await user.tab();
+    expect(screen.getByTestId("agent-run-preview")).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(
+      screen.getByTestId("agent-run-preimages").querySelector("summary"),
+    ).toHaveFocus();
+  });
+
   it("maps rollback limit, validation and payload errors to specific copy (M22)", async () => {
     vi.spyOn(api, "listRuns").mockResolvedValue([RUN]);
     vi.spyOn(api, "getRun").mockResolvedValue(detail());

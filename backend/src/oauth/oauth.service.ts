@@ -34,12 +34,10 @@ import { OAuthSettingsService } from "./oauth-settings.service";
  * and only `AuthService.startSession` — an OAuth session is indistinguishable
  * from a password session (same rotation, same cookies, same audit surface).
  *
- * Accounts are matched by email: the provider proves mailbox ownership, so
- * the first OAuth login of an existing address links into it (and stamps
- * `emailVerifiedAt` — the address is now provider-verified). Linking into an
- * *unverified* account first wipes its credentials (B-1, see
- * `claimUnverifiedAccount`). A new address creates an OAuth-only account
- * with `passwordHash: null`.
+ * A matching email alone cannot link a new provider to a verified
+ * password account. The signed-in owner must verify the password first.
+ * Before linking an unverified account, claimUnverifiedAccount revokes
+ * its old credentials. A new account starts without a local password.
  */
 @Injectable()
 export class OAuthService {
@@ -267,9 +265,8 @@ export class OAuthService {
   }
 
   /**
-   * Email is the join key: an existing account is linked into (its address
-   * is now provider-proven, so the verification gate may lift), a new one
-   * starts as an OAuth-only account without a local password.
+   * Handle an ordinary provider sign-in. Explicit linking is handled
+   * separately after the current account and its link proof are verified.
    */
   private async provision(
     provider: OAuthProviderId,

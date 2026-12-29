@@ -515,7 +515,8 @@ environment variable instead.
 ### Connect MCP
 
 The Compose stack already provides the API used by MCP. Create a personal key
-under **Account → API keys**, then configure the MCP client on the agent's
+under **Account → API keys** by choosing **Create key**. Then configure the
+MCP client on the agent's
 machine as described in [MCP and agents](mcp.md). For this local trial use
 `JANOSIK_URL=http://localhost:3210` and `JANOSIK_APP_BASE=/app`. The MCP
 process needs Node.js and network access to that URL; on another machine or in
@@ -627,8 +628,9 @@ The compose file also reads variables that the API does not validate:
 | `JANOSIK_PROXY_IMAGE` | `nginx:1.27-alpine` | Proxy image for the scale overlay; set `caddy:2-alpine` to use the bundled Caddyfile. |
 | `MIGRATE_ON_BOOT` | `true` | Entrypoint applies `prisma migrate deploy` before the API. The scale overlay sets it to `false` and runs the one-shot `migrate` service instead. |
 
-OAuth login (Google and Yandex) is configured in the master panel, not in
-`.env`.
+Configure OAuth sign-in (Google and Yandex) in the master panel. If you
+already use a password and have confirmed your email, follow the
+[account guide to link the provider](user-guide/account.md#security).
 
 ### Cache and Redis settings in Compose
 

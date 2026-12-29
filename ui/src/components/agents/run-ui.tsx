@@ -367,14 +367,24 @@ export function RunDetail({
   // revert instead of sending a second, conflicting attempt.
   const revertCommandId = useRef<string | null>(null);
   const previewGeneration = useRef(0);
+  const rollbackHeading = useRef<HTMLHeadingElement>(null);
+  const detailRetry = useRef<HTMLButtonElement>(null);
+  const failedRollback = useRef<{
+    boardId: string;
+    runId: string;
+    restoreFocus: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (!isApiEnabled()) return;
     let alive = true;
-    // Switching runs must clear the previous detail before the new answer
-    // lands; the async result below is the only data source.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setDetail(null);
+    // Keep the rollback heading mounted while reconciling a failed apply.
+    // A different run or an ordinary reload still starts with a clean pane.
+    const failure = failedRollback.current;
+    if (failure?.boardId !== boardId || failure.runId !== runId) {
+      setDetail(null);
+    }
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- clear stale errors when starting a fetch
     setDetailError(null);
     setPreview(null);
     setPreviewError(null);
@@ -414,7 +424,20 @@ export function RunDetail({
     setLinkCopied(false);
     setManualCopy(null);
     revertCommandId.current = null;
+    failedRollback.current = null;
   }, [boardId, runId]);
+
+  useEffect(() => {
+    const failure = failedRollback.current;
+    if (
+      detailError !== null &&
+      failure?.boardId === boardId &&
+      failure.runId === runId &&
+      document.activeElement === document.body
+    ) {
+      detailRetry.current?.focus();
+    }
+  }, [boardId, detailError, runId]);
 
   // Refresh the timeline day bucket when the fetched run changes and once a
   // minute while the pane stays open, so "Today" cannot drift past midnight.
@@ -452,6 +475,7 @@ export function RunDetail({
 
   const applyRevert = async () => {
     if (reverting) return;
+    failedRollback.current = null;
     setReverting(true);
     setActionError(null);
     try {
@@ -472,6 +496,7 @@ export function RunDetail({
       setRevision((value) => value + 1);
       onChanged?.(updated);
     } catch (error) {
+      failedRollback.current = { boardId, runId, restoreFocus: true };
       const refusal = quotaMessage(error);
       setActionError({
         message: refusal ?? runErrorText(error, t),
@@ -528,6 +553,7 @@ export function RunDetail({
           {t("agents.runs.detailErrorBody")}
         </p>
         <Button
+          ref={detailRetry}
           variant="outline"
           size="sm"
           data-testid="agent-run-detail-retry"
@@ -836,6 +862,7 @@ export function RunDetail({
           title={t("agentControl.runs.rollback")}
           icon={<RotateCcw aria-hidden />}
           testId="agent-run-revert"
+          headingRef={rollbackHeading}
         >
           {rollbackEligible ? (
             previewing && preview === null ? (
@@ -1141,6 +1168,21 @@ export function RunDetail({
       <AgentConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
+        onCloseAutoFocus={(event) => {
+          const failure = failedRollback.current;
+          if (
+            !failure?.restoreFocus ||
+            failure.boardId !== boardId ||
+            failure.runId !== runId
+          ) {
+            return;
+          }
+          const target = rollbackHeading.current ?? detailRetry.current;
+          if (target === null) return;
+          failure.restoreFocus = false;
+          event.preventDefault();
+          target.focus();
+        }}
         icon={RotateCcw}
         tone="danger"
         title={t("agents.runs.confirmTitle")}
@@ -1198,12 +1240,14 @@ function Section({
   icon,
   aside,
   testId,
+  headingRef,
   children,
 }: {
   title: string;
   icon: React.ReactNode;
   aside?: string;
   testId?: string;
+  headingRef?: React.Ref<HTMLHeadingElement>;
   children: React.ReactNode;
 }) {
   return (
@@ -1215,7 +1259,11 @@ function Section({
         <span className="text-muted-foreground [&_svg]:h-3 [&_svg]:w-3">
           {icon}
         </span>
-        <h3 className="m-0 text-ui-body font-[650] tracking-[0.03em] text-foreground">
+        <h3
+          ref={headingRef}
+          tabIndex={headingRef === undefined ? undefined : -1}
+          className="m-0 text-ui-body font-[650] tracking-[0.03em] text-foreground"
+        >
           {title}
         </h3>
         {aside !== undefined ? (

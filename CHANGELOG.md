@@ -6,6 +6,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.61]
+
+### Fixed
+
+- Keep keyboard focus in the agent panel when a rollback conflicts with a later card edit. The later edit is preserved.
+- Explain when an existing account needs a password to link Google or Yandex. Document the Russian menu labels for creating an MCP API key.
+
+### Upgrade
+
+- Janosik, Lite, MCP, Cloud and the guides share version 1.1.61. The API remains at `/api/v1`.
+- Back up your [server data](docs/SELF-HOSTING.md) or [Lite boards](docs/lite.md) before updating. Keep the existing data directory.
+
 ## [1.1.6]
 
 This release includes the changes listed under 1.1.4 and 1.1.5. Both tags and the Lite 1.1.3 tag were used for release validation.
@@ -2211,7 +2223,8 @@ calendar and table views, undo/redo, WIP limits, labels, checklists, links,
 priorities, assignees, due dates, i18n (en/ru) and a NestJS + PostgreSQL
 backend.
 
-[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.1.6...HEAD
+[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.1.61...HEAD
+[1.1.61]: https://github.com/VitalyTolstik/janosik/compare/v1.1.6...v1.1.61
 [1.1.6]: https://github.com/VitalyTolstik/janosik/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/VitalyTolstik/janosik/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/VitalyTolstik/janosik/compare/v1.1.3...v1.1.4

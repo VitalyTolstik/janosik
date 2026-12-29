@@ -25,6 +25,7 @@ const PRIMARY_CONFIRM =
 export function AgentConfirmDialog({
   open,
   onOpenChange,
+  onCloseAutoFocus,
   icon: Icon,
   tone,
   title,
@@ -42,6 +43,7 @@ export function AgentConfirmDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onCloseAutoFocus?: (event: Event) => void;
   icon: LucideIcon;
   tone: "primary" | "danger";
   title: string;
@@ -69,6 +71,7 @@ export function AgentConfirmDialog({
       <DialogContent
         hideClose
         data-testid={testId}
+        onCloseAutoFocus={onCloseAutoFocus}
         className="w-[min(440px,calc(100vw-1.5rem))] max-w-[440px] gap-0 overflow-hidden rounded-[10px] border-border bg-surface p-0 font-agent-surface !shadow-[var(--agent-shadow-lg)] sm:rounded-[10px]"
       >
         <div className="flex items-start gap-2.5 px-4 pt-3.5 pb-2.5">
