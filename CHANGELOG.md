@@ -6,6 +6,24 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.1.6]
+
+This release includes the changes listed under 1.1.4 and 1.1.5. Both tags and the Lite 1.1.3 tag were used for release validation.
+
+### Changed
+
+- Janosik, Janosik Lite, the MCP package, Cloud, the website and the guides now share the same release number. The API stays at `/api/v1`.
+
+### Fixed
+
+- Keep inbox notifications that arrive while browser tabs choose a shared event stream.
+- Show the reason when a snapshot refresh is unavailable and keep the link draft. Restore keyboard focus after interacting with an email preview.
+- In Lite, show the configured completion columns and the destination of an agent's move. Reject circular dependencies without advancing command history.
+
+### Tests
+
+- Verify that the personal list of deleted boards rejects requests without a session. Exercise all nine column styles, including the last option in the scrolling menu.
+
 ## [1.1.5]
 
 This release includes the fixes listed under 1.1.4. The 1.1.4 and Lite 1.1.2 tags were used for release validation.
@@ -2193,7 +2211,8 @@ calendar and table views, undo/redo, WIP limits, labels, checklists, links,
 priorities, assignees, due dates, i18n (en/ru) and a NestJS + PostgreSQL
 backend.
 
-[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.1.5...HEAD
+[Unreleased]: https://github.com/VitalyTolstik/janosik/compare/v1.1.6...HEAD
+[1.1.6]: https://github.com/VitalyTolstik/janosik/compare/v1.1.5...v1.1.6
 [1.1.5]: https://github.com/VitalyTolstik/janosik/compare/v1.1.4...v1.1.5
 [1.1.4]: https://github.com/VitalyTolstik/janosik/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/VitalyTolstik/janosik/compare/v1.1.0...v1.1.3

@@ -1308,6 +1308,11 @@ describe("Boards API (e2e)", () => {
         .delete(`/api/v1/boards/${boardId}`)
         .set(auth(adminToken))
         .expect(200);
+      const anonymous = await server()
+        .get("/api/v1/boards/deleted")
+        .expect(401);
+      expect(anonymous.body).not.toHaveProperty("items");
+      expect(anonymous.text).not.toContain(boardId);
       const listing = await server()
         .get("/api/v1/boards/deleted")
         .set(auth(adminToken))

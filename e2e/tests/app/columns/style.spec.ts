@@ -424,8 +424,11 @@ test("applies all nine board-wide shapes and persists the choice", async ({
     const styleMenu = page.getByTestId("column-style-menu");
     await styleMenu.click();
     await expect(styleMenu).toHaveAttribute("aria-expanded", "true");
+    const option = page.getByTestId(`column-style-menu-${style}`);
+    // Scrolling to the last option and moving the pointer across the menu
+    // gap can close the portal before the click reaches the option.
     await saveStyle(page, board.id, "SET_BOARD_COLUMN_STYLE", () =>
-      page.getByTestId(`column-style-menu-${style}`).click(),
+      style === "signature" ? option.press("Enter") : option.click(),
     );
     await expect(accentColumn).toHaveAttribute(
       "data-column-accent-style",

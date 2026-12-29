@@ -1,7 +1,7 @@
 ---
 name: janosik
 metadata:
-  version: "1.1.5"
+  version: "1.1.6"
 description: >-
   Work on Janosik boards through janosik_* MCP tools. Use for board, card and
   epic requests, or when the user links project work, including Janosik code

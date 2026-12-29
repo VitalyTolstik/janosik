@@ -30,9 +30,10 @@ Repeat both audit commands after a lockfile change and before each release.
 Record decisions on the release board and submit compatible updates in a
 focused pull request.
 
-The root manifest sets the product, app image and gateway image version.
-The MCP npm package and its registry entry have a separate version.
-Run `node scripts/check-release-version.mjs` before tagging. The image
-checks compare both OCI labels, compiled API version, UI version and commit,
-and the embedded MCP package. Documentation uses the product version and
-commit exported from a clean checkout. The site package can version independently.
+The root manifest sets the release number for App, Lite, MCP, Cloud, the
+website and the guides. Run `node scripts/check-release-version.mjs` before
+tagging. For a release `X.Y.Z`, tag the same commit as `vX.Y.Z`,
+`desktop-vX.Y.Z` and `mcp-vX.Y.Z`. Verify the image labels, compiled API
+and UI versions, embedded MCP package, npm registry entry and desktop
+installers. Export the guides and Cloud kit from that commit. Check the
+download links against the published assets when updating the website.
