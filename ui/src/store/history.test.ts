@@ -588,6 +588,56 @@ describe("BoardHistory rollback (TASK-29)", () => {
     expect(history.redo()).toMatchObject({ title: "Confirmed" });
   });
 
+  it.each([true, false])(
+    "keeps the accepted title when its delayed stamp follows a refused edit (stamp accepted: %s)",
+    (stampAccepted) => {
+      const history = new BoardHistory();
+      const board = freshBoard();
+      const first = {
+        ...updateCard("card-1", "Confirmed", { quiet: true }),
+        commandId: "confirmed",
+      } as BoardAction;
+      const second = {
+        ...updateCard("card-1", "Refused", { quiet: true }),
+        commandId: "refused",
+        at: AT + 1,
+      } as BoardAction;
+      const stamp = {
+        type: "TOUCH_CARD",
+        cardId: "card-1",
+        at: AT + 2,
+      } as const;
+      history.push(board, first);
+      const confirmed = apply(board, first);
+      history.push(confirmed, second);
+      const pending = apply(confirmed, second);
+      history.push(pending, stamp);
+
+      const rollback = history.rollbackStep(second);
+      expect(rollback).toMatchObject({
+        kind: "reverted",
+        undo: { title: "Confirmed", cardUpdatedAt: stamp.at },
+      });
+      if (rollback.kind !== "reverted") return;
+      const rolledBack = apply(apply(pending, stamp), rollback.undo);
+      expect(rolledBack).toEqual(apply(confirmed, stamp));
+
+      if (!stampAccepted) {
+        const stampRollback = history.rollbackStep(stamp);
+        expect(stampRollback).toMatchObject({ kind: "reverted" });
+        if (stampRollback.kind !== "reverted") return;
+        expect(apply(rolledBack, stampRollback.undo)).toEqual(confirmed);
+      }
+      expect(history.undo()).toMatchObject({
+        title: board.cards["card-1"].title,
+      });
+      expect(history.redo()).toMatchObject({
+        title: "Confirmed",
+        at: stampAccepted ? stamp.at : AT,
+      });
+    },
+  );
+
   it.each(["SET_CARD_EPIC", "MOVE_CARD"] as const)(
     "rebases a later %s inverse past the failed assignment",
     (type) => {

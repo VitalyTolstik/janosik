@@ -314,15 +314,50 @@ export class BoardHistory {
     rebaseEpicAssignment = false,
   ): RollbackOutcome {
     const coalesced = this.coalescedEdits.get(action);
+    const stamp =
+      this.lastAction?.type === "TOUCH_CARD" ? this.lastAction : null;
+    const stamped = stamp ? this.coalescedEdits.get(stamp) : undefined;
+    const stampFollowsEdit =
+      coalesced !== undefined &&
+      stamped?.previous.do === coalesced.merged &&
+      stamped.merged === coalesced.entry.do;
     if (
       coalesced &&
       coalesced.entry === this.past.at(-1) &&
-      coalesced.entry.do === coalesced.merged &&
+      (coalesced.entry.do === coalesced.merged || stampFollowsEdit) &&
       !coalesced.entry.dead
     ) {
       coalesced.entry.do = coalesced.previous.do;
       coalesced.entry.undo = coalesced.previous.undo;
       this.coalescedEdits.delete(action);
+      if (
+        stampFollowsEdit &&
+        stamp &&
+        stamped.undo.type === "TOUCH_CARD" &&
+        coalesced.undo.type === "UPDATE_CARD"
+      ) {
+        // The earlier accepted edit can stamp its time while this write is
+        // pending. Keep that stamp and put its rollback over the accepted edit.
+        coalesced.entry.do = {
+          ...coalesced.entry.do,
+          at: stamp.at,
+        } as BoardAction;
+        stamped.previous = coalesced.previous;
+        stamped.merged = coalesced.entry.do;
+        stamped.undo = {
+          ...stamped.undo,
+          boardUpdatedAt: coalesced.undo.boardUpdatedAt,
+          cardUpdatedAt: coalesced.undo.cardUpdatedAt,
+        };
+        return {
+          kind: "reverted",
+          undo: {
+            ...coalesced.undo,
+            boardUpdatedAt: stamp.boardUpdatedAt ?? stamp.at,
+            cardUpdatedAt: stamp.cardUpdatedAt ?? stamp.at,
+          },
+        };
+      }
       this.lastAction = null;
       return { kind: "reverted", undo: coalesced.undo };
     }

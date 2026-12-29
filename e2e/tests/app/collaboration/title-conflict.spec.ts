@@ -93,7 +93,9 @@ test("a title conflict keeps my draft when I choose Keep", async ({
       ).action?.title === "Mine",
   );
   await conflict.getByTestId("card-title-conflict-keep").click();
-  await saved;
+  // The draft was held through the remote rename. The command queue can now send it.
+  await partnerBrowser.page.clock.resume();
+  expect((await saved).ok()).toBeTruthy();
   await expect(conflict).toBeHidden();
 
   await closeCardDialog(partnerBrowser.page);
@@ -136,10 +138,8 @@ test("a title conflict discards my draft when I choose Reload", async ({
   await conflict.getByTestId("card-title-conflict-reload").click();
   await expect(conflict).toBeHidden();
   await expect(cardTitleInput(partnerBrowser.page)).toHaveValue("Theirs");
-  // The local 400 ms timer was cancelled by the conflict; a paused clock
-  // would hide a stray commit, so the write log is the real assertion.
-  await partnerBrowser.page.waitForTimeout(500);
-  expect(writes).toEqual([]);
+  // Advance both the draft timer and the quiet command queue to expose a stray write.
+  await partnerBrowser.page.clock.runFor(1_000);
 
   await closeCardDialog(partnerBrowser.page);
   await expect(cardTitle(partnerBrowser.page, "Theirs")).toBeVisible({
@@ -151,4 +151,5 @@ test("a title conflict discards my draft when I choose Reload", async ({
     cards: Record<string, { title?: string }>;
   };
   expect(aggregate.cards[cardId].title).toBe("Theirs");
+  expect(writes).toEqual([]);
 });

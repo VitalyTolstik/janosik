@@ -152,7 +152,7 @@ test("handles switcher search no-match, Escape and ArrowUp", async ({
   ).toBeVisible();
 });
 
-test("handles an all-archived workspace and its deep link", async ({
+test("keeps an all-archived workspace empty at home and opens its direct link read-only", async ({
   page,
   board,
   navigation,
@@ -173,8 +173,11 @@ test("handles an all-archived workspace and its deep link", async ({
   await expect(page).toHaveURL(appUrl);
 
   await page.goto(navigation.boardUrl);
-  await expect(page.getByText("All boards are archived.")).toBeVisible();
-  await expect(page).toHaveURL(/\/app\/?$/);
-  await expect(page.getByRole("heading", { name: board.title })).toHaveCount(0);
+  await expect(page).toHaveURL(navigation.boardUrl);
+  await expect(page.getByRole("heading", { name: board.title })).toBeVisible();
+  await expect(page.getByTestId("archived-board-notice")).toContainText(
+    "This board is archived and read-only.",
+  );
+  await expect(page.getByTestId("archived-board-restore")).toBeVisible();
   expect(errors).toEqual([]);
 });

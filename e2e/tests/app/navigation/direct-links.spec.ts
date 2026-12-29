@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { test, expect } from "@/fixtures/navigation.js";
 import { createExtraBoard } from "@/helpers/boards.js";
 import { expectToast } from "@/helpers/data.js";
-import { cardDialog, cardTitle } from "@/helpers/history.js";
+import { cardDialog, cardTitle, openCard } from "@/helpers/history.js";
 import { boardLink } from "@/helpers/navigation.js";
 
 test("opens the requested board from a direct link with several boards", async ({
@@ -410,4 +410,38 @@ test("removes the card link when the dialog is closed", async ({
   await expect(page).toHaveURL(new RegExp(`/board/${board.id}$`));
   await page.reload();
   await expect(cardDialog(page)).toBeHidden();
+});
+
+test("keeps an open card read-only on remote archive and after reload", async ({
+  page,
+  board,
+  navigation,
+}) => {
+  const column = await board.column("Todo");
+  const id = await board.card(column, "Release notes");
+  await createExtraBoard(board.api, "Next board");
+  await navigation.signInAt(page, navigation.boardUrl);
+  await openCard(page, "Release notes");
+  await expect(page).toHaveURL(navigation.cardUrl(id));
+  const title = cardDialog(page).getByRole("textbox", { name: "Title" });
+  await expect(title).toBeEditable();
+
+  await board.command({ type: "ARCHIVE_BOARD" });
+  const notice = cardDialog(page).getByTestId("archived-board-notice");
+  await expect(notice).toBeVisible({ timeout: 15_000 });
+  await expect(title).toHaveAttribute("readonly", "");
+  await expect(title).toHaveValue("Release notes");
+  await expect(cardDialog(page).getByTestId("comment-input")).toHaveCount(0);
+  await expect(page).toHaveURL(navigation.cardUrl(id));
+
+  await page.reload();
+  await expect(title).toHaveValue("Release notes");
+  await expect(title).toHaveAttribute("readonly", "");
+  await expect(notice).toBeVisible();
+  await expect(page).toHaveURL(navigation.cardUrl(id));
+
+  await notice.getByRole("button", { name: "Restore board" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect(title).toBeEditable();
+  await expect(page).toHaveURL(navigation.cardUrl(id));
 });

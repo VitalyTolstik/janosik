@@ -348,7 +348,7 @@ test("B8: changing a member role updates the badge", async ({
     waitUntil: "domcontentloaded",
   });
   await page.getByTestId(`admin-member-actions-${member!.id}`).click();
-  await page.getByRole("menuitem", { name: "ADMIN", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Admin", exact: true }).click();
   await expectToast(page, "Role updated");
 
   const row = page

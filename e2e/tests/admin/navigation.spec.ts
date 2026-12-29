@@ -100,7 +100,10 @@ test("Russian mobile All destinations closes both overlays on a same-hub tab cha
   await page.goto(adminPath("settings?lng=ru"));
   await page.getByTestId("admin-sidebar-toggle").click();
   await page.getByTestId("admin-all-destinations").click();
-  const destinations = page.getByRole("dialog", { name: "Все 26 разделов" });
+  const destinations = page.getByRole("dialog", {
+    name: "Все разделы (26)",
+    exact: true,
+  });
   await expect(destinations).toHaveAccessibleDescription(
     "Выберите раздел, который хотите открыть.",
   );

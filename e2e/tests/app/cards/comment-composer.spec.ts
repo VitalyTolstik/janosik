@@ -61,7 +61,14 @@ test("labels a comment with the chosen kind", async ({ page, board }) => {
   // The kind menu is portaled to the body, outside the dialog subtree.
   await page.getByTestId("comment-kind-option-blocker").click();
   await expect(dialog.getByTestId("comment-kind")).toContainText("Blocker");
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith(`/api/v1/cards/${cardId}/comments`),
+  );
   await dialog.getByTestId("comment-send").click();
+  // The thread can already show the optimistic row while the write is pending.
+  expect((await saved).status()).toBe(201);
 
   await expect(dialog.getByTestId("comment-list")).toContainText(
     "Stuck on the schema",

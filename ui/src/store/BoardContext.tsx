@@ -905,9 +905,9 @@ export function BoardProvider({ children }: { children: ReactNode }) {
   // the card link remains the preferred, tighter deep link.
   const archivedView = searchParams.get("archived") === "1";
   const canViewArchivedBoard = useCallback(
-    (candidate: Board) =>
+    (candidate: Board, allowPlainLink = true) =>
       archivedView ||
-      (!localTransport && !cardParam && !epicParam) ||
+      (allowPlainLink && !localTransport && !cardParam && !epicParam) ||
       Boolean(cardKeyParam || epicKeyParam) ||
       hasCard(candidate, cardParam) ||
       candidate.epics?.some(({ id }) => id === epicParam) === true,
@@ -1822,7 +1822,8 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     syncHistory();
   }, [board?.id, syncHistory]);
 
-  // Redirect the home route and archived boards to a real active board
+  const lastActiveRoute = useRef<string | null>(null);
+  // Redirect the home route and newly archived boards to an active board
   // (replace, so dead URLs never land in history). With zero active boards
   // the home route lands on `/` — the empty-state screen (Trello's home with
   // "create new board"). Unknown paths and unknown board ids are deliberately
@@ -1833,16 +1834,27 @@ export function BoardProvider({ children }: { children: ReactNode }) {
     // A cold boot still has an empty `state` while the boards are on their
     // way: redirecting then would drop a `?card=` deep link (the URL is
     // replaced before the board it points at has loaded).
-    if (syncStatus !== "ready" || globalWorkspace) return;
+    if (globalWorkspace) {
+      lastActiveRoute.current = null;
+      return;
+    }
+    if (syncStatus !== "ready") return;
+    const wasActive = lastActiveRoute.current === routeBoardId;
+    lastActiveRoute.current = null;
     // The first-run picker holds the home route while it shows the created
     // board's success panel; closing it resumes the redirect.
     if (homeRedirectPaused && location.pathname === routes.home) return;
     const routed = routeBoardId
       ? state.find((b) => b.id === routeBoardId)
       : undefined;
-    if (routed && !routed.archivedAt) return;
-    // Archive links that resolve to the board or an item stay read-only.
-    if (routed?.archivedAt && canViewArchivedBoard(routed)) return;
+    if (routed && !routed.archivedAt) {
+      lastActiveRoute.current = routed.id;
+      return;
+    }
+    // A live archive leaves the plain board view. An explicit archive,
+    // card or epic route stays pinned for reading, including during a live
+    // change. Header dialogs close independently when edit access goes away.
+    if (routed?.archivedAt && canViewArchivedBoard(routed, !wasActive)) return;
     // Only the home route and archived boards redirect; anything else — an
     // unknown path, or a board id that is not ours — is a 404.
     const isHome = location.pathname === routes.home;
