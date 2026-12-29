@@ -526,6 +526,42 @@ describe("InboxPage (INBOX-04)", () => {
     expect(await screen.findByText("Nothing here")).toBeVisible();
   });
 
+  it("recovers a write between the initial snapshot and reader admission", async () => {
+    mockMatchMedia(false);
+    const server = new FakeServer();
+    const admit = deferred<void>();
+    const first = item({
+      id: "initial",
+      type: "card.assigned",
+      data: { actorName: "Initial", cardIds: ["c-1"] },
+    });
+    const missed = item({
+      ...first,
+      id: "missed",
+      data: { actorName: "During discovery", cardIds: ["c-2"] },
+    });
+    const respond = notificationsHandler(server, () =>
+      page(server.hasPersonalStream() ? [missed, first] : [first]),
+    );
+    const handler: FetchHandler = async (input, init) => {
+      const url = new URL(String(input), "http://api.test");
+      if (url.pathname === "/api/v1/users/me/events") await admit.promise;
+      return respond(input, init);
+    };
+    renderPage(server, handler, "/inbox?tab=system");
+    expect(
+      await screen.findByText("Initial assigned you cards (1)."),
+    ).toBeVisible();
+    expect(server.hasPersonalStream()).toBe(false);
+    // The server does not replay frames published before admission.
+    admit.resolve();
+    expect(
+      await screen.findByText("During discovery assigned you cards (1)."),
+    ).toBeVisible();
+    expect(server.hasPersonalStream()).toBe(true);
+    expect(screen.getAllByTestId("inbox-row")).toHaveLength(2);
+  });
+
   it("keeps a dropped first-page row reachable after a live insert", async () => {
     mockMatchMedia(false);
     const server = new FakeServer();
@@ -560,6 +596,7 @@ describe("InboxPage (INBOX-04)", () => {
     expect(await screen.findAllByTestId("inbox-row")).toHaveLength(10);
     expect(screen.queryByTestId("inbox-load-more")).toBeNull();
 
+    await waitFor(() => expect(server.hasPersonalStream()).toBe(true));
     const created = item({
       id: "live-new",
       type: "card.assigned",

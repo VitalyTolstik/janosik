@@ -211,10 +211,11 @@ async function connect(run: number): Promise<void> {
       return;
     }
     heartbeat();
-    const recovering = attempt > 0 || localTransport !== undefined;
+    const recovering =
+      attempt > 0 || localTransport !== undefined || shared?.leader;
     attempt = 0;
-    // The local stream has no cursor. Its first subscription can also race
-    // the initial GET, so cover that interval just like a reconnect.
+    // There is no replay cursor. Cover writes between the initial GET and
+    // stream admission, including discovery and takeover on LAN origins.
     if (recovering) notify(run);
     if (shared?.leader) shared.channel.postMessage("refresh");
     for await (const event of parseEventStream<UserSseEvent | ResyncSseEvent>(
