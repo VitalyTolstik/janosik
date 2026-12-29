@@ -30,6 +30,9 @@ import {
   type Epic,
 } from "@janosik/shared";
 
+import { useToast } from "@/components/Toast";
+import { copyText } from "@/utils/clipboard";
+import { localTransport } from "@/utils/transport-readiness";
 import { api, isApiEnabled } from "@/api/client";
 import {
   Dialog,
@@ -259,7 +262,8 @@ export function EpicDetailDialog({
   const confirmFocusPending = useRef(false);
   const openingCard = useRef(false);
   const handledPrompt = useRef<number | null>(null);
-  const [copyResult, setCopyResult] = useState<boolean | null>(null);
+  const toast = useToast();
+  const [copyResult, setCopyResult] = useState<string>();
   const [editing, setEditing] = useState(initialEditing);
   const [adding, setAdding] = useState(!!initialSubtask);
   useEffect(() => {
@@ -415,7 +419,16 @@ export function EpicDetailDialog({
   };
 
   const handleCopyLink = () => {
-    void onCopyLink(epic.id).then(setCopyResult);
+    void onCopyLink(epic.id).then((ok) =>
+      setCopyResult(t(ok ? "epic.linkCopied" : "epic.linkCopyError")),
+    );
+  };
+  const handleCopyKey = async () => {
+    const ok = await copyText(code);
+    const message = t(ok ? "desktop.keyCopied" : "desktop.keyCopyError");
+    setCopyResult(message);
+    if (ok) toast.success(message);
+    else toast.error(message);
   };
 
   const actionsMenu =
@@ -453,7 +466,7 @@ export function EpicDetailDialog({
         >
           <DropdownMenuItem onSelect={handleCopyLink}>
             <Copy className="text-muted-foreground" aria-hidden />
-            {t("epic.copyLink")}
+            {t(localTransport ? "desktop.copyInternalLink" : "epic.copyLink")}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem
@@ -501,14 +514,16 @@ export function EpicDetailDialog({
           type="button"
           variant="ghost"
           size="icon"
-          aria-label={t("epic.copyLink")}
-          onClick={handleCopyLink}
+          aria-label={t(localTransport ? "desktop.copyKey" : "epic.copyLink")}
+          onClick={localTransport ? handleCopyKey : handleCopyLink}
           className="size-7 shrink-0 text-muted-foreground no-hover:-my-2 no-hover:size-11"
         >
           <Copy aria-hidden />
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="top">{t("epic.copyLink")}</TooltipContent>
+      <TooltipContent side="top">
+        {t(localTransport ? "desktop.copyKey" : "epic.copyLink")}
+      </TooltipContent>
     </Tooltip>
   );
   const status = (
@@ -529,29 +544,29 @@ export function EpicDetailDialog({
   );
   const copyStatus = (
     <span role="status" className="sr-only">
-      {copyResult === null
-        ? null
-        : t(copyResult ? "epic.linkCopied" : "epic.linkCopyError")}
+      {copyResult}
     </span>
   );
 
   const metadata = (
     <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-ui-label text-muted-foreground">
-      <span className="inline-flex items-center gap-1.5">
-        {activeOwner ? (
-          <UserAvatar
-            userId={activeOwner.userId}
-            displayName={activeOwner.displayName}
-            email={activeOwner.email}
-            color={activeOwner.avatarColor}
-            avatarPath={activeOwner.avatarPath}
-            className="size-4 text-[8px]"
-          />
-        ) : (
-          <UserRound className="size-3.5" aria-hidden />
-        )}
-        {ownerName ?? t("epic.noOwner")}
-      </span>
+      {!localTransport && (
+        <span className="inline-flex items-center gap-1.5">
+          {activeOwner ? (
+            <UserAvatar
+              userId={activeOwner.userId}
+              displayName={activeOwner.displayName}
+              email={activeOwner.email}
+              color={activeOwner.avatarColor}
+              avatarPath={activeOwner.avatarPath}
+              className="size-4 text-[8px]"
+            />
+          ) : (
+            <UserRound className="size-3.5" aria-hidden />
+          )}
+          {ownerName ?? t("epic.noOwner")}
+        </span>
+      )}
       <span className="inline-flex items-center gap-1.5">
         <CalendarDays className="size-3.5" aria-hidden />
         {formatDates(epic, lang, t)}

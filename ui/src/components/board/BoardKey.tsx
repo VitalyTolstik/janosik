@@ -1,6 +1,7 @@
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
+import { localTransport } from "@/utils/transport-readiness";
 import { useToast } from "@/components/Toast";
 import { useI18n } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -31,9 +32,12 @@ export function BoardKey({
     return () => clearTimeout(timeout);
   }, [copied]);
 
-  const action = copied
-    ? t(kind === "card" ? "card.linkCopied" : "epic.linkCopied")
-    : t(kind === "card" ? "card.copyLink" : "epic.copyLink");
+  const copyCode = localTransport && code;
+  const action = copyCode
+    ? t(copied ? "desktop.keyCopied" : "desktop.copyKey")
+    : copied
+      ? t(kind === "card" ? "card.linkCopied" : "epic.linkCopied")
+      : t(kind === "card" ? "card.copyLink" : "epic.copyLink");
   const label = `${action} ${code}`;
   return (
     <span
@@ -66,11 +70,16 @@ export function BoardKey({
           onClick={async (event) => {
             event.stopPropagation();
             if (copied) return;
-            if (await copyText(appShareUrl(path))) setStatus("copied");
+            if (await copyText(copyCode || appShareUrl(path)))
+              setStatus("copied");
             else
               toast.error(
                 t(
-                  kind === "card" ? "card.linkCopyError" : "epic.linkCopyError",
+                  copyCode
+                    ? "desktop.keyCopyError"
+                    : kind === "card"
+                      ? "card.linkCopyError"
+                      : "epic.linkCopyError",
                 ),
               );
           }}

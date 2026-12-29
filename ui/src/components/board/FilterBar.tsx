@@ -1,3 +1,5 @@
+import { useAuth } from "@/auth/AuthContext";
+import { localTransport } from "@/utils/transport-readiness";
 import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { useOptionalWorkspacePanel } from "@/components/workspace/workspace-panel";
 import {
@@ -296,6 +298,7 @@ export function FilterBar({
     dayToggleRef.current?.focus();
     setDayCalendarOpen(false);
   }
+  const { user } = useAuth();
   const members = useBoardMembersList(boardId);
   const dotClass = (color: LabelColor) => LABEL_COLOR_DOT[color];
 
@@ -605,44 +608,60 @@ export function FilterBar({
         })}
       </FilterSection>
       <FilterSection title={t("filter.assignee")}>
-        {members.map((member) => (
-          <CheckRow
-            key={member.userId}
-            checked={filter.assignees.includes(member.userId)}
-            onCheckedChange={(checked) => {
-              onChange((current) => {
-                const next = new Set(current.assignees);
-                if (checked) {
-                  next.add(member.userId);
-                } else {
-                  next.delete(member.userId);
+        {localTransport
+          ? user && (
+              <CheckRow
+                checked={filter.assignees.includes(user.id)}
+                onCheckedChange={(checked) =>
+                  onChange((current) => ({
+                    ...current,
+                    assignees: checked ? [user.id] : [],
+                  }))
                 }
-                return { ...current, assignees: [...next] };
-              });
-            }}
-          >
-            <UserAvatar
-              userId={member.userId}
-              displayName={member.displayName}
-              email={member.email}
-              color={member.avatarColor}
-              avatarPath={member.avatarPath}
-              size="xs"
-              className="shrink-0"
-            />
-            {userLabel(member.displayName, member.email)}
-          </CheckRow>
-        ))}
+              >
+                {t("desktop.myCards")}
+              </CheckRow>
+            )
+          : members.map((member) => (
+              <CheckRow
+                key={member.userId}
+                checked={filter.assignees.includes(member.userId)}
+                onCheckedChange={(checked) => {
+                  onChange((current) => {
+                    const next = new Set(current.assignees);
+                    if (checked) {
+                      next.add(member.userId);
+                    } else {
+                      next.delete(member.userId);
+                    }
+                    return { ...current, assignees: [...next] };
+                  });
+                }}
+              >
+                <UserAvatar
+                  userId={member.userId}
+                  displayName={member.displayName}
+                  email={member.email}
+                  color={member.avatarColor}
+                  avatarPath={member.avatarPath}
+                  size="xs"
+                  className="shrink-0"
+                />
+                {userLabel(member.displayName, member.email)}
+              </CheckRow>
+            ))}
         <CheckRow
           checked={filter.unassigned}
           onCheckedChange={(checked) =>
             onChange((current) => ({ ...current, unassigned: checked }))
           }
         >
-          <CircleUserRound
-            className="h-4 w-4 shrink-0 text-muted-foreground"
-            aria-hidden
-          />
+          {!localTransport && (
+            <CircleUserRound
+              className="h-4 w-4 shrink-0 text-muted-foreground"
+              aria-hidden
+            />
+          )}
           {t("filter.assignee.unassigned")}
         </CheckRow>
       </FilterSection>
@@ -981,6 +1000,7 @@ export function FilterExtras({
   onChange,
 }: FilterExtrasProps) {
   const { t, tp, lang } = useI18n();
+  const { user } = useAuth();
   const members = useBoardMembersList(boardId);
   if (!isFilterActive(filter)) return null;
 
@@ -1202,7 +1222,7 @@ export function FilterExtras({
               data-facet="assignee"
               className="flex items-center gap-1.5 rounded-full bg-hover py-1 pl-2 pr-1 text-ui-label text-foreground"
             >
-              {member ? (
+              {localTransport ? null : member ? (
                 <UserAvatar
                   userId={member.userId}
                   displayName={member.displayName}
@@ -1218,9 +1238,11 @@ export function FilterExtras({
                   aria-hidden
                 />
               )}
-              {member
-                ? userLabel(member.displayName, member.email)
-                : t("filter.assignee.unknown")}
+              {localTransport && userId === user?.id
+                ? t("desktop.myCards")
+                : member
+                  ? userLabel(member.displayName, member.email)
+                  : t("filter.assignee.unknown")}
               <button
                 type="button"
                 aria-label={t("label.pickerRemove")}
@@ -1244,10 +1266,12 @@ export function FilterExtras({
               data-facet="unassigned"
               className="flex items-center gap-1.5 rounded-full bg-hover py-1 pl-2 pr-1 text-ui-label text-foreground"
             >
-              <CircleUserRound
-                className="h-3 w-3 shrink-0 text-muted-foreground"
-                aria-hidden
-              />
+              {!localTransport && (
+                <CircleUserRound
+                  className="h-3 w-3 shrink-0 text-muted-foreground"
+                  aria-hidden
+                />
+              )}
               {t("filter.assignee.unassigned")}
               <button
                 type="button"

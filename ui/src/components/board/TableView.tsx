@@ -1,3 +1,4 @@
+import { localTransport } from "@/utils/transport-readiness";
 import { CardReference } from "@/components/board/CardReference";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import {
@@ -1416,10 +1417,13 @@ function AssigneeCell({
   boardId: string | undefined;
   assigneeId?: string;
 }) {
+  const { t } = useI18n();
   const member = useBoardMember(boardId, assigneeId ?? null);
   if (!assigneeId) {
     return <span className="text-ui-meta text-muted-foreground">—</span>;
   }
+  if (localTransport)
+    return <span className="text-ui-body">{t("desktop.mine")}</span>;
   // The assignee cell is a bounded table column now: a long e-mail must
   // truncate inside it instead of widening the column and squeezing the
   // title on a portrait tablet (QA-06).

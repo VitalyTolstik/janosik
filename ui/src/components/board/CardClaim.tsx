@@ -1,6 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { LockKeyhole } from "lucide-react";
 
+import { localTransport } from "@/utils/transport-readiness";
+import { api } from "@/api/client";
 import { ConfirmDialog } from "@/components/board/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { formatDate, useHour12, useI18n } from "@/i18n";
@@ -19,6 +21,8 @@ export function CardClaim({
   boardId,
   cardId,
   claimedBy,
+  claimedBySessionId,
+  claimedByTokenId,
   leaseUntil,
   role,
   userId,
@@ -28,6 +32,8 @@ export function CardClaim({
   boardId: string;
   cardId: string;
   claimedBy?: string;
+  claimedBySessionId?: string;
+  claimedByTokenId?: string;
   /** Unix ms; absent on a malformed legacy claim, rendered as unknown. */
   leaseUntil?: number;
   role: BoardRole | undefined;
@@ -86,12 +92,26 @@ export function CardClaim({
           }
           aria-hidden="true"
         />
-        <span
-          className="min-w-0 break-words font-medium [overflow-wrap:anywhere]"
-          title={name}
-        >
-          {t("card.claim.claimedBy", { name })}
-        </span>
+        {localTransport ? (
+          <AgentClaimLabel
+            key={JSON.stringify([
+              boardId,
+              claimedBySessionId,
+              claimedByTokenId,
+            ])}
+            boardId={boardId}
+            sessionId={claimedBySessionId}
+            tokenId={claimedByTokenId}
+            expired={expired}
+          />
+        ) : (
+          <span
+            className="min-w-0 break-words font-medium [overflow-wrap:anywhere]"
+            title={name}
+          >
+            {t("card.claim.claimedBy", { name })}
+          </span>
+        )}
         <span aria-hidden="true" className="text-muted-foreground/60">
           ·
         </span>
@@ -148,5 +168,59 @@ export function CardClaim({
         }}
       />
     </>
+  );
+}
+
+/** An agent acts as the profile owner. Resolve only its own session on demand. */
+function AgentClaimLabel({
+  boardId,
+  sessionId,
+  tokenId,
+  expired,
+}: {
+  boardId: string;
+  expired: boolean;
+  sessionId?: string;
+  tokenId?: string;
+}) {
+  const { t } = useI18n();
+  const [name, setName] = useState<string>();
+  useEffect(() => {
+    if (!sessionId) return;
+    let active = true;
+    void api
+      .getAgentSession(boardId, sessionId)
+      .then((session) => {
+        if (
+          !active ||
+          session.id !== sessionId ||
+          session.boardId !== boardId ||
+          (tokenId && session.apiTokenId !== tokenId)
+        )
+          return;
+        const label =
+          session.name?.trim() ||
+          session.clientName?.trim() ||
+          session.tokenName?.trim();
+        if (label && label !== sessionId && label !== session.apiTokenId)
+          setName(label);
+      })
+      .catch(() => {
+        // The session may have expired or be unavailable. Keep the generic label.
+      });
+    return () => {
+      active = false;
+    };
+  }, [boardId, sessionId, tokenId]);
+  return (
+    <span className="min-w-0 break-words font-medium [overflow-wrap:anywhere]">
+      {expired || (!tokenId && !sessionId)
+        ? name
+          ? t("desktop.pastClaim", { name })
+          : t("desktop.reservation")
+        : name
+          ? t("desktop.sessionClaim", { name })
+          : t("desktop.agentClaim")}
+    </span>
   );
 }

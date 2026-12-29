@@ -36,7 +36,10 @@ import {
 import { CollapsibleSection } from "@/components/board/CollapsibleSection";
 import { CardDueDate } from "@/components/board/CardDueDate";
 import { CardPriority } from "@/components/board/CardPriority";
-import { CardAssignee } from "@/components/board/CardAssignee";
+import {
+  CardAssignee,
+  PersonalAssignment,
+} from "@/components/board/CardAssignee";
 import { CardTaskSpec } from "@/components/board/CardTaskSpec";
 import { CardClaim } from "@/components/board/CardClaim";
 import { CardLinks } from "@/components/board/CardLinks";
@@ -1361,7 +1364,9 @@ function CardEditor({
   }
 
   const cardUrl = appShareUrl(cardPath(board.id, card.id, card.issueKey));
-  const copyLink = <CopyCardLinkButton key={card.id} url={cardUrl} />;
+  const copyLink = (
+    <CopyCardLinkButton key={card.id} url={cardUrl} issueKey={card.issueKey} />
+  );
 
   // The summary is enough to frame the surface (title/close), but every
   // editor below expects its own fields. Keep the sections out until the
@@ -1536,7 +1541,7 @@ function CardEditor({
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuItem onSelect={() => void copyLinkFromMenu()}>
           <Copy className="h-4 w-4" />
-          {t("card.copyLink")}
+          {t(localTransport ? "desktop.copyInternalLink" : "card.copyLink")}
         </DropdownMenuItem>
         {!localTransport && (
           <DropdownMenuItem
@@ -1923,12 +1928,21 @@ function CardEditor({
           readOnly={readOnly}
         />
 
-        <CardAssignee
-          boardId={board.id}
-          cardId={card.id}
-          assigneeId={card.assigneeId}
-          readOnly={readOnly}
-        />
+        {localTransport ? (
+          <PersonalAssignment
+            cardId={card.id}
+            userId={user?.id}
+            assigned={!!card.assigneeId}
+            readOnly={readOnly}
+          />
+        ) : (
+          <CardAssignee
+            boardId={board.id}
+            cardId={card.id}
+            assigneeId={card.assigneeId}
+            readOnly={readOnly}
+          />
+        )}
 
         <CardEpic
           key={card.id}
@@ -2060,6 +2074,8 @@ function CardEditor({
           boardId={board.id}
           cardId={card.id}
           claimedBy={card.claimedBy}
+          claimedBySessionId={card.claimedBySessionId}
+          claimedByTokenId={card.claimedByTokenId}
           leaseUntil={card.leaseUntil}
           role={role}
           userId={user?.id}
@@ -2345,10 +2361,21 @@ function CardEditor({
 }
 
 /**
- * Copies the shareable card URL and shows confirmation next to the key.
+ * Lite prioritizes the human-readable key. Keep internal links in the menu.
  */
-function CopyCardLinkButton({ url }: { url: string }) {
+function CopyCardLinkButton({
+  url,
+  issueKey,
+}: {
+  url: string;
+  issueKey?: string;
+}) {
   const { t } = useI18n();
+  const code = localTransport ? issueKey : undefined;
+  const action = code
+    ? t("desktop.copyKey")
+    : t(localTransport ? "desktop.copyInternalLink" : "card.copyLink");
+  const success = t(code ? "desktop.keyCopied" : "card.linkCopied");
   const toast = useToast();
   const [copied, setCopied] = useState(false);
   const copiedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -2364,15 +2391,15 @@ function CopyCardLinkButton({ url }: { url: string }) {
     // The embedded browser denies the async Clipboard API; `copyText` falls
     // back to a hidden textarea + execCommand and returns a boolean instead
     // of throwing, so one action shows exactly one toast.
-    const ok = await copyText(url);
+    const ok = await copyText(code || url);
     if (!ok) {
-      toast.error(t("card.linkCopyError"));
+      toast.error(t(code ? "desktop.keyCopyError" : "card.linkCopyError"));
       return;
     }
     setCopied(true);
     if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
     copiedTimerRef.current = setTimeout(() => setCopied(false), 2000);
-    toast.success(t("card.linkCopied"));
+    toast.success(success);
   };
 
   return (
@@ -2383,7 +2410,7 @@ function CopyCardLinkButton({ url }: { url: string }) {
           variant="ghost"
           size="icon"
           className="size-7 shrink-0 text-muted-foreground no-hover:-my-2 no-hover:size-11"
-          aria-label={t(copied ? "card.linkCopied" : "card.copyLink")}
+          aria-label={copied ? success : action}
           data-testid="card-copy-link"
           onClick={() => void handleCopy()}
         >
@@ -2397,9 +2424,7 @@ function CopyCardLinkButton({ url }: { url: string }) {
           )}
         </Button>
       </TooltipTrigger>
-      <TooltipContent>
-        {t(copied ? "card.linkCopied" : "card.copyLink")}
-      </TooltipContent>
+      <TooltipContent>{copied ? success : action}</TooltipContent>
     </Tooltip>
   );
 }

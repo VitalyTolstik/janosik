@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, URL } from "node:url";
+import process from "node:process";
 import { test } from "node:test";
 
 const script = fileURLToPath(
@@ -18,7 +19,10 @@ function check({
   workspaceVersion = version,
   lockUiVersion = version,
   sdkVersion = workspaceVersion,
-  liteVersion = version,
+  liteVersion = "0.1.1",
+  cargoVersion = liteVersion,
+  lockedLiteVersion = liteVersion,
+  liteTag = "",
   mcpVersion = version,
   registryVersion = mcpVersion,
   descriptorVersion = mcpVersion,
@@ -39,6 +43,16 @@ function check({
     writeFileSync(
       join(cwd, "src-tauri/tauri.conf.json"),
       JSON.stringify({ version: liteVersion }),
+    );
+    writeFileSync(
+      join(cwd, "src-tauri/Cargo.toml"),
+      '[package]\nname = "janosik-desktop"\nversion = "' + cargoVersion + '"\n',
+    );
+    writeFileSync(
+      join(cwd, "src-tauri/Cargo.lock"),
+      'version = 4\n\n[[package]]\nname = "other"\nversion = "9.0.0"\n\n[[package]]\nname = "janosik-desktop"\nversion = "' +
+        lockedLiteVersion +
+        '"\n',
     );
     const packages = { "": { version: rootVersion } };
     for (const dir of workspaces) {
@@ -82,7 +96,7 @@ function check({
     );
     return spawnSync(process.execPath, [script], {
       cwd,
-      env: { ...process.env, RELEASE_TAG: tag },
+      env: { ...process.env, RELEASE_TAG: tag, DESKTOP_RELEASE_TAG: liteTag },
       encoding: "utf8",
     });
   } finally {
@@ -135,10 +149,27 @@ test("rejects a matching MCP registry and package on the wrong release", () => {
   assert.match(result.stderr, /mcp workspace/i);
 });
 
-test("rejects a Lite version that differs from the product", () => {
-  const result = check({ liteVersion: "0.1.0" });
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /Lite version/);
+test("accepts a separate patch release for Lite without changing server packages", () => {
+  assert.equal(
+    check({ liteVersion: "0.1.2", liteTag: "desktop-v0.1.2", tag: "v0.1.1" })
+      .status,
+    0,
+  );
+});
+
+test("rejects mismatched or invalid desktop manifests, lock entries and tags", () => {
+  for (const mismatch of [
+    { cargoVersion: "0.1.0" },
+    { lockedLiteVersion: "0.1.0" },
+    { liteTag: "desktop-v0.1.2" },
+    { liteTag: "v0.1.1" },
+    { liteVersion: "1.01.0" },
+    { liteVersion: "1.0.0-rc.1" },
+  ]) {
+    const result = check(mismatch);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Lite version/);
+  }
 });
 
 test("checks each package and the MCP registry descriptor", () => {

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import en from "@/locales/en/translation.json";
+import liteEn from "@/locales/en/lite.json";
+import liteRu from "@/locales/ru/lite.json";
 import ru from "@/locales/ru/translation.json";
 import { LABEL_COLORS } from "@janosik/shared";
 
@@ -270,6 +272,33 @@ describe("E4 epic management", () => {
       expect(placeholders(CATALOGS.en[key]), `en:${key}`).toEqual(
         placeholders(CATALOGS.ru[key]),
       );
+    }
+  });
+});
+
+describe("Lite copy for shared surfaces", () => {
+  it("overrides existing keys in both languages without adding unknown placeholders", () => {
+    const families = (dict: Record<string, string>) =>
+      [
+        ...new Set(
+          Object.keys(dict).map((key) =>
+            key.replace(/_(one|few|many|other)$/u, ""),
+          ),
+        ),
+      ].sort();
+    expect(families(liteEn)).toEqual(families(liteRu));
+    for (const [locale, overrides] of [
+      ["en", liteEn],
+      ["ru", liteRu],
+    ] as const) {
+      for (const [key, text] of Object.entries(overrides)) {
+        const original = CATALOGS[locale][key];
+        expect(original, key).toBeTruthy();
+        expect(text.trim(), key).not.toBe("");
+        for (const placeholder of text.match(/\{\{\w+\}\}/gu) ?? []) {
+          expect(original, key).toContain(placeholder);
+        }
+      }
     }
   });
 });

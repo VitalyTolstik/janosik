@@ -2,6 +2,8 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, afterEach, expect, it, vi } from "vitest";
 import { api } from "@/api/client";
+import { readStoredColumns } from "@/components/board/table-parts";
+import { defaultI18n } from "@/i18n/i18n";
 import { desktopPanel, fixture, openDesktop } from "./card-test-fixture";
 
 vi.hoisted(() => {
@@ -33,7 +35,7 @@ it("keeps ordinary card navigation and hides new-tab actions in both Lite menus"
   await user.click(
     within(dialog).getByRole("button", { name: "Card actions" }),
   );
-  await screen.findByRole("menuitem", { name: "Copy card link" });
+  await screen.findByRole("menuitem", { name: "Copy internal link" });
   expect(
     screen.queryByRole("menuitem", { name: "Open in new tab" }),
   ).toBeNull();
@@ -87,6 +89,7 @@ it("returns focus to the card action opener when cancelling epic creation", asyn
   const menu = within(await screen.findByTestId("ctx-epic-content"));
   fireEvent.click(menu.getByRole("menuitem", { name: /Epic/ }));
   const form = within(await screen.findByRole("dialog", { name: "New epic" }));
+  expect(form.queryByTestId("epic-form-owner")).toBeNull();
   await user.click(form.getByRole("button", { name: "Cancel" }));
 
   expect(screen.queryByRole("dialog", { name: "New epic" })).toBeNull();
@@ -285,4 +288,191 @@ it("removes the only archived board on DELETE success and restores it once from 
   const restored = await screen.findByTestId("archived-section");
   expect(within(restored).getAllByText("Project")).toHaveLength(1);
   expect(screen.getByText("No local boards yet.")).toBeVisible();
+});
+
+it("takes and releases a task from its tile without opening a profile or the card", async () => {
+  const server = fixture();
+  await openDesktop(server.handle);
+  const user = userEvent.setup();
+  const take = await screen.findByRole("button", { name: "Take for myself" });
+  take.focus();
+  await user.keyboard("{Enter}");
+  const release = await screen.findByRole("button", {
+    name: "Unassign myself",
+  });
+  expect(server.boards.get("b")?.cards.task.assigneeId).toBe("user-1");
+  expect(screen.queryByTestId("card-dialog")).toBeNull();
+  expect(screen.queryByTestId("card-assignee-input")).toBeNull();
+  await user.click(release);
+  await waitFor(() =>
+    expect(server.boards.get("b")?.cards.task.assigneeId).toBeUndefined(),
+  );
+  expect(screen.queryByTestId("card-dialog")).toBeNull();
+});
+
+it("offers the same personal assignment in the context menu and details", async () => {
+  const server = fixture();
+  await openDesktop(server.handle);
+  const user = userEvent.setup();
+  fireEvent.contextMenu(screen.getByTestId("card-title"));
+  const menu = within(await screen.findByTestId("card-context-menu"));
+  expect(menu.queryByTestId("ctx-assignee-trigger")).toBeNull();
+  await user.click(menu.getByRole("menuitem", { name: "Take for myself" }));
+  await waitFor(() =>
+    expect(server.boards.get("b")?.cards.task.assigneeId).toBe("user-1"),
+  );
+  await user.click(screen.getByTestId("card-title"));
+  const panel = within(await desktopPanel());
+  await user.click(panel.getByRole("button", { name: "Unassign myself" }));
+  await waitFor(() =>
+    expect(server.boards.get("b")?.cards.task.assigneeId).toBeUndefined(),
+  );
+  expect(panel.queryByTestId("card-assignee-input")).toBeNull();
+});
+
+it("shows an agent fallback instead of the owner when a claim has no session", async () => {
+  const server = fixture();
+  Object.assign(server.boards.get("b")!.cards.task, {
+    claimedBy: "user-1",
+    claimedByTokenId: "private-token-id",
+    leaseUntil: Date.now() + 60000,
+  });
+  await openDesktop(server.handle);
+  fireEvent.click(screen.getByTestId("card-title"));
+  const claim = await screen.findByTestId("card-claim");
+  expect(claim).toHaveTextContent("Claimed by AI");
+  expect(claim.querySelector("time")).not.toBeNull();
+  expect(claim).not.toHaveTextContent("private-token-id");
+});
+
+it("shows only the matching agent session name, never the token or session id", async () => {
+  const server = fixture();
+  const task = server.boards.get("b")!.cards.task;
+  Object.assign(task, {
+    claimedBy: "user-1",
+    claimedByTokenId: "private-token",
+    claimedBySessionId: "private-session",
+    leaseUntil: Date.now() + 60000,
+  });
+  const handle: typeof fetch = async (input, init) => {
+    if (String(input).endsWith("/agent-sessions/private-session"))
+      return Response.json({
+        id: "private-session",
+        apiTokenId: "private-token",
+        boardId: "b",
+        name: "Planning",
+        clientName: "Example",
+      });
+    return server.handle(input, init);
+  };
+  await openDesktop(handle);
+  fireEvent.click(screen.getByTestId("card-title"));
+  const claim = await screen.findByTestId("card-claim");
+  await waitFor(() =>
+    expect(claim).toHaveTextContent("Claimed by AI · Planning"),
+  );
+  expect(claim).not.toHaveTextContent("private-");
+});
+
+it("copies the short key by default and keeps the internal link in the menu", async () => {
+  const server = fixture();
+  server.boards.get("b")!.cards.task.issueKey = "JAN-001";
+  const user = userEvent.setup();
+  await openDesktop(server.handle);
+  await user.click(screen.getByTestId("card-title"));
+  const panel = within(await desktopPanel());
+  const copy = panel.getByTestId("card-copy-link");
+  expect(copy).toHaveAccessibleName("Copy key");
+  await user.click(copy);
+  expect(await navigator.clipboard.readText()).toBe("JAN-001");
+  await user.click(panel.getByRole("button", { name: "Card actions" }));
+  await user.click(
+    await screen.findByRole("menuitem", { name: "Copy internal link" }),
+  );
+  expect(await navigator.clipboard.readText()).toContain("cardKey=JAN-001");
+});
+
+it("starts with a personal table but respects an existing column choice", () => {
+  const key = "janosik-table-columns";
+  localStorage.removeItem(key);
+  expect(readStoredColumns()).toEqual([]);
+  try {
+    localStorage.setItem(key, JSON.stringify(["priority", "assignee"]));
+    expect(readStoredColumns()).toEqual(["priority", "assignee"]);
+  } finally {
+    localStorage.removeItem(key);
+  }
+});
+
+it("uses local recovery and saved view instructions in shared panels", () => {
+  expect(defaultI18n.t("savedViews.localHint")).toMatch(/this device/);
+  expect(defaultI18n.t("card.deleteDescription", { title: "Bread" })).toContain(
+    "Recently deleted",
+  );
+  expect(defaultI18n.t("notifications.inbox.tab.approvals")).toBe("Approvals");
+});
+
+it("takes the inbox approvals link straight to agent activity on the current board", async () => {
+  const server = fixture();
+  const user = userEvent.setup();
+  await openDesktop(async (input, init) => {
+    const { pathname } = new URL(String(input));
+    if (pathname === "/api/v1/users/me/notifications") {
+      return Response.json({
+        counts: { all: 0, mentions: 0, approvals: 0, system: 0 },
+        items: [],
+        unreadCount: 0,
+        nextCursor: null,
+      });
+    }
+    if (pathname === "/api/v1/boards/b/agent-policy") {
+      return Response.json({
+        version: 1,
+        effective: { requireApprovalFor: [] },
+      });
+    }
+    if (
+      pathname === "/api/v1/boards/b/approvals" ||
+      pathname === "/api/v1/boards/b/runs"
+    )
+      return Response.json([]);
+    return server.handle(input, init);
+  });
+  await user.click(screen.getByTestId("notifications-bell"));
+  await user.click(await screen.findByTestId("inbox-tab-approvals"));
+  await user.click(await screen.findByRole("link", { name: "Open approvals" }));
+  const panel = within(await desktopPanel("desktop-agents-panel"));
+  expect(await panel.findByText("Approvals")).toBeVisible();
+  expect(panel.getByRole("button", { name: "Agent activity" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+it("allows a literal @ in the comment editor without an owner suggestion", async () => {
+  await openDesktop(fixture().handle);
+  const user = userEvent.setup();
+  await user.click(screen.getByTestId("card-title"));
+  const toggle = await screen.findByTestId("activity-toggle");
+  if (toggle.getAttribute("aria-expanded") === "false")
+    await user.click(toggle);
+  const input = within(await screen.findByTestId("comment-input"));
+  const editable = await input.findByRole("textbox");
+  expect(editable).not.toHaveAttribute("aria-haspopup");
+  expect(fireEvent.keyDown(editable, { key: "@" })).toBe(true);
+  expect(screen.queryByRole("listbox")).toBeNull();
+});
+
+it("keeps an expired legacy claim identifiable without exposing an internal user id", async () => {
+  const server = fixture();
+  Object.assign(server.boards.get("b")!.cards.task, {
+    claimedBy: "old-identity",
+    leaseUntil: 1,
+  });
+  await openDesktop(server.handle);
+  fireEvent.click(screen.getByTestId("card-title"));
+  const claim = await screen.findByTestId("card-claim");
+  expect(claim).toHaveTextContent("Reservation");
+  expect(claim).not.toHaveTextContent("old-identity");
+  expect(claim).not.toHaveTextContent("Claimed by AI");
 });

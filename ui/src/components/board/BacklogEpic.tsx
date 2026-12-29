@@ -26,6 +26,7 @@ import {
 } from "react";
 import type { Card, Epic, Label } from "@janosik/shared";
 
+import { localTransport } from "@/utils/transport-readiness";
 import { BoardKey } from "@/components/board/BoardKey";
 import { routes } from "@/routes";
 import { CardReference } from "@/components/board/CardReference";
@@ -151,7 +152,7 @@ function EpicCardLinks({
           onClick={() => run("copy-link")}
         >
           <Link2 aria-hidden />
-          {t("epic.copyLink")}
+          {t(localTransport ? "desktop.copyInternalLink" : "epic.copyLink")}
         </button>
         {readOnly ? null : (
           <>

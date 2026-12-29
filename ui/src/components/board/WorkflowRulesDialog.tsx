@@ -1,3 +1,4 @@
+import { localTransport } from "@/utils/transport-readiness";
 import { WorkspaceDialog } from "@/components/workspace/WorkspaceDialog";
 import { Lock, Workflow } from "lucide-react";
 import type { RefObject } from "react";
@@ -5,7 +6,7 @@ import type { RefObject } from "react";
 import type { BoardWorkflow } from "@janosik/shared";
 import { useI18n } from "@/i18n";
 import { useBoardState } from "@/store/BoardContext";
-import { conditionLabel } from "@/utils/workflow";
+import { conditionLabel, isTeamOnlyRule } from "@/utils/workflow";
 
 interface WorkflowRulesDialogProps {
   open: boolean;
@@ -164,11 +165,23 @@ function TransitionRow({
         {from} <span className="text-muted-foreground">→</span> {to}
       </p>
       <p className="mt-0.5 text-ui-meta text-muted-foreground">
-        {t("workflow.rolesLabel")}: {roles.join(" / ")}
+        {localTransport ? (
+          disabled ? (
+            t("workflow.disabled")
+          ) : isTeamOnlyRule(transition) ? (
+            t("desktop.legacyRuleShort")
+          ) : (
+            t("workflow.allowed")
+          )
+        ) : (
+          <>
+            {t("workflow.rolesLabel")}: {roles.join(" / ")}
+          </>
+        )}
         {conditions.length > 0
           ? ` · ${conditions.map((condition) => conditionLabel(condition, t)).join(t("workflow.conditionSeparator"))}`
           : ""}
-        {disabled ? ` · ${t("workflow.disabled")}` : ""}
+        {!localTransport && disabled ? ` · ${t("workflow.disabled")}` : ""}
       </p>
     </li>
   );

@@ -3,6 +3,7 @@ import LanguageDetector from "i18next-browser-languagedetector";
 import { initReactI18next } from "react-i18next";
 
 import en from "@/locales/en/translation.json";
+import liteEn from "@/locales/en/lite.json";
 import { migrateStorageKey } from "@/utils/storage";
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "@/utils/duration";
 
@@ -34,12 +35,16 @@ migrateStorageKey("vortex-lang", STORAGE_KEY);
 
 export const defaultI18n = i18n;
 
+// A small override catalog keeps shared panels consistent across all entry
+// points, including lazy chunks. Never mutate the web dictionary.
+const lite = import.meta.env.MODE === "desktop";
+
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
     resources: {
-      en: { translation: en },
+      en: { translation: lite ? { ...en, ...liteEn } : en },
     },
     fallbackLng: "en",
     defaultNS: "translation",
@@ -73,7 +78,12 @@ i18n
  *  A new language = one entry here + one catalog file + `supportedLngs`. */
 const localeLoaders: Record<Lang, () => Promise<{ default: object }>> = {
   en: () => Promise.resolve({ default: en }),
-  ru: () => import("@/locales/ru/translation.json"),
+  ru: async () => {
+    const base = await import("@/locales/ru/translation.json");
+    if (!lite) return base;
+    const overrides = await import("@/locales/ru/lite.json");
+    return { default: { ...base.default, ...overrides.default } };
+  },
 };
 
 const loadedLocales = new Set<Lang>(["en"]);

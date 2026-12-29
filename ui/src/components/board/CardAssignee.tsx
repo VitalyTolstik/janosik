@@ -1,4 +1,4 @@
-import { CircleUserRound, Search } from "lucide-react";
+import { CircleUserRound, Search, UserCheck, UserPlus } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -354,5 +354,80 @@ function HighlightedName({ name, query }: { name: string; query: string }) {
         ),
       )}
     </span>
+  );
+}
+
+/** A personal assignment stays independent of the agent's temporary claim. */
+export function PersonalAssignment({
+  cardId,
+  userId,
+  assigned,
+  readOnly,
+  tile = false,
+}: {
+  cardId: string;
+  userId?: string;
+  assigned: boolean;
+  readOnly?: boolean;
+  tile?: boolean;
+}) {
+  const { t } = useI18n();
+  const { setCardAssign } = useBoardActions();
+  const action = t(assigned ? "desktop.unassign" : "desktop.take");
+  const status = t(assigned ? "desktop.mine" : "card.assignee.unassigned");
+  if (readOnly || !userId) {
+    if (tile && !assigned) return null;
+    return (
+      <span className="text-ui-label text-muted-foreground">{status}</span>
+    );
+  }
+  const assign = () => setCardAssign(cardId, assigned ? null : userId);
+  if (!tile)
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-ui-label font-medium text-muted-foreground">
+          {t("bulk.assign")}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={assign}
+          className="max-lg:h-11 no-hover:min-h-11"
+        >
+          {assigned ? <UserCheck aria-hidden /> : <UserPlus aria-hidden />}
+          {action}
+        </Button>
+      </div>
+    );
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <button
+          type="button"
+          aria-label={action}
+          data-testid="personal-assignment"
+          className={
+            "inline-flex h-6 shrink-0 items-center justify-center rounded-md text-ui-label font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ring no-hover:min-h-11 no-hover:min-w-11 no-hover:-my-2 " +
+            (assigned
+              ? "bg-primary/10 px-1.5 text-(--tab-text) hover:bg-primary/20"
+              : "w-6 text-muted-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 no-hover:opacity-100 hover:bg-hover hover:text-foreground")
+          }
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === " " || e.key === "Enter") e.stopPropagation();
+          }}
+          onClick={(event) => {
+            event.stopPropagation();
+            assign();
+          }}
+        >
+          {assigned ? status : <UserPlus className="size-4" aria-hidden />}
+        </button>
+      </TooltipTrigger>
+      <TooltipContent>{action}</TooltipContent>
+    </Tooltip>
   );
 }

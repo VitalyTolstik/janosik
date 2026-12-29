@@ -94,7 +94,8 @@ package, website, or GitHub Release requires the owner's release decision.
    [CHANGELOG.md](../CHANGELOG.md), installation guides,
    [.env.example](../.env.example), and issue templates. Preserve the history.
    Update the verified version after the checks.
-2. Use the same release number for all workspaces, the npm lockfile, the MCP
+2. For a [Lite-only patch](release-dependencies.md), verify the native manifests and desktop tag independently.
+   For a coordinated release, use the same release number for all workspaces, the npm lockfile, the MCP
    registry manifest, Lite's Tauri and Cargo manifests, and its Cargo lockfile.
    Run the [version checks](../scripts/check-release-version.mjs).
 
@@ -122,5 +123,5 @@ package, website, or GitHub Release requires the owner's release decision.
    Preserve published tags.
 6. Transfer a snapshot of the verified commit using the [release handoff](runbooks.md#release-handoff).
    Match the website, documentation and Cloud release to the same version.
-   Use the same commit for the App, Lite and MCP tags. Check the published
+   For a coordinated release, use the same commit for the App, Lite and MCP tags. Check the published
    downloads before switching the public links.

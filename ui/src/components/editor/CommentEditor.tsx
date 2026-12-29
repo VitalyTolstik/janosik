@@ -203,12 +203,13 @@ export const CommentComposerEditor = forwardRef<
     if (!editable) return;
     // ARIA 1.2 combobox: the editor is a textbox *with autocomplete*, so
     // every combobox attribute is valid only after the role is switched.
-    editable.setAttribute("role", "combobox");
+    editable.setAttribute("role", localTransport ? "textbox" : "combobox");
     const descriptions = [describedBy, pasteQuota.describedBy]
       .filter(Boolean)
       .join(" ");
     if (descriptions) editable.setAttribute("aria-describedby", descriptions);
     else editable.removeAttribute("aria-describedby");
+    if (localTransport) return;
     editable.setAttribute("aria-autocomplete", "list");
     editable.setAttribute("aria-haspopup", "listbox");
     editable.setAttribute("aria-expanded", mentionOpen ? "true" : "false");
@@ -343,6 +344,7 @@ export const CommentComposerEditor = forwardRef<
         const inCodeControl =
           codeSurface(eventTarget) || codeSurface(activeElement);
         if (
+          !localTransport &&
           !context.inCode &&
           !inCodeControl &&
           isMentionTrigger({

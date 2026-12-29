@@ -30,9 +30,15 @@ Repeat both audit commands after a lockfile change and before each release.
 Record decisions on the release board and submit compatible updates in a
 focused pull request.
 
-The root manifest sets the release number for App, Lite, MCP, Cloud, the
-website and the guides. Run `node scripts/check-release-version.mjs` before
-tagging. For a release `X.Y.Z`, tag the same commit as `vX.Y.Z`,
+The root manifest sets the release number for App and the npm workspaces.
+For a Lite-only patch, update the version in `src-tauri/tauri.conf.json`,
+`src-tauri/Cargo.toml` and the `janosik-desktop` entry in `src-tauri/Cargo.lock`.
+Run `DESKTOP_RELEASE_TAG=desktop-vX.Y.Z node scripts/check-release-version.mjs`.
+Tag the verified main commit only as `desktop-vX.Y.Z` and publish the verified
+bundles with `--latest=false`. The server installer follows the latest App release.
+Update the Lite download links after checking the public assets.
+
+For a coordinated release, tag the same commit as `vX.Y.Z`,
 `desktop-vX.Y.Z` and `mcp-vX.Y.Z`. Verify the image labels, compiled API
 and UI versions, embedded MCP package, npm registry entry and desktop
 installers. Export the guides and Cloud kit from that commit. Check the

@@ -6,6 +6,7 @@ import type {
   BoardMemberDto,
 } from "@janosik/shared";
 
+import { localTransport } from "@/utils/transport-readiness";
 import { AgentAttribution } from "@/components/agents/AgentAttribution";
 import { shortId } from "@/components/agents/agent-model";
 import { WatchFeedSkeleton } from "@/components/board/ViewSkeleton";
@@ -283,11 +284,13 @@ export function WatchView({ boardId }: WatchViewProps) {
             value={String(board.columns.length)}
             testId="watch-columns"
           />
-          <Stat
-            label={t("watch.online")}
-            value={String(presence.length)}
-            testId="watch-online"
-          />
+          {!localTransport && (
+            <Stat
+              label={t("watch.online")}
+              value={String(presence.length)}
+              testId="watch-online"
+            />
+          )}
           <Stat
             label={t("watch.agents")}
             value={String(activeAgents.length)}
@@ -339,24 +342,26 @@ export function WatchView({ boardId }: WatchViewProps) {
             </ul>
           </Section>
 
-          <Section title={t("watch.onlineList")}>
-            {presence.length === 0 ? (
-              <p className="py-1 text-ui-body text-muted-foreground">
-                {t("watch.nobody")}
-              </p>
-            ) : (
-              <ul data-testid="watch-presence-list">
-                {presence.map((user) => (
-                  <li
-                    key={user.id}
-                    className="truncate border-b border-muted-foreground/30 py-1.5 text-ui-body text-foreground/90 last:border-b-0"
-                  >
-                    {user.displayName || user.id}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
+          {!localTransport && (
+            <Section title={t("watch.onlineList")}>
+              {presence.length === 0 ? (
+                <p className="py-1 text-ui-body text-muted-foreground">
+                  {t("watch.nobody")}
+                </p>
+              ) : (
+                <ul data-testid="watch-presence-list">
+                  {presence.map((user) => (
+                    <li
+                      key={user.id}
+                      className="truncate border-b border-muted-foreground/30 py-1.5 text-ui-body text-foreground/90 last:border-b-0"
+                    >
+                      {user.displayName || user.id}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+          )}
 
           {/* Agents never open an SSE stream, so they are not in "Online";
               their recent activity is shown here instead (TASK-157). */}

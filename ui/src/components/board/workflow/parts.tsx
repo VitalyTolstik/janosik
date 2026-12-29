@@ -2,6 +2,8 @@ import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import { coverSolid, type Column, type WorkflowRole } from "@janosik/shared";
 
+import { isTeamOnlyRule } from "@/utils/workflow";
+import { localTransport } from "@/utils/transport-readiness";
 import { cn } from "@/lib/utils";
 import type { MessageKey } from "@/i18n";
 
@@ -161,6 +163,10 @@ export function formatRoles(
   roles: readonly WorkflowRole[] | undefined,
   t: (key: MessageKey, params?: Record<string, string | number>) => string,
 ): string {
+  if (localTransport)
+    return isTeamOnlyRule({ allowedRoles: roles ? [...roles] : undefined })
+      ? t("desktop.legacyRuleShort")
+      : "";
   const list = roles && roles.length > 0 ? roles : ["ADMIN", "MEMBER"];
   if (list.length === 1) {
     return `${list[0]} · ${t("workflow.onlyRole", { role: list[0] })}`;

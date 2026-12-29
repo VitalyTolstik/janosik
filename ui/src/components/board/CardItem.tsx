@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { memo, useEffect, useRef, useState, type TouchEvent } from "react";
 
+import { localTransport } from "@/utils/transport-readiness";
 import {
   Tooltip,
   TooltipContent,
@@ -17,7 +18,10 @@ import {
 import { BoardKey } from "@/components/board/BoardKey";
 import { routes } from "@/routes";
 import { EpicChip, type CardEpicChip } from "@/components/board/EpicChip";
-import { CardAssignee } from "@/components/board/CardAssignee";
+import {
+  CardAssignee,
+  PersonalAssignment,
+} from "@/components/board/CardAssignee";
 import { CardContextMenu } from "@/components/board/CardContextMenu";
 import { DueBadge } from "@/components/board/DueBadge";
 import { LinkedCardsPopover } from "@/components/board/LinkedCardsPopover";
@@ -289,6 +293,15 @@ function CardItemView({
   // The empty avatar's 44 px touch target reaches up from the footer into
   // the labels row. Reserve its lane there so no chip sits under the control.
   const showEmptyAssignee = canAssignHere && card.assigneeId === undefined;
+  const personalAssignment = localTransport ? (
+    <PersonalAssignment
+      tile
+      cardId={card.id}
+      userId={user?.id}
+      assigned={!!card.assigneeId}
+      readOnly={!canAssignHere || selectionMode || isDragging}
+    />
+  ) : null;
 
   const showCardActions =
     !!onClick && !readOnly && !isDragging && !selectionMode;
@@ -506,7 +519,9 @@ function CardItemView({
                   </span>
                 ) : null}
                 <PriorityBadge priority={priority} className="shrink-0" />
-                {card.assigneeId ? (
+                {localTransport ? (
+                  personalAssignment
+                ) : card.assigneeId ? (
                   <AssigneeBadge
                     assigneeId={card.assigneeId}
                     boardId={boardId}
@@ -784,7 +799,9 @@ function CardItemView({
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 <PriorityBadge priority={priority} />
-                {card.assigneeId ? (
+                {localTransport ? (
+                  personalAssignment
+                ) : card.assigneeId ? (
                   <AssigneeBadge
                     assigneeId={card.assigneeId}
                     boardId={boardId}
