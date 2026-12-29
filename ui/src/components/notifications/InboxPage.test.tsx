@@ -351,6 +351,7 @@ describe("InboxPage (INBOX-04)", () => {
     renderPage(server, handler, "/inbox?tab=approvals");
 
     await waitForPage();
+    await waitFor(() => expect(server.hasPersonalStream()).toBe(true));
     expect(await screen.findAllByTestId("inbox-row")).toHaveLength(10);
     expect(screen.getByTestId("inbox-load-more")).toHaveTextContent(
       "Show more",
@@ -361,16 +362,20 @@ describe("InboxPage (INBOX-04)", () => {
     );
 
     expect(requests[0]?.searchParams.get("limit")).toBe("10");
-    expect(requests[1]?.searchParams.get("cursor")).toBe("cursor-1");
-    expect(requests[1]?.searchParams.get("limit")).toBe("10");
+    const pages = requests.filter((url) => url.searchParams.has("cursor"));
+    expect(pages).toHaveLength(1);
+    expect(pages[0]?.searchParams.get("cursor")).toBe("cursor-1");
+    expect(pages[0]?.searchParams.get("limit")).toBe("10");
 
-    // The 30s/focus soft refresh re-reads the revealed window plus one row.
+    // Stream admission can refresh the snapshot before the user clicks.
+    // Check the window requested by this focus event, not a fixed GET number.
+    const beforeFocus = requests.length;
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
-    await waitFor(() => expect(requests.length).toBeGreaterThanOrEqual(3));
-    expect(requests[2]?.searchParams.get("cursor")).toBeNull();
-    expect(requests[2]?.searchParams.get("limit")).toBe("20");
+    await waitFor(() => expect(requests.length).toBeGreaterThan(beforeFocus));
+    expect(requests[beforeFocus]?.searchParams.get("cursor")).toBeNull();
+    expect(requests[beforeFocus]?.searchParams.get("limit")).toBe("20");
     expect(screen.getAllByTestId("inbox-row")).toHaveLength(20);
   });
 
@@ -425,6 +430,7 @@ describe("InboxPage (INBOX-04)", () => {
     renderPage(server, handler, "/inbox?tab=system");
 
     await waitForPage();
+    await waitFor(() => expect(server.hasPersonalStream()).toBe(true));
     expect(await screen.findAllByTestId("inbox-row")).toHaveLength(10);
     await userEvent.click(screen.getByTestId("inbox-load-more"));
     await waitFor(() =>
@@ -432,12 +438,13 @@ describe("InboxPage (INBOX-04)", () => {
     );
 
     arrived = true;
+    const beforeFocus = requests.length;
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
     });
-    await waitFor(() => expect(requests.length).toBeGreaterThanOrEqual(3));
-    expect(requests[2]?.searchParams.get("limit")).toBe("20");
-    expect(requests[2]?.searchParams.get("cursor")).toBeNull();
+    await waitFor(() => expect(requests.length).toBeGreaterThan(beforeFocus));
+    expect(requests[beforeFocus]?.searchParams.get("limit")).toBe("20");
+    expect(requests[beforeFocus]?.searchParams.get("cursor")).toBeNull();
 
     // The fresh 20-row window includes all eleven new rows, so the eleventh
     // is visible rather than living in the gap after the stale cursor.
@@ -447,11 +454,14 @@ describe("InboxPage (INBOX-04)", () => {
     expect(screen.getAllByTestId("inbox-row")).toHaveLength(20);
     expect(screen.getByTestId("inbox-load-more")).toBeVisible();
     await userEvent.click(screen.getByTestId("inbox-load-more"));
-    await waitFor(() => expect(requests.length).toBeGreaterThanOrEqual(4));
-    expect(requests[3]?.searchParams.get("cursor")).toBe("burst-cursor");
     await waitFor(() =>
       expect(screen.getAllByTestId("inbox-row")).toHaveLength(31),
     );
+    expect(
+      requests
+        .filter((url) => url.searchParams.has("cursor"))
+        .map((url) => url.searchParams.get("cursor")),
+    ).toEqual(["old-cursor", "burst-cursor"]);
     expect(screen.getAllByText("Old 10 assigned you cards (1).")).toHaveLength(
       1,
     );
