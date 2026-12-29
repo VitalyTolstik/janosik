@@ -8,7 +8,11 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [1.1.6]
 
-This release includes the changes listed under 1.1.4 and 1.1.5. Both tags were used for release validation. The matching desktop release is Janosik Lite 1.1.3.
+This release includes the changes listed under 1.1.4 and 1.1.5. Both tags and the Lite 1.1.3 tag were used for release validation.
+
+### Changed
+
+- Janosik, Janosik Lite, the MCP package, Cloud, the website and the guides now share the same release number. The API stays at `/api/v1`.
 
 ### Fixed
 

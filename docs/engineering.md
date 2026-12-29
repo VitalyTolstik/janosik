@@ -94,9 +94,9 @@ package, website, or GitHub Release requires the owner's release decision.
    [CHANGELOG.md](../CHANGELOG.md), installation guides,
    [.env.example](../.env.example), and issue templates. Preserve the history.
    Update the verified version after the checks.
-2. Align the root and product workspace SemVer with the lockfile. The MCP
-   package and `mcp/server.json` have a separate version. The MCP image uses
-   the product version. Use the [version checks](../scripts/check-release-version.mjs).
+2. Use the same release number for all workspaces, the npm lockfile, the MCP
+   registry manifest, Lite's Tauri and Cargo manifests, and its Cargo lockfile.
+   Run the [version checks](../scripts/check-release-version.mjs).
 
    ```bash
    node scripts/check-release-version.mjs
@@ -121,4 +121,6 @@ package, website, or GitHub Release requires the owner's release decision.
    If publication fails, record the state and agree on recovery before continuing.
    Preserve published tags.
 6. Transfer a snapshot of the verified commit using the [release handoff](runbooks.md#release-handoff).
-   Track the website package version separately from the product version it describes.
+   Match the website, documentation and Cloud release to the same version.
+   Use the same commit for the App, Lite and MCP tags. Check the published
+   downloads before switching the public links.

@@ -18,7 +18,8 @@ function check({
   workspaceVersion = version,
   lockUiVersion = version,
   sdkVersion = workspaceVersion,
-  mcpVersion = "1.2.3",
+  liteVersion = version,
+  mcpVersion = version,
   registryVersion = mcpVersion,
   descriptorVersion = mcpVersion,
 } = {}) {
@@ -34,6 +35,11 @@ function check({
       "e2e",
       "mcp",
     ];
+    mkdirSync(join(cwd, "src-tauri"));
+    writeFileSync(
+      join(cwd, "src-tauri/tauri.conf.json"),
+      JSON.stringify({ version: liteVersion }),
+    );
     const packages = { "": { version: rootVersion } };
     for (const dir of workspaces) {
       const name = "@janosik/" + dir;
@@ -123,7 +129,19 @@ test("rejects invalid product versions", () => {
   assert.equal(check({ version: "0.0.0-01alpha.0.beta-2" }).status, 0);
 });
 
-test("checks each package and the independently versioned MCP descriptor", () => {
+test("rejects a matching MCP registry and package on the wrong release", () => {
+  const result = check({ mcpVersion: "0.1.0" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /mcp workspace/i);
+});
+
+test("rejects a Lite version that differs from the product", () => {
+  const result = check({ liteVersion: "0.1.0" });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /Lite version/);
+});
+
+test("checks each package and the MCP registry descriptor", () => {
   for (const mismatched of [
     { workspaceVersion: "1.2.3" },
     { lockUiVersion: "9.9.9" },
@@ -135,5 +153,5 @@ test("checks each package and the independently versioned MCP descriptor", () =>
   ]) {
     assert.notEqual(check(mismatched).status, 0, JSON.stringify(mismatched));
   }
-  assert.equal(check({ mcpVersion: "0.9.0-beta.5" }).status, 0);
+  assert.equal(check({ version: "0.9.0-beta.5" }).status, 0);
 });
