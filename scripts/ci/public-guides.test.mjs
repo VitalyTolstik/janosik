@@ -30,34 +30,80 @@ test("public entry points work without the website repository", () => {
   assert.match(read(join(root, ".dockerignore")), /^\/?docs\/?$/m);
 });
 
-test("README covers and watch links open two distinct YouTube videos", () => {
+test("README covers link to their YouTube demos without video downloads", () => {
   const main = read(join(root, "README.md"));
-  const watch = (label) => {
-    const href = main.split(`[${label}](`)[1]?.split(")")[0];
-    assert.ok(href, label);
-    const url = new URL(href);
-    assert.equal(url.origin, "https://www.youtube.com");
-    assert.equal(url.pathname, "/watch");
-    const id = url.searchParams.get("v");
-    assert.match(id ?? "", /^[\w-]{11}$/, label);
-    return { href, id };
-  };
-  const demo = watch("Watch the demo on YouTube (25 seconds)");
-  const approval = watch("Watch the approval demo on YouTube (20 seconds)");
-  assert.notEqual(demo.id, approval.id);
-
   const hero = [...main.matchAll(/<a href="([^"]+)">(.*?)<\/a>/gs)].find(
     ([, , content]) => content.includes("./.github/readme/day.webp"),
   );
-  assert.equal(hero?.[1], demo.href, "Main demo cover");
-  const cover = `](./docs/guide/media/janosik-rules.webp)](${approval.href})`;
+  assert.equal(hero?.[1], "https://youtu.be/XFWTuXAjcTQ");
+  assert.match(hero[2], /night\.webp/);
+  for (const [image, video] of [
+    ["five-levels-of-control.jpg", "pj4IHhQd3VQ"],
+    ["lite-tutorial.webp", "o_hlcKqmLuE"],
+  ]) {
+    const cover = `](./docs/assets/${image})](https://youtu.be/${video})`;
+    assert.ok(
+      main
+        .split("\n")
+        .some((line) => line.startsWith("[![") && line.includes(cover)),
+      image,
+    );
+  }
   assert.ok(
-    main
-      .split("\n")
-      .some((line) => line.startsWith("[![") && line.includes(cover)),
-    "Approval demo cover",
+    main.includes("[Watch a blocked deletion](https://youtu.be/GfoJ2cgMJcs)"),
   );
-  assert.doesNotMatch(main, /janosik-(?:en|rules)\.mp4/i);
+  assert.doesNotMatch(main, /\.(?:mp4|webm)\b/i);
+});
+
+test("README timestamps match both the video and the displayed time", () => {
+  const main = read(join(root, "README.md"));
+  const chapters = [
+    ...main.matchAll(
+      /\[(\d+):(\d{2})[^\]]*\]\(https:\/\/youtu\.be\/([\w-]+)\?t=(\d+)\)/g,
+    ),
+  ];
+  for (const [video, times] of [
+    ["pj4IHhQd3VQ", [20, 45, 68, 96, 123]],
+    ["o_hlcKqmLuE", [16, 657, 2126, 2446, 2882]],
+  ]) {
+    const links = chapters.filter((link) => link[3] === video);
+    assert.deepEqual(
+      links.map((link) => Number(link[4])),
+      times,
+      video,
+    );
+    for (const [label, minutes, seconds, , target] of links) {
+      assert.equal(
+        Number(minutes) * 60 + Number(seconds),
+        Number(target),
+        label,
+      );
+    }
+  }
+});
+
+test("README client examples use the local Docker trial and reference a token", () => {
+  const main = read(join(root, "README.md"));
+  const command = main.match(/npx -y (@janosik\/mcp@\d+\.\d+\.\d+)/);
+  assert.ok(command, "Pinned MCP package");
+  for (const [client, token] of [
+    ["Claude Code", "${JANOSIK_TOKEN}"],
+    ["Cursor", "${env:JANOSIK_TOKEN}"],
+  ]) {
+    const section = main
+      .split(`<summary><strong>${client}</strong>`)[1]
+      ?.split("</details>")[0];
+    const example = section?.match(/```json\s+([^]*?)```/);
+    assert.ok(example, client);
+    const { janosik } = JSON.parse(example[1]).mcpServers;
+    assert.equal(janosik.command, "npx");
+    assert.deepEqual(janosik.args, ["-y", command[1]]);
+    assert.deepEqual(janosik.env, {
+      JANOSIK_URL: "http://localhost:3210",
+      JANOSIK_APP_BASE: "/app",
+      JANOSIK_TOKEN: token,
+    });
+  }
 });
 
 test("both guides and their local media resolve from a clean checkout", () => {
