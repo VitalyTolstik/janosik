@@ -10,6 +10,10 @@ Download [Janosik Lite 1.1.62](https://github.com/VitalyTolstik/janosik/releases
 
 Windows packages are unsigned. The Mac app has an ad hoc signature and is not notarized. Compare the SHA-256 checksum with the file for your platform on the release page.
 
+[![Watch the complete Janosik Lite tutorial on YouTube. 44 chapters in 1 hour and 4 minutes, with English captions.](./assets/lite-tutorial.webp)](https://youtu.be/o_hlcKqmLuE)
+
+Follow a header bug from [your first board](https://youtu.be/o_hlcKqmLuE?t=16) to [reviewing the agent’s plan](https://youtu.be/o_hlcKqmLuE?t=2882). The [full tutorial](https://youtu.be/o_hlcKqmLuE) has 44 chapters and English captions.
+
 ## Update Lite
 
 1. For each board, choose **Board files → Download a local copy**. Pick a location outside the app profile and make sure the `.janosik` file is there.

@@ -17,9 +17,9 @@
 | Janosik | Janosik Lite |
 | --- | --- |
 | Agents take tasks and your team reviews the results. Host shared boards with roles and admin tools on your own Docker server. | Work with AI on your own computer without Docker. Edit your boards offline and connect a local model for offline AI. |
-| **[Self-host Janosik](#self-hosting-with-docker-production)** | **[Download Janosik Lite](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.62)** |
+| **[Self-host Janosik](#self-hosting-with-docker-production)** | **[Download Janosik Lite](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.62)** · [Watch the tutorial](https://youtu.be/o_hlcKqmLuE) |
 
-[MCP and skill](#working-with-ai-agents) · [Architecture](#architecture) · [About the author](#about-the-author) · [Documentation](#documentation) · [Lite guide](./docs/lite.md)
+[MCP and skill](#working-with-ai-agents) · [Architecture](#architecture) · [About the author](#about-the-author) · [Documentation](#documentation) · [Lite guide](./docs/lite.md) · [YouTube](https://www.youtube.com/channel/UCiv93ni1RPCllFjELGbsbyw)
 
 [![Latest release](https://img.shields.io/github/v/release/VitalyTolstik/janosik?filter=v*)](https://github.com/VitalyTolstik/janosik/releases/latest)
 [![@janosik/mcp on npm](https://img.shields.io/npm/v/%40janosik%2Fmcp)](https://www.npmjs.com/package/@janosik/mcp)
@@ -47,6 +47,10 @@ The desktop app runs its own backend. It stores boards in SQLite and attachments
 - Linux x64 — [DEB](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.62/Janosik_1.1.62_amd64.deb) · [AppImage](https://github.com/VitalyTolstik/janosik/releases/download/desktop-v1.1.62/Janosik_1.1.62_amd64.AppImage)
 
 See the [Lite guide](./docs/lite.md) for signing information, offline use and agent setup.
+
+[![Watch the complete Janosik Lite tutorial on YouTube. 44 chapters in 1 hour and 4 minutes, with English captions.](./docs/assets/lite-tutorial.webp)](https://youtu.be/o_hlcKqmLuE)
+
+[00:16&nbsp;First&nbsp;board](https://youtu.be/o_hlcKqmLuE?t=16) &ensp; [10:57&nbsp;Epics](https://youtu.be/o_hlcKqmLuE?t=657) &ensp; [35:26&nbsp;Workflow&nbsp;matrix](https://youtu.be/o_hlcKqmLuE?t=2126) &ensp; [40:46&nbsp;MCP&nbsp;setup](https://youtu.be/o_hlcKqmLuE?t=2446) &ensp; [48:02&nbsp;Approvals](https://youtu.be/o_hlcKqmLuE?t=2882)
 
 <details>
 <summary>Compare Janosik and Janosik Lite</summary>
@@ -320,6 +324,13 @@ Janosik 1.1.61 includes [English](./docs/guide/en/README.md) and [Russian](./doc
 - **Use Janosik Lite** · [First launch](./docs/lite.md) · [Update Lite](./docs/lite.md#update-lite) · [Connect an agent](./docs/lite.md#connect-an-agent) · [Move a board](./docs/lite.md#move-a-board)
 - **Connect an agent** · [MCP server](./mcp/README.md) · [Install the skill](./skills/janosik/README.md) · [First task](./docs/agent-launch.md)
 - **Operate a server** · [Self-hosting](./docs/SELF-HOSTING.md) · [Backup and recovery](./docs/runbooks.md) · [Changelog](./CHANGELOG.md)
+
+<a href="https://www.youtube.com/channel/UCiv93ni1RPCllFjELGbsbyw">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/youtube-dark.webp">
+  <img src="./docs/assets/youtube-light.webp" alt="Visit Janosik on YouTube for setup guides and AI agent demos." width="100%">
+</picture>
+</a>
 
 ## Community and support
 
