@@ -3,7 +3,7 @@
 **Your AI agent says it’s done. What did it actually check?**<br>
 Janosik is a Kanban board for people and AI agents. Connect your agent over MCP, review its test results on the card and choose who can move the card to **Done**.
 
-[**Download Lite**](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.62) · [Run with Docker](#quick-start) · [Connect an agent](#working-with-ai-agents) · [5 levels of control](#five-levels-of-control) · [Docs](#documentation)
+[**Download&nbsp;Lite**](https://github.com/VitalyTolstik/janosik/releases/tag/desktop-v1.1.62) · [Run&nbsp;with&nbsp;Docker](#quick-start) · [Connect&nbsp;an&nbsp;agent](#working-with-ai-agents) · [5&nbsp;levels&nbsp;of&nbsp;control](#five-levels-of-control) · [Docs](#documentation)
 
 <a href="https://youtu.be/XFWTuXAjcTQ">
 <picture>
@@ -37,11 +37,11 @@ A page header gets cut off on mobile. In each of five runs, the agent picks up `
 
 | [Watch the demo](https://youtu.be/pj4IHhQd3VQ) | What changes at each level |
 | --- | --- |
-| [00:20&nbsp;·&nbsp;Human&nbsp;review](https://youtu.be/pj4IHhQd3VQ?t=20) | The agent picks up the card over MCP. You inspect the pull request and try the fix on mobile. |
-| [00:45&nbsp;·&nbsp;Skill](https://youtu.be/pj4IHhQd3VQ?t=45) | The Janosik skill guides the agent through a checklist. The agent records test results and links the pull request. |
-| [01:08&nbsp;·&nbsp;Workflow](https://youtu.be/pj4IHhQd3VQ?t=68) | The board blocks the move to Review while a checklist item is still open. |
-| [01:36&nbsp;·&nbsp;Two&nbsp;agents](https://youtu.be/pj4IHhQd3VQ?t=96) | A Worker hands off the fix. A Reviewer with a separate key checks it and can move the card to Done. |
-| [02:03&nbsp;·&nbsp;Approval](https://youtu.be/pj4IHhQd3VQ?t=123) | You approve one specific move. The card stays in Review until the agent applies that plan. |
+| [00:20 · Human review](https://youtu.be/pj4IHhQd3VQ?t=20) | The agent picks up the card over MCP. You inspect the pull request and try the fix on mobile. |
+| [00:45 · Skill](https://youtu.be/pj4IHhQd3VQ?t=45) | The Janosik skill guides the agent through a checklist. The agent records test results and links the pull request. |
+| [01:08 · Workflow](https://youtu.be/pj4IHhQd3VQ?t=68) | The board blocks the move to Review while a checklist item is still open. |
+| [01:36 · Two agents](https://youtu.be/pj4IHhQd3VQ?t=96) | A Worker hands off the fix. A Reviewer with a separate key checks it and can move the card to Done. |
+| [02:03 · Approval](https://youtu.be/pj4IHhQd3VQ?t=123) | You approve one specific move. The card stays in Review until the agent applies that plan. |
 
 You judge what the tests prove. Janosik enforces the board rules. GitHub handles the merge.
 
