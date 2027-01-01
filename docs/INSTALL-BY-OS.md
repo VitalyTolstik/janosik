@@ -8,7 +8,7 @@ Two ways to run Janosik:
 | You need | Docker with Compose v2, curl, OpenSSL | Git, Node.js 22.17+, npm, Docker with Compose v2, OpenSSL |
 | Best for | Running Janosik, including self-hosting | Developing Janosik |
 
-Docker images target Linux `amd64` and `arm64`. Docker Desktop runs them on macOS and Windows. There are no standalone `.exe` or `.dmg` installers.
+Docker images target Linux `amd64` and `arm64`. Docker Desktop runs them on macOS and Windows. For desktop installers without Docker, see [Janosik Lite](./lite.md).
 
 Choose the option that fits your setup. For a **server** (VPS), see the
 [self-hosting guide](./SELF-HOSTING.md). This page covers running Janosik on
@@ -201,8 +201,8 @@ In PowerShell set `$env:NODE_ENV = 'test'` in a dedicated terminal before
 running `npm run test:backend`.
 
 **Common commands:** `npm test` (UI, shared, brand and MCP),
-`npm run lint`, `npm run build`, `npm run size -w ui`. See the README for the full
-list.
+`npm run lint`, `npm run build`, `npm run size -w ui`. See the
+[contributor checks](../CONTRIBUTING.md#before-you-push) for the full list.
 
 ---
 

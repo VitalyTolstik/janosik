@@ -82,8 +82,42 @@ empty for local development. Keep [OpenAPI](contracts/openapi.yaml), MCP and
 [offline recovery](docs/runbooks.md) current with the code. See the
 [release handoff](docs/runbooks.md#release-handoff) to refresh the public guides.
 
-`README.md` has the full walkthrough, including self-hosting with Docker and the
-master-admin CLI.
+See the [setup guide for your OS](./docs/INSTALL-BY-OS.md#from-source-all-platforms)
+for local development. For Docker, follow the [self-hosting guide](./docs/SELF-HOSTING.md)
+and its [first account instructions](./docs/SELF-HOSTING.md#3-first-run-account-registration-master-panel).
+
+### Local master accounts
+
+The master panel and the board use separate accounts. Run these commands
+from the repository root with `backend/.env` pointing to your development
+database. The first master becomes the owner. Later accounts are operators
+unless you pass `--owner` to `admin:create`.
+
+```bash
+npm run admin:list -w backend
+npm run admin:create -w backend -- --email ops@example.com --display-name "Ops"
+npm run admin:passwd -w backend -- --email ops@example.com
+```
+
+Use the hidden password prompt. For automation, supply `ADMIN_PASSWORD`
+through the job’s private environment. A password reset revokes the
+account’s sessions. Run `npm run admin:create -w backend -- --help` for all options.
+
+### Preview help links and email
+
+When the site runs locally on port 4321, use `VITE_DEV_SITE_PORT=4321 npm run dev`
+to preview links from the sign-in screens. Production builds use `DOCS_BASE_URL`.
+
+To test email with the API running on the host, start Mailpit locally.
+
+```bash
+docker run --rm -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit
+```
+
+In the master panel, open **Settings → Email service** and choose
+**Mailpit (sandbox)**. Send a test message and check the
+[local inbox](http://localhost:8025/). The preset uses `localhost:1025`,
+so an API running in a container needs a reachable SMTP address instead.
 
 ## Before you push
 
